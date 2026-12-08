@@ -288,7 +288,7 @@ int main(int argc, char** argv) {
     bool fullscreen = settings.fullscreen;
     int res_index = settings.res_index;
     float music_volume = settings.music_volume;
-    bool show_debug = true;
+    bool show_debug = false;
     bool debug_wireframe = false;
     bool debug_chunk_borders = false;
     bool f3_combo_used = false;
@@ -884,7 +884,7 @@ int main(int argc, char** argv) {
                     distance_fog_enabled = !distance_fog_enabled;
                     settings_changed = true;
                 }
-                float fs = draw_slider(2, "Fog starts at", fog_start_ratio * 100.0f, 45.0f, 90.0f, 5.0f,
+                float fs = draw_slider(2, "Fog starts at", fog_start_ratio * 100.0f, 45.0f, 75.0f, 5.0f,
                                        std::to_string(int(std::round(fog_start_ratio * 100.0f))) + "%", distance_fog_enabled);
                 if (std::abs(fs / 100.0f - fog_start_ratio) > 0.001f) {
                     fog_start_ratio = fs / 100.0f;
@@ -967,14 +967,6 @@ int main(int argc, char** argv) {
                     renderer.draw_rect(10.0f, 10.0f, box_w, 50.0f, {0.04f, 0.06f, 0.10f, 0.65f});
                     renderer.draw_text(18.0f, 14.0f, buf, {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
                     renderer.draw_text(18.0f, 36.0f, buf2, {0.72f, 0.86f, 0.98f, 0.95f}, 0.85f);
-                } else if (debug_wireframe || debug_chunk_borders) {
-                    char buf2[160];
-                    std::snprintf(buf2, sizeof(buf2),
-                                  "Debug:%s%s",
-                                  debug_wireframe ? " [Wireframe]" : "",
-                                  debug_chunk_borders ? " [Chunks]" : "");
-                    renderer.draw_rect(10.0f, 10.0f, renderer.measure_text(buf2, 0.85f) + 16.0f, 26.0f, {0.04f, 0.06f, 0.10f, 0.65f});
-                    renderer.draw_text(18.0f, 14.0f, buf2, {1.0f, 0.90f, 0.30f, 1.0f}, 0.85f);
                 }
 
                 // Hotbar (9 slots)

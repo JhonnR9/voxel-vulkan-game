@@ -52,7 +52,8 @@ void main() {
     float dist = length(v_world_pos - ubo.camera_pos.xyz);
     float fog_start = ubo.fog_color.w;
     float fog_end = ubo.fog_params.x;
-    float fog_factor = clamp((dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
+    float fog_linear = clamp((dist - fog_start) / max(fog_end - fog_start, 1.0), 0.0, 1.0);
+    float fog_factor = sqrt(fog_linear);
     if (fog_factor >= 0.995) {
         out_color = vec4(ubo.fog_color.rgb, 0.72);
         return;

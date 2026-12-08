@@ -9,7 +9,7 @@ struct GameSettings {
     int horiz_dist = 10;
     int vert_dist = 3;
     bool distance_fog_enabled = true;
-    float fog_start_ratio = 0.65f;
+    float fog_start_ratio = 0.55f;
     bool vsync = true;
     bool shadows_enabled = true;
     int fsr_mode = static_cast<int>(FSRMode::NativeAA);

@@ -23,7 +23,7 @@ bool GameSettings::load() {
     horiz_dist = std::clamp(j.value("horiz_dist", horiz_dist), 4, 30);
     vert_dist = std::clamp(j.value("vert_dist", vert_dist), 2, 6);
     distance_fog_enabled = j.value("distance_fog_enabled", distance_fog_enabled);
-    fog_start_ratio = std::clamp(j.value("fog_start_ratio", fog_start_ratio), 0.45f, 0.90f);
+    fog_start_ratio = std::clamp(j.value("fog_start_ratio", fog_start_ratio), 0.45f, 0.75f);
     vsync = j.value("vsync", vsync);
     shadows_enabled = j.value("shadows_enabled", shadows_enabled);
     fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 5);
