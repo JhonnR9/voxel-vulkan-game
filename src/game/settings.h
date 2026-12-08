@@ -1,0 +1,31 @@
+#pragma once
+
+#include "../render/renderer.h"
+#include <string>
+
+namespace vox {
+
+struct GameSettings {
+    int horiz_dist = 10;
+    int vert_dist = 3;
+    bool distance_fog_enabled = true;
+    float fog_start_ratio = 0.65f;
+    bool vsync = true;
+    bool shadows_enabled = true;
+    int fsr_mode = static_cast<int>(FSRMode::NativeAA);
+    bool use_fsr4 = true;
+    bool rt_shadows = false;
+    bool rt_reflections = false;
+    bool rt_ao = false;
+    bool fullscreen = false;
+    int res_index = 0;
+    float master_volume = 1.0f;
+    float music_volume = 1.0f;
+    float sfx_volume = 1.0f;
+
+    static std::string file_path();
+    bool load();
+    bool save() const;
+};
+
+} // namespace vox

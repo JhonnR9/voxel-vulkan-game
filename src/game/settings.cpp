@@ -1,0 +1,67 @@
+#include "settings.h"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
+namespace vox {
+
+std::string GameSettings::file_path() {
+    const char* home = std::getenv("HOME");
+    std::string dir = home ? std::string(home) + "/.local/share/vulkan-voxel-game" : ".";
+    std::filesystem::create_directories(dir);
+    return dir + "/settings.json";
+}
+
+bool GameSettings::load() {
+    std::ifstream f(file_path());
+    if (!f.is_open()) return false;
+    nlohmann::json j = nlohmann::json::parse(f, nullptr, false);
+    if (!j.is_object()) return false;
+
+    horiz_dist = std::clamp(j.value("horiz_dist", horiz_dist), 4, 30);
+    vert_dist = std::clamp(j.value("vert_dist", vert_dist), 2, 6);
+    distance_fog_enabled = j.value("distance_fog_enabled", distance_fog_enabled);
+    fog_start_ratio = std::clamp(j.value("fog_start_ratio", fog_start_ratio), 0.45f, 0.90f);
+    vsync = j.value("vsync", vsync);
+    shadows_enabled = j.value("shadows_enabled", shadows_enabled);
+    fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 5);
+    use_fsr4 = j.value("use_fsr4", use_fsr4);
+    rt_shadows = j.value("rt_shadows", rt_shadows);
+    rt_reflections = j.value("rt_reflections", rt_reflections);
+    rt_ao = j.value("rt_ao", rt_ao);
+    fullscreen = j.value("fullscreen", fullscreen);
+    res_index = std::clamp(j.value("res_index", res_index), 0, 2);
+    master_volume = std::clamp(j.value("master_volume", master_volume), 0.0f, 1.0f);
+    music_volume = std::clamp(j.value("music_volume", music_volume), 0.0f, 1.0f);
+    sfx_volume = std::clamp(j.value("sfx_volume", sfx_volume), 0.0f, 1.0f);
+    return true;
+}
+
+bool GameSettings::save() const {
+    nlohmann::json j{
+        {"horiz_dist", horiz_dist},
+        {"vert_dist", vert_dist},
+        {"distance_fog_enabled", distance_fog_enabled},
+        {"fog_start_ratio", fog_start_ratio},
+        {"vsync", vsync},
+        {"shadows_enabled", shadows_enabled},
+        {"fsr_mode", fsr_mode},
+        {"use_fsr4", use_fsr4},
+        {"rt_shadows", rt_shadows},
+        {"rt_reflections", rt_reflections},
+        {"rt_ao", rt_ao},
+        {"fullscreen", fullscreen},
+        {"res_index", res_index},
+        {"master_volume", master_volume},
+        {"music_volume", music_volume},
+        {"sfx_volume", sfx_volume}
+    };
+    std::ofstream f(file_path());
+    if (!f.is_open()) return false;
+    f << j.dump(2);
+    return true;
+}
+
+} // namespace vox

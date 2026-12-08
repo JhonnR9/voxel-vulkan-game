@@ -1,0 +1,308 @@
+#include "chunk_mesher.h"
+#include <algorithm>
+
+namespace vox {
+
+void ChunkMeshBuilder::MeshBuffer::add_quad(
+    const Vec3& v0, const Vec3& v1, const Vec3& v2, const Vec3& v3,
+    const Vec3& normal, int tex_layer, const Vec2& tile_scale,
+    bool swap_uvs, const Color& tint, const std::array<float, 4>& ao) {
+
+    const uint32_t start = static_cast<uint32_t>(vertices.size());
+
+    Vec2 uvs[4];
+    if (swap_uvs) {
+        uvs[0] = {0.0f, tile_scale.x};
+        uvs[1] = {0.0f, 0.0f};
+        uvs[2] = {tile_scale.y, 0.0f};
+        uvs[3] = {tile_scale.y, tile_scale.x};
+    } else {
+        uvs[0] = {0.0f, tile_scale.y};
+        uvs[1] = {tile_scale.x, tile_scale.y};
+        uvs[2] = {tile_scale.x, 0.0f};
+        uvs[3] = {0.0f, 0.0f};
+    }
+
+    const Vec3 pos[4] = {v0, v1, v2, v3};
+    for (int i = 0; i < 4; ++i) {
+        vertices.push_back(VoxelVertex{
+            pos[i],
+            normal,
+            uvs[i],
+            Vec4(tint.r, tint.g, tint.b, ao[i]),
+            tex_layer
+        });
+    }
+
+    if (ao[0] + ao[2] > ao[1] + ao[3]) {
+        indices.push_back(start);
+        indices.push_back(start + 3);
+        indices.push_back(start + 1);
+        indices.push_back(start + 1);
+        indices.push_back(start + 3);
+        indices.push_back(start + 2);
+    } else {
+        indices.push_back(start);
+        indices.push_back(start + 2);
+        indices.push_back(start + 1);
+        indices.push_back(start);
+        indices.push_back(start + 3);
+        indices.push_back(start + 2);
+    }
+}
+
+ChunkMeshBuilder::ChunkMeshBuilder(std::shared_ptr<const BlockRegistry> registry)
+    : registry_(std::move(registry)) {}
+
+voxel::Block ChunkMeshBuilder::get_block(const ChunkNeighbors& n, int x, int y, int z) {
+    if (x >= 0 && x <= Chunk::MAX_X && y >= 0 && y <= Chunk::MAX_Y && z >= 0 && z <= Chunk::MAX_Z) {
+        return n.center->get_block(x, y, z);
+    }
+    const int dx = x < 0 ? -1 : (x >= Chunk::SIZE_X ? 1 : 0);
+    const int dy = y < 0 ? -1 : (y >= Chunk::SIZE_Y ? 1 : 0);
+    const int dz = z < 0 ? -1 : (z >= Chunk::SIZE_Z ? 1 : 0);
+    const auto& chunk = n.halo[ChunkNeighbors::halo_index(dx, dy, dz)];
+    return chunk ? chunk->get_block(x - dx * Chunk::SIZE_X, y - dy * Chunk::SIZE_Y, z - dz * Chunk::SIZE_Z)
+                 : voxel::Block{0};
+}
+
+bool ChunkMeshBuilder::is_face_visible(const ChunkNeighbors& n, int x, int y, int z, voxel::Block current) {
+    const voxel::Block neighbor = get_block(n, x, y, z);
+    return voxel::is_air(neighbor) ||
+           (voxel::is_collidable(current) && (voxel::is_transparent(neighbor) || voxel::is_cutout(neighbor)));
+}
+
+void ChunkMeshBuilder::add_faces(const ChunkNeighbors& neighbors, CubeFace face) {
+    const Chunk* center = neighbors.center.get();
+    const bool x_face = face == CubeFace::R || face == CubeFace::L;
+    const bool y_face = face == CubeFace::U || face == CubeFace::D;
+    const int depth_count = x_face ? Chunk::SIZE_X : (y_face ? Chunk::SIZE_Y : Chunk::SIZE_Z);
+    const int width = y_face ? Chunk::SIZE_Z : (x_face ? Chunk::SIZE_Z : Chunk::SIZE_X);
+    const int height = x_face ? Chunk::SIZE_Y : (y_face ? Chunk::SIZE_X : Chunk::SIZE_Y);
+
+    mask_.resize(static_cast<size_t>(width * height));
+    ao_.resize(static_cast<size_t>(width * height));
+    visited_.resize(static_cast<size_t>(width * height));
+
+    auto idx = [width](int u, int v) { return static_cast<size_t>(v * width + u); };
+    auto block_at = [center, face](int depth, int u, int v) {
+        if (face == CubeFace::R || face == CubeFace::L) return center->get_block(depth, v, u);
+        if (face == CubeFace::U || face == CubeFace::D) return center->get_block(v, depth, u);
+        return center->get_block(u, v, depth);
+    };
+    auto neighbor_visible = [&](int depth, int u, int v, voxel::Block block) {
+        if (face == CubeFace::R) return is_face_visible(neighbors, depth + 1, v, u, block);
+        if (face == CubeFace::L) return is_face_visible(neighbors, depth - 1, v, u, block);
+        if (face == CubeFace::U) return is_face_visible(neighbors, v, depth + 1, u, block);
+        if (face == CubeFace::D) return is_face_visible(neighbors, v, depth - 1, u, block);
+        if (face == CubeFace::F) return is_face_visible(neighbors, u, v, depth + 1, block);
+        return is_face_visible(neighbors, u, v, depth - 1, block);
+    };
+
+    const int outward = (face == CubeFace::R || face == CubeFace::U || face == CubeFace::F) ? 1 : -1;
+    auto occludes = [&](int depth, int u, int v) {
+        const auto block = x_face ? get_block(neighbors, depth, v, u)
+                                  : (y_face ? get_block(neighbors, v, depth, u)
+                                            : get_block(neighbors, u, v, depth));
+        return voxel::is_collidable(block) && !voxel::is_cutout(block);
+    };
+    auto face_ao = [&](int depth, int u, int v) {
+        const int d = depth + outward;
+        const bool m_u = occludes(d, u - 1, v);
+        const bool p_u = occludes(d, u + 1, v);
+        const bool m_v = occludes(d, u, v - 1);
+        const bool p_v = occludes(d, u, v + 1);
+        const bool mm  = occludes(d, u - 1, v - 1);
+        const bool pm  = occludes(d, u + 1, v - 1);
+        const bool pp  = occludes(d, u + 1, v + 1);
+        const bool mp  = occludes(d, u - 1, v + 1);
+
+        auto corner = [](bool su, bool sv, bool diag) -> float {
+            return (su && sv) ? 0.0f : 1.0f - float(su + sv + diag) / 3.0f;
+        };
+        return std::array<float, 4>{
+            corner(m_u, m_v, mm),
+            corner(p_u, m_v, pm),
+            corner(p_u, p_v, pp),
+            corner(m_u, p_v, mp)
+        };
+    };
+    auto uniform_ao = [](const std::array<float, 4>& v) {
+        return v[0] == v[1] && v[0] == v[2] && v[0] == v[3];
+    };
+
+    for (int depth = 0; depth < depth_count; ++depth) {
+        std::fill(mask_.begin(), mask_.end(), 0);
+        std::fill(visited_.begin(), visited_.end(), 0);
+        for (int v = 0; v < height; ++v) {
+            for (int u = 0; u < width; ++u) {
+                const voxel::Block block = block_at(depth, u, v);
+                if (voxel::is_air(block) || voxel::is_crossed(block) ||
+                    (face != CubeFace::U && voxel::type(block) == voxel::block_ids::water)) {
+                    continue;
+                }
+                const size_t cell = idx(u, v);
+                mask_[cell] = neighbor_visible(depth, u, v, block) ? 1 : 0;
+                if (mask_[cell]) ao_[cell] = face_ao(depth, u, v);
+            }
+        }
+
+        for (int v = 0; v < height; ++v) {
+            for (int u = 0; u < width; ++u) {
+                const size_t cell = idx(u, v);
+                if (!mask_[cell] || visited_[cell]) continue;
+                const voxel::Block block = block_at(depth, u, v);
+                const uint16_t type = voxel::type(block);
+                int quad_w = 1, quad_h = 1;
+
+                while (uniform_ao(ao_[cell]) && u + quad_w < width) {
+                    const size_t next = idx(u + quad_w, v);
+                    if (!mask_[next] || visited_[next] || voxel::type(block_at(depth, u + quad_w, v)) != type ||
+                        ao_[next] != ao_[cell]) {
+                        break;
+                    }
+                    ++quad_w;
+                }
+
+                bool can_expand = uniform_ao(ao_[cell]);
+                while (v + quad_h < height && can_expand) {
+                    for (int k = 0; k < quad_w; ++k) {
+                        const size_t next = idx(u + k, v + quad_h);
+                        if (!mask_[next] || visited_[next] || voxel::type(block_at(depth, u + k, v + quad_h)) != type ||
+                            ao_[next] != ao_[cell]) {
+                            can_expand = false;
+                            break;
+                        }
+                    }
+                    if (can_expand) ++quad_h;
+                }
+
+                for (int dv = 0; dv < quad_h; ++dv)
+                    for (int du = 0; du < quad_w; ++du)
+                        visited_[idx(u + du, v + dv)] = 1;
+
+                Vec3 v0, v1, v2, v3, normal;
+                Vec2 uv_scale;
+                bool swap_uvs = false;
+                if (face == CubeFace::R) {
+                    v0 = {depth + 1, v, u};
+                    v1 = {depth + 1, v + quad_h, u};
+                    v2 = {depth + 1, v + quad_h, u + quad_w};
+                    v3 = {depth + 1, v, u + quad_w};
+                    normal = {1, 0, 0};
+                    uv_scale = {quad_h, quad_w};
+                    swap_uvs = true;
+                } else if (face == CubeFace::L) {
+                    v0 = {depth, v, u};
+                    v1 = {depth, v, u + quad_w};
+                    v2 = {depth, v + quad_h, u + quad_w};
+                    v3 = {depth, v + quad_h, u};
+                    normal = {-1, 0, 0};
+                    uv_scale = {quad_w, quad_h};
+                } else if (face == CubeFace::U) {
+                    v0 = {v, depth + 1, u + quad_w};
+                    v1 = {v + quad_h, depth + 1, u + quad_w};
+                    v2 = {v + quad_h, depth + 1, u};
+                    v3 = {v, depth + 1, u};
+                    normal = {0, 1, 0};
+                    uv_scale = {quad_h, quad_w};
+                } else if (face == CubeFace::D) {
+                    v0 = {v, depth, u};
+                    v1 = {v + quad_h, depth, u};
+                    v2 = {v + quad_h, depth, u + quad_w};
+                    v3 = {v, depth, u + quad_w};
+                    normal = {0, -1, 0};
+                    uv_scale = {quad_h, quad_w};
+                    swap_uvs = true;
+                } else if (face == CubeFace::F) {
+                    v0 = {u, v, depth + 1};
+                    v1 = {u + quad_w, v, depth + 1};
+                    v2 = {u + quad_w, v + quad_h, depth + 1};
+                    v3 = {u, v + quad_h, depth + 1};
+                    normal = {0, 0, 1};
+                    uv_scale = {quad_w, quad_h};
+                } else {
+                    v0 = {u + quad_w, v, depth};
+                    v1 = {u, v, depth};
+                    v2 = {u, v + quad_h, depth};
+                    v3 = {u + quad_w, v + quad_h, depth};
+                    normal = {0, 0, -1};
+                    uv_scale = {quad_w, quad_h};
+                }
+
+                const auto& corners = ao_[cell];
+                std::array<float, 4> vertex_ao = corners;
+                if (face == CubeFace::R || face == CubeFace::D)
+                    vertex_ao = {corners[0], corners[3], corners[2], corners[1]};
+                else if (face == CubeFace::U)
+                    vertex_ao = {corners[1], corners[2], corners[3], corners[0]};
+                else if (face == CubeFace::B)
+                    vertex_ao = {corners[1], corners[0], corners[3], corners[2]};
+
+                MeshBuffer& target = voxel::is_transparent(block) ? water_ : opaque_;
+                target.add_quad(v0, v1, v2, v3, normal,
+                                registry_->tex_layer(face, type), uv_scale, swap_uvs,
+                                registry_->tint(type), vertex_ao);
+            }
+        }
+    }
+}
+
+void ChunkMeshBuilder::add_crossed_plant_faces(const ChunkNeighbors& neighbors) {
+    const Chunk* center = neighbors.center.get();
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+            for (int x = 0; x < Chunk::SIZE_X; ++x) {
+                const voxel::Block block = center->get_block(x, y, z);
+                if (!voxel::is_crossed(block)) continue;
+                if (voxel::is_emissive(block)) {
+                    light_positions_.push_back(Vec3(x + 0.5f, y + 0.8f, z + 0.5f));
+                }
+                const int layer = registry_->tex_layer(CubeFace::F, voxel::type(block));
+                const Vec3 a(x + 0.12f, y, z + 0.12f);
+                const Vec3 b(x + 0.88f, y, z + 0.88f);
+                const Vec3 c(x + 0.88f, y + 1.0f, z + 0.88f);
+                const Vec3 d(x + 0.12f, y + 1.0f, z + 0.12f);
+                const Vec3 e(x + 0.12f, y, z + 0.88f);
+                const Vec3 f(x + 0.88f, y, z + 0.12f);
+                const Vec3 g(x + 0.88f, y + 1.0f, z + 0.12f);
+                const Vec3 h(x + 0.12f, y + 1.0f, z + 0.88f);
+                const Vec2 uv_scale(1.0f, 1.0f);
+                const Vec3 normal_a(0.707f, 0.0f, -0.707f);
+                const Vec3 normal_b(-0.707f, 0.0f, -0.707f);
+                const Color tint = registry_->tint(voxel::type(block));
+                const std::array<float, 4> full_ao{1.0f, 1.0f, 1.0f, 1.0f};
+                opaque_.add_quad(a, b, c, d, normal_a, layer, uv_scale, false, tint, full_ao);
+                opaque_.add_quad(a, d, c, b, -normal_a, layer, uv_scale, true, tint, full_ao);
+                opaque_.add_quad(e, f, g, h, normal_b, layer, uv_scale, false, tint, full_ao);
+                opaque_.add_quad(e, h, g, f, -normal_b, layer, uv_scale, true, tint, full_ao);
+            }
+        }
+    }
+}
+
+ChunkMeshData ChunkMeshBuilder::build(const ChunkNeighbors& neighbors) {
+    opaque_.clear();
+    water_.clear();
+    light_positions_.clear();
+
+    if (!neighbors.center || neighbors.center->is_empty()) return {};
+
+    add_faces(neighbors, CubeFace::U);
+    add_faces(neighbors, CubeFace::L);
+    add_faces(neighbors, CubeFace::R);
+    add_faces(neighbors, CubeFace::D);
+    add_faces(neighbors, CubeFace::F);
+    add_faces(neighbors, CubeFace::B);
+    add_crossed_plant_faces(neighbors);
+
+    ChunkMeshData out;
+    out.opaque_vertices = std::move(opaque_.vertices);
+    out.opaque_indices = std::move(opaque_.indices);
+    out.water_vertices = std::move(water_.vertices);
+    out.water_indices = std::move(water_.indices);
+    out.light_positions = std::move(light_positions_);
+    return out;
+}
+
+} // namespace vox

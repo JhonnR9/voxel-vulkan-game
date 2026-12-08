@@ -1,0 +1,418 @@
+{
+	"version": 1,
+	"world": {
+		"base_height": 24,
+		"sea_level": 24,
+		"amplitude": 9,
+		"climate_start": -0.9,
+		"climate_span": 2.0,
+		"coast_start": 0.25,
+		"coast_span": 0.8,
+		"dry_coast_start": 0.05,
+		"dry_coast_span": 0.65,
+		"coast_blend_start": 0.34,
+		"coast_blend_end": 0.68,
+		"wet_coast_offset": -8,
+		"dry_coast_offset": 1,
+		"dry_coast_clamp": 0.85,
+		"river_width": 0.07,
+		"river_bed_offset": -2,
+		"noises": {
+			"terrain": {
+				"frequency": 0.025,
+				"octaves": 4
+			},
+			"climate": {
+				"frequency": 0.001,
+				"octaves": 2
+			},
+			"dune": {
+				"frequency": 0.016,
+				"octaves": 3
+			},
+			"mountain": {
+				"frequency": 0.006,
+				"octaves": 3
+			},
+			"ocean": {
+				"frequency": 0.0015,
+				"octaves": 2
+			},
+			"river": {
+				"frequency": 0.008,
+				"octaves": 1
+			}
+		}
+	},
+	"biomes": [
+		{
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 15,
+			"deep_rock_below_y": -32,
+			"id": 0,
+			"name": "mountains",
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.18,
+				"climate_max": 0.38
+			},
+			"relief": {
+				"anchor": 0.26,
+				"noise": "mountain",
+				"scale": 2.4,
+				"ridge_amplitude": 19,
+				"ridge_power": 2,
+				"bias": -5
+			},
+			"surface_overrides": [
+				{
+					"climate_min": 0.58,
+					"climate_max": 1,
+					"surface": "dirt",
+					"soil_depth": 7
+				}
+			],
+			"trees": {
+				"max_per_chunk": 4,
+				"min_height": 5,
+				"max_height": 7,
+				"crown_radius": 2,
+				"trunk": "oak_log",
+				"leaves": "oak_leaves",
+				"climate_max": 0.58,
+				"shape": "oak"
+			},
+			"vegetation": {
+				"patch_size": 12,
+				"coverage_min": 85,
+				"coverage_max": 159,
+				"flowers_min": 12,
+				"flowers_max": 20,
+				"climate_max": 0.58,
+				"plants": [
+					{
+						"block": "short_grass",
+						"weight": 62
+					},
+					{
+						"block": "tall_grass",
+						"weight": 28
+					},
+					{
+						"block": "fern",
+						"weight": 10
+					}
+				],
+				"flowers": [
+					{
+						"block": "flower",
+						"weight": 1
+					},
+					{
+						"block": "daisy",
+						"weight": 1
+					},
+					{
+						"block": "cornflower",
+						"weight": 1
+					},
+					{
+						"block": "poppy",
+						"weight": 1
+					}
+				]
+			},
+			"rarity": 1
+		},
+		{
+			"materials": {
+				"surface": "sand",
+				"soil": "sand",
+				"rock": "sandstone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 4,
+			"deep_rock_below_y": -32,
+			"id": 1,
+			"name": "desert",
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.68,
+				"climate_max": 1
+			},
+			"relief": {
+				"anchor": 1,
+				"noise": "dune",
+				"scale": 0.48,
+				"ridge_amplitude": 7,
+				"ridge_power": 1,
+				"bias": -2.5
+			},
+			"dry_coast": true,
+			"surface_water": false,
+			"vegetation": {
+				"patch_size": 12,
+				"coverage_min": 6,
+				"coverage_max": 6,
+				"climate_min": 0.97,
+				"plants": [
+					{
+						"block": "cactus",
+						"weight": 1,
+						"min_height": 1,
+						"max_height": 3
+					}
+				]
+			},
+			"rarity": 1
+		},
+		{
+			"materials": {
+				"surface": "sand",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 5,
+			"deep_rock_below_y": -32,
+			"id": 2,
+			"name": "ocean",
+			"selection": {
+				"kind": "ocean",
+				"height_max_offset": -4,
+				"min_influence": 0
+			},
+			"rarity": 1
+		},
+		{
+			"materials": {
+				"surface": "sand",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 2,
+			"deep_rock_below_y": -32,
+			"id": 3,
+			"name": "river",
+			"selection": {
+				"kind": "river",
+				"height_max_offset": 2,
+				"min_influence": 0.5
+			},
+			"rarity": 1
+		},
+		{
+			"materials": {
+				"surface": "sand",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 3,
+			"deep_rock_below_y": -32,
+			"id": 4,
+			"name": "beach",
+			"selection": {
+				"kind": "beach",
+				"height_max_offset": 2,
+				"min_influence": 0.05
+			},
+			"rarity": 1,
+			"trees": {
+				"shape": "palm",
+				"max_per_chunk": 2,
+				"min_height": 7,
+				"max_height": 10,
+				"crown_radius": 4,
+				"trunk": "palm_log",
+				"leaves": "palm_leaves"
+			}
+		},
+		{
+			"id": 5,
+			"name": "snow",
+			"rarity": 1,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0,
+				"climate_max": 0.18
+			},
+			"relief": {
+				"anchor": 0,
+				"noise": "mountain",
+				"scale": 1.6,
+				"ridge_amplitude": 22,
+				"ridge_power": 2,
+				"bias": -3
+			},
+			"materials": {
+				"surface": "snow",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 6,
+			"deep_rock_below_y": -32,
+			"surface_fill": "ice",
+			"trees": {
+				"shape": "pine",
+				"max_per_chunk": 4,
+				"min_height": 8,
+				"max_height": 12,
+				"crown_radius": 3,
+				"trunk": "pine_log",
+				"leaves": "pine_leaves"
+			}
+		},
+		{
+			"materials": {
+				"surface": "snow",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 5,
+			"deep_rock_below_y": -32,
+			"id": 6,
+			"name": "frozen_ocean",
+			"selection": {
+				"kind": "ocean",
+				"height_max_offset": -4,
+				"min_influence": 0,
+				"climate_max": 0.18,
+				"priority": 10
+			},
+			"rarity": 1,
+			"surface_fill": "ice",
+			"trees": {}
+		},
+		{
+			"materials": {
+				"surface": "snow",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 2,
+			"deep_rock_below_y": -32,
+			"id": 7,
+			"name": "frozen_river",
+			"selection": {
+				"kind": "river",
+				"height_max_offset": 2,
+				"min_influence": 0.5,
+				"climate_max": 0.18,
+				"priority": 10
+			},
+			"rarity": 1,
+			"surface_fill": "ice",
+			"trees": {}
+		},
+		{
+			"materials": {
+				"surface": "snow",
+				"soil": "sand",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 3,
+			"deep_rock_below_y": -32,
+			"id": 8,
+			"name": "snowy_shore",
+			"selection": {
+				"kind": "beach",
+				"height_max_offset": 2,
+				"min_influence": 0.05,
+				"climate_max": 0.18,
+				"priority": 10
+			},
+			"rarity": 1,
+			"trees": {
+				"shape": "pine",
+				"max_per_chunk": 2,
+				"min_height": 8,
+				"max_height": 12,
+				"crown_radius": 3,
+				"trunk": "pine_log",
+				"leaves": "pine_leaves"
+			},
+			"surface_fill": "ice"
+		},
+		{
+			"id": 9,
+			"name": "plains",
+			"rarity": 1,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.38,
+				"climate_max": 0.68
+			},
+			"relief": {
+				"anchor": 0.48,
+				"noise": "terrain",
+				"scale": 0.22,
+				"ridge_amplitude": 2,
+				"ridge_power": 1,
+				"bias": 4
+			},
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 6,
+			"deep_rock_below_y": -32,
+			"surface_overrides": [
+				{
+					"climate_min": 0.62,
+					"climate_max": 1,
+					"surface": "dirt",
+					"soil_depth": 4
+				}
+			],
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 1,
+				"min_height": 4,
+				"max_height": 6,
+				"crown_radius": 2,
+				"climate_max": 0.58,
+				"trunk": "oak_log",
+				"leaves": "oak_leaves"
+			},
+			"vegetation": {
+				"patch_size": 24,
+				"patch_chance": 180,
+				"cluster_radius": 3,
+				"coverage_min": 600,
+				"coverage_max": 850,
+				"climate_max": 0.62,
+				"plants": [
+					{
+						"block": "flower",
+						"weight": 1
+					},
+					{
+						"block": "daisy",
+						"weight": 1
+					},
+					{
+						"block": "cornflower",
+						"weight": 1
+					},
+					{
+						"block": "poppy",
+						"weight": 1
+					}
+				]
+			}
+		}
+	]
+}

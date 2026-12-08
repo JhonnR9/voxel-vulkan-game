@@ -1,0 +1,858 @@
+{
+	"blocks": [
+		{
+			"category": "empty",
+			"display_name": "Air",
+			"flag_mask": 0,
+			"flags": [],
+			"id": 0,
+			"name": "air",
+			"texture_layers": {},
+			"textures": {},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Grass",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 1,
+			"name": "grass",
+			"texture_layers": {
+				"bottom": 10,
+				"side": 11,
+				"top": 12
+			},
+			"textures": {
+				"bottom": "grass_bottom",
+				"side": "grass_side",
+				"top": "grass_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Dirt",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 2,
+			"name": "dirt",
+			"texture_layers": {
+				"bottom": 5,
+				"side": 6,
+				"top": 7
+			},
+			"textures": {
+				"bottom": "dirt_down",
+				"side": "dirt_side",
+				"top": "dirt_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Stone",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 3,
+			"name": "stone",
+			"texture_layers": {
+				"bottom": 36,
+				"side": 36,
+				"top": 36
+			},
+			"textures": {
+				"side": "stone"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Oak Wood",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 4,
+			"name": "oak_wood",
+			"texture_layers": {
+				"bottom": 21,
+				"side": 22,
+				"top": 23
+			},
+			"textures": {
+				"bottom": "oak_wood_bottom",
+				"side": "oak_wood_side",
+				"top": "oak_wood_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Deepslate",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 5,
+			"name": "deepslate",
+			"texture_layers": {
+				"bottom": 36,
+				"side": 36,
+				"top": 36
+			},
+			"textures": {
+				"side": "stone"
+			},
+			"tint": [
+				0.550000011920929,
+				0.579999983310699,
+				0.639999985694885,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Iron Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 6,
+			"name": "iron_ore",
+			"texture_layers": {
+				"bottom": 14,
+				"side": 14,
+				"top": 14
+			},
+			"textures": {
+				"side": "iron_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Diamond Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 7,
+			"name": "diamond_ore",
+			"texture_layers": {
+				"bottom": 4,
+				"side": 4,
+				"top": 4
+			},
+			"textures": {
+				"side": "diamond_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Oak Log",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 8,
+			"name": "oak_log",
+			"texture_layers": {
+				"bottom": 19,
+				"side": 18,
+				"top": 19
+			},
+			"textures": {
+				"bottom": "oak_log_top",
+				"side": "oak_log_side",
+				"top": "oak_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Oak Leaves",
+			"flag_mask": 17408,
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 9,
+			"name": "oak_leaves",
+			"texture_layers": {
+				"bottom": 15,
+				"side": 16,
+				"top": 17
+			},
+			"textures": {
+				"bottom": "oak_leaves_bottom",
+				"side": "oak_leaves_side",
+				"top": "oak_leaves_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "fluid",
+			"display_name": "Water",
+			"flag_mask": 34816,
+			"flags": [
+				"transparent",
+				"ocean"
+			],
+			"id": 10,
+			"name": "water",
+			"texture_layers": {},
+			"textures": {},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Sand",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 11,
+			"name": "sand",
+			"texture_layers": {
+				"bottom": 32,
+				"side": 32,
+				"top": 32
+			},
+			"textures": {
+				"side": "sand_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Sandstone",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 12,
+			"name": "sandstone",
+			"texture_layers": {
+				"bottom": 33,
+				"side": 33,
+				"top": 33
+			},
+			"textures": {
+				"side": "sandstone_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Cactus",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 13,
+			"name": "cactus",
+			"texture_layers": {
+				"bottom": 0,
+				"side": 0,
+				"top": 0
+			},
+			"textures": {
+				"side": "cactus_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Flower",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 14,
+			"name": "flower",
+			"texture_layers": {
+				"bottom": 9,
+				"side": 9,
+				"top": 9
+			},
+			"textures": {
+				"side": "flower_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Tall Grass",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 15,
+			"name": "tall_grass",
+			"texture_layers": {
+				"bottom": 37,
+				"side": 37,
+				"top": 37
+			},
+			"textures": {
+				"side": "tallgrass_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Bedrock",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 16,
+			"name": "bedrock",
+			"texture_layers": {
+				"bottom": 36,
+				"side": 36,
+				"top": 36
+			},
+			"textures": {
+				"side": "stone"
+			},
+			"tint": [
+				0.349999994039536,
+				0.360000014305115,
+				0.389999985694885,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Daisy",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 17,
+			"name": "daisy",
+			"texture_layers": {
+				"bottom": 3,
+				"side": 3,
+				"top": 3
+			},
+			"textures": {
+				"side": "daisy_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Cornflower",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 18,
+			"name": "cornflower",
+			"texture_layers": {
+				"bottom": 2,
+				"side": 2,
+				"top": 2
+			},
+			"textures": {
+				"side": "cornflower_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Poppy",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 19,
+			"name": "poppy",
+			"texture_layers": {
+				"bottom": 31,
+				"side": 31,
+				"top": 31
+			},
+			"textures": {
+				"side": "poppy_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Short Grass",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 20,
+			"name": "short_grass",
+			"texture_layers": {
+				"bottom": 34,
+				"side": 34,
+				"top": 34
+			},
+			"textures": {
+				"side": "short_grass_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Fern",
+			"flag_mask": 81920,
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 21,
+			"name": "fern",
+			"texture_layers": {
+				"bottom": 8,
+				"side": 8,
+				"top": 8
+			},
+			"textures": {
+				"side": "fern_side"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Coal Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 22,
+			"name": "coal_ore",
+			"texture_layers": {
+				"bottom": 1,
+				"side": 1,
+				"top": 1
+			},
+			"textures": {
+				"side": "coal_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Palm Log",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 23,
+			"name": "palm_log",
+			"texture_layers": {
+				"bottom": 26,
+				"side": 25,
+				"top": 26
+			},
+			"textures": {
+				"bottom": "palm_log_top",
+				"side": "palm_log_side",
+				"top": "palm_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Palm Leaves",
+			"flag_mask": 17408,
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 24,
+			"name": "palm_leaves",
+			"texture_layers": {
+				"bottom": 24,
+				"side": 24,
+				"top": 24
+			},
+			"textures": {
+				"side": "palm_leaves"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Snow",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 25,
+			"name": "snow",
+			"texture_layers": {
+				"bottom": 35,
+				"side": 35,
+				"top": 35
+			},
+			"textures": {
+				"side": "snow"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Ice",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 26,
+			"name": "ice",
+			"texture_layers": {
+				"bottom": 13,
+				"side": 13,
+				"top": 13
+			},
+			"textures": {
+				"side": "ice"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Pine Log",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 27,
+			"name": "pine_log",
+			"texture_layers": {
+				"bottom": 19,
+				"side": 29,
+				"top": 19
+			},
+			"textures": {
+				"bottom": "oak_log_top",
+				"side": "pine_log_side",
+				"top": "oak_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "foliage",
+			"display_name": "Pine Leaves",
+			"flag_mask": 17408,
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 28,
+			"name": "pine_leaves",
+			"texture_layers": {
+				"bottom": 28,
+				"side": 28,
+				"top": 28
+			},
+			"textures": {
+				"side": "pine_leaves"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "building",
+			"display_name": "Oak Planks",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 29,
+			"name": "oak_planks",
+			"texture_layers": {
+				"bottom": 20,
+				"side": 20,
+				"top": 20
+			},
+			"textures": {
+				"bottom": "oak_planks",
+				"side": "oak_planks",
+				"top": "oak_planks"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "building",
+			"display_name": "Palm Planks",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 30,
+			"name": "palm_planks",
+			"texture_layers": {
+				"bottom": 27,
+				"side": 27,
+				"top": 27
+			},
+			"textures": {
+				"bottom": "palm_planks",
+				"side": "palm_planks",
+				"top": "palm_planks"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "building",
+			"display_name": "Pine Planks",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 31,
+			"name": "pine_planks",
+			"texture_layers": {
+				"bottom": 30,
+				"side": 30,
+				"top": 30
+			},
+			"textures": {
+				"bottom": "pine_planks",
+				"side": "pine_planks",
+				"top": "pine_planks"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "lighting",
+			"display_name": "Torch",
+			"flag_mask": 86016,
+			"flags": [
+				"cutout",
+				"crossed",
+				"emissive"
+			],
+			"id": 32,
+			"name": "torch",
+			"texture_layers": {
+				"bottom": 38,
+				"side": 38,
+				"top": 38
+			},
+			"textures": {
+				"side": "torch"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		}
+	],
+	"texture_layers": {
+		"cactus_side": 0,
+		"coal_ore": 1,
+		"cornflower_side": 2,
+		"daisy_side": 3,
+		"diamond_ore": 4,
+		"dirt_down": 5,
+		"dirt_side": 6,
+		"dirt_top": 7,
+		"fern_side": 8,
+		"flower_side": 9,
+		"grass_bottom": 10,
+		"grass_side": 11,
+		"grass_top": 12,
+		"ice": 13,
+		"iron_ore": 14,
+		"oak_leaves_bottom": 15,
+		"oak_leaves_side": 16,
+		"oak_leaves_top": 17,
+		"oak_log_side": 18,
+		"oak_log_top": 19,
+		"oak_planks": 20,
+		"oak_wood_bottom": 21,
+		"oak_wood_side": 22,
+		"oak_wood_top": 23,
+		"palm_leaves": 24,
+		"palm_log_side": 25,
+		"palm_log_top": 26,
+		"palm_planks": 27,
+		"pine_leaves": 28,
+		"pine_log_side": 29,
+		"pine_planks": 30,
+		"poppy_side": 31,
+		"sand_side": 32,
+		"sandstone_side": 33,
+		"short_grass_side": 34,
+		"snow": 35,
+		"stone": 36,
+		"tallgrass_side": 37,
+		"torch": 38
+	},
+	"version": 1,
+	"water_texture_layer": 39
+}

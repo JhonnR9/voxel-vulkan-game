@@ -1,0 +1,1165 @@
+#include "game/audio.h"
+#include "game/day_night.h"
+#include "game/inventory.h"
+#include "game/player.h"
+#include "game/settings.h"
+#include "render/renderer.h"
+#include "world/biome_registry.h"
+#include "world/block_registry.h"
+#include "world/world_manager.h"
+#include "world/world_save.h"
+
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace {
+
+enum class AppState {
+    MAIN_MENU,
+    WORLD_SELECT,
+    CREATE_WORLD,
+    PLAYING,
+    PAUSED,
+    SETTINGS
+};
+
+struct Button {
+    float x, y, w, h;
+    std::string label;
+    bool contains(float mx, float my) const {
+        return mx >= x && mx <= x + w && my >= y && my <= y + h;
+    }
+};
+
+void draw_button(vox::Renderer& r, const Button& b, float mx, float my, bool active = false) {
+    bool hover = b.contains(mx, my);
+    vox::Vec4 bg = active ? vox::Vec4(0.24f, 0.45f, 0.72f, 0.92f)
+                          : (hover ? vox::Vec4(0.22f, 0.27f, 0.35f, 0.92f)
+                                   : vox::Vec4(0.13f, 0.16f, 0.22f, 0.88f));
+    vox::Vec4 border = hover ? vox::Vec4(0.68f, 0.82f, 1.0f, 0.95f) : vox::Vec4(0.35f, 0.42f, 0.52f, 0.85f);
+    r.draw_rect(b.x, b.y, b.w, b.h, bg);
+    r.draw_rect_outline(b.x, b.y, b.w, b.h, 2.0f, border);
+    float tw = r.measure_text(b.label, 1.0f);
+    float th = r.font_line_height(1.0f);
+    r.draw_text(b.x + (b.w - tw) * 0.5f, b.y + (b.h - th) * 0.5f, b.label, vox::Vec4(0.95f, 0.97f, 1.0f, 1.0f), 1.0f);
+}
+
+std::string resolve_dir(const std::string& local_rel, const std::string& marker_file, const std::string& compile_def) {
+    if (std::filesystem::exists(local_rel + "/" + marker_file)) return local_rel;
+    return compile_def;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    bool headless_smoke = false;
+    bool headless_bench = false;
+    bool headless_walk = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--smoke") headless_smoke = true;
+        if (std::string(argv[i]) == "--bench") headless_bench = true;
+        if (std::string(argv[i]) == "--walk") headless_walk = true;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
+        std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
+        return 1;
+    }
+
+    const std::string assets_dir = resolve_dir("assets", "data/block_registry.generated.json", GAME_ASSETS_DIR);
+    const std::string shaders_dir = resolve_dir("shaders", "shadow.vert.spv", GAME_SHADERS_DIR);
+
+    auto block_reg = vox::BlockRegistry::load(assets_dir);
+    auto biome_reg = vox::BiomeRegistry::load(assets_dir + "/data/biome_registry.json");
+
+    if (headless_smoke) {
+        auto tmp_save = std::make_shared<vox::WorldSaveService>("_smoke_test");
+        tmp_save->record_edit({0, 0, 0}, 15, 127, 15, voxel::make_block(voxel::block_ids::stone));
+        vox::WorldManager wm(block_reg, biome_reg);
+        wm.set_render_distance(4, 2);
+        wm.start_world(1337, tmp_save);
+        int chunks_built = 0;
+        for (int step = 0; step < 60 && wm.is_initial_loading(); ++step) {
+            wm.update({0.0f, 40.0f, 0.0f},
+                      [&](const vox::IVec3&, const vox::ChunkMeshData&) { ++chunks_built; },
+                      [&](const vox::IVec3&) {});
+            SDL_Delay(25);
+        }
+        std::cout << "Smoke test OK: built " << chunks_built << " chunk meshes, spawn_y="
+                  << wm.find_spawn_y(0, 0) << "\n";
+        wm.stop_world();
+        vox::WorldSaveService::delete_world("_smoke_test");
+        SDL_Quit();
+        return 0;
+    }
+
+    if (headless_walk) {
+        // Simulates walking/flying across the map with streaming, physics and raycasts.
+        vox::WorldManager wm(block_reg, biome_reg);
+        wm.set_render_distance(8, 3);
+        wm.start_world(1337, nullptr);
+        vox::Player player;
+        vox::Inventory inv(block_reg);
+        vox::AudioSystem audio;
+        player.position = {0.5f, float(wm.find_spawn_y(0, 0)), 0.5f};
+        player.mode = vox::PlayerMode::NOCLIP;
+        size_t loaded = 0, unloaded = 0;
+        for (int step = 0; step < 3000; ++step) {
+            vox::PlayerInput in{};
+            in.forward = true;
+            in.sprint = true;
+            in.mouse_dx = (step % 600 < 300) ? 1.0f : -1.0f;
+            player.update(1.0f / 20.0f, in, wm, inv, audio);
+            wm.update(player.position,
+                      [&](const vox::IVec3&, const vox::ChunkMeshData&) { ++loaded; },
+                      [&](const vox::IVec3&) { ++unloaded; });
+            (void)wm.gather_nearby_torches(player.eye_position(), 48.0f);
+            if (step % 250 == 0) wm.set_render_distance(4 + (step / 250) % 6 * 4, 3);
+            SDL_Delay(1);
+        }
+        std::cout << "Walk test OK: pos=" << player.position.x << "," << player.position.y << "," << player.position.z
+                  << " loaded=" << loaded << " unloaded=" << unloaded << "\n";
+        wm.stop_world();
+        SDL_Quit();
+        return 0;
+    }
+
+    if (headless_bench) {
+        using clock = std::chrono::steady_clock;
+        auto ms_since = [](clock::time_point t0) {
+            return std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+        };
+
+        // Stage 1: Terrain generation (3x3x3 chunks around 0,0,0)
+        vox::WorldGenerator gen;
+        gen.configure(1337, biome_reg);
+        std::shared_ptr<vox::Chunk> grid[3][3][3];
+        auto t1 = clock::now();
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    grid[dx + 1][dy + 1][dz + 1] = gen.generate_chunk({dx, dy, dz});
+                }
+            }
+        }
+        double gen_ms = ms_since(t1);
+
+        // Stage 2: Chunk meshing (center chunk x 20 iterations)
+        vox::ChunkNeighbors nb;
+        nb.center = grid[1][1][1];
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    nb.halo[vox::ChunkNeighbors::halo_index(dx, dy, dz)] = grid[dx + 1][dy + 1][dz + 1];
+                }
+            }
+        }
+        vox::ChunkMeshBuilder mesher(block_reg);
+        size_t total_verts = 0, total_idx = 0;
+        auto t2 = clock::now();
+        for (int i = 0; i < 20; ++i) {
+            auto m = mesher.build(nb);
+            total_verts += m.opaque_vertices.size();
+            total_idx += m.opaque_indices.size();
+        }
+        double mesh_ms = ms_since(t2);
+
+        // Stage 3 & 4: WorldManager physics, raycast, torch gather, update
+        vox::WorldManager wm(block_reg, biome_reg);
+        wm.set_render_distance(8, 3);
+        wm.start_world(1337, nullptr);
+        for (int step = 0; step < 80 && wm.is_initial_loading(); ++step) {
+            wm.update({0.0f, 40.0f, 0.0f},
+                      [&](const vox::IVec3&, const vox::ChunkMeshData&) {},
+                      [&](const vox::IVec3&) {});
+            SDL_Delay(15);
+        }
+
+        const int spawn_y = wm.find_spawn_y(0, 0);
+        volatile bool hit_acc = false;
+        auto t3 = clock::now();
+        for (int i = 0; i < 10000; ++i) {
+            hit_acc = hit_acc ^ wm.collides_aabb(-1, 1, spawn_y - 2, spawn_y, -1, 1);
+        }
+        double phys_ms = ms_since(t3);
+
+        volatile int ray_acc = 0;
+        auto t4 = clock::now();
+        for (int i = 0; i < 10000; ++i) {
+            auto r = wm.raycast({0.5f, float(spawn_y) + 1.6f, 0.5f}, {0.3f, -0.7f, 0.6f}, 8.0f);
+            ray_acc += r.hit ? 1 : 0;
+        }
+        double ray_ms = ms_since(t4);
+
+        volatile size_t torch_acc = 0;
+        auto t5 = clock::now();
+        for (int i = 0; i < 2000; ++i) {
+            auto ts = wm.gather_nearby_torches({0.5f, float(spawn_y), 0.5f}, 48.0f);
+            torch_acc += ts.size();
+        }
+        double torch_ms = ms_since(t5);
+
+        auto t6 = clock::now();
+        for (int i = 0; i < 200; ++i) {
+            wm.update({0.5f, float(spawn_y), 0.5f},
+                      [&](const vox::IVec3&, const vox::ChunkMeshData&) {},
+                      [&](const vox::IVec3&) {});
+        }
+        double update_ms = ms_since(t6);
+
+        std::cout << "=== ISOLATED STAGE BENCHMARK ===\n"
+                  << "1. Terrain Gen (27 chunks):   " << gen_ms << " ms (" << (gen_ms / 27.0) << " ms/chunk)\n"
+                  << "2. Chunk Meshing (20x):       " << mesh_ms << " ms (" << (mesh_ms / 20.0) << " ms/chunk, "
+                  << (total_verts / 20) << " verts, " << (total_idx / 20) << " idx)\n"
+                  << "3. Physics AABB (10k calls):  " << phys_ms << " ms (" << (phys_ms * 1000.0 / 10000.0) << " us/call)\n"
+                  << "4. Raycast (10k calls):       " << ray_ms << " ms (" << (ray_ms * 1000.0 / 10000.0) << " us/call)\n"
+                  << "5. Torch Gather (2k calls):   " << torch_ms << " ms (" << (torch_ms * 1000.0 / 2000.0) << " us/call)\n"
+                  << "6. World Update (200 ticks):  " << update_ms << " ms (" << (update_ms * 1000.0 / 200.0) << " us/tick)\n"
+                  << "(acc=" << hit_acc << "," << ray_acc << "," << torch_acc << ")\n";
+        wm.stop_world();
+        SDL_Quit();
+        return 0;
+    }
+
+    vox::GameSettings settings;
+    settings.load();
+
+    SDL_Window* window = SDL_CreateWindow(
+        "VoxelGames (C++20 / SDL3 / Vulkan)",
+        1280, 720,
+        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    if (!window) {
+        std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        SDL_Quit();
+        return 1;
+    }
+
+    const std::pair<int, int> resolutions[3] = {{1280, 720}, {1600, 900}, {1920, 1080}};
+    if (settings.fullscreen) {
+        SDL_SetWindowFullscreen(window, true);
+    } else {
+        SDL_SetWindowSize(window, resolutions[settings.res_index].first, resolutions[settings.res_index].second);
+    }
+
+    vox::Renderer renderer;
+    if (!renderer.init(window, assets_dir, shaders_dir, block_reg, settings.vsync)) {
+        std::cerr << "Renderer init failed\n";
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    vox::AudioSystem audio;
+    audio.init(assets_dir);
+    audio.set_master_volume(settings.master_volume);
+    audio.set_sfx_volume(settings.sfx_volume);
+
+    vox::WorldManager world(block_reg, biome_reg);
+    vox::DayNightCycle day_night;
+    day_night.set_hour(8.5f);
+    vox::Inventory inventory(block_reg);
+    vox::Player player;
+
+    std::shared_ptr<vox::WorldSaveService> active_save;
+    vox::WorldInfo active_world_info;
+    std::vector<vox::WorldInfo> world_list = vox::WorldSaveService::list_worlds();
+
+    // Settings
+    int horiz_dist = settings.horiz_dist;
+    int vert_dist = settings.vert_dist;
+    bool distance_fog_enabled = settings.distance_fog_enabled;
+    float fog_start_ratio = settings.fog_start_ratio;
+    bool vsync = settings.vsync;
+    bool shadows_enabled = settings.shadows_enabled;
+    vox::FSRMode fsr_mode = static_cast<vox::FSRMode>(settings.fsr_mode);
+    bool use_fsr4 = settings.use_fsr4 && renderer.fsr4_available();
+    bool rt_shadows = settings.rt_shadows && renderer.rt_supported();
+    bool rt_reflections = settings.rt_reflections && renderer.rt_supported();
+    bool rt_ao = settings.rt_ao && renderer.rt_supported();
+    bool fullscreen = settings.fullscreen;
+    int res_index = settings.res_index;
+    float music_volume = settings.music_volume;
+    bool show_debug = true;
+    bool debug_wireframe = false;
+    bool debug_chunk_borders = false;
+    bool f3_combo_used = false;
+
+    auto sync_and_save_settings = [&]() {
+        settings.horiz_dist = horiz_dist;
+        settings.vert_dist = vert_dist;
+        settings.distance_fog_enabled = distance_fog_enabled;
+        settings.fog_start_ratio = fog_start_ratio;
+        settings.vsync = vsync;
+        settings.shadows_enabled = shadows_enabled;
+        settings.fsr_mode = int(fsr_mode);
+        settings.use_fsr4 = use_fsr4;
+        settings.rt_shadows = rt_shadows;
+        settings.rt_reflections = rt_reflections;
+        settings.rt_ao = rt_ao;
+        settings.fullscreen = fullscreen;
+        settings.res_index = res_index;
+        settings.master_volume = audio.master_volume();
+        settings.music_volume = music_volume;
+        settings.sfx_volume = audio.sfx_volume();
+        settings.save();
+    };
+
+    // UI State
+    AppState state = AppState::MAIN_MENU;
+    AppState settings_return = AppState::MAIN_MENU;
+    int settings_tab = 1; // 0=Display, 1=Graphics, 2=Audio (matches settings_panel.tscn)
+    int active_slider = -1;
+    bool mouse_unlocked = false;
+    bool show_backpack = true;
+    bool show_creative = true;
+    uint16_t held_item_id = 0;
+    int held_item_count = 0;
+
+    std::string new_world_name = "My World";
+    std::string new_world_seed = "";
+    int selected_world_idx = 0;
+    int editing_field = 0; // 0=none, 1=name, 2=seed
+
+    // Start background menu world
+    world.set_render_distance(6, 2);
+    world.start_world(4242, nullptr);
+    float menu_angle = 0.0f;
+
+    auto set_relative_mouse = [&](bool captured) {
+        SDL_SetWindowRelativeMouseMode(window, captured);
+    };
+
+    auto enter_world = [&](const vox::WorldInfo& info) {
+        active_world_info = info;
+        active_save = std::make_shared<vox::WorldSaveService>(info.id);
+        renderer.clear_all_chunks();
+        world.set_render_distance(horiz_dist, vert_dist);
+        world.start_world(info.seed, active_save);
+
+        vox::WorldInfo loaded = info;
+        if (active_save->load_meta(loaded) && loaded.player_pos.y != 60.0f) {
+            player.position = loaded.player_pos;
+            player.yaw = loaded.player_yaw;
+            player.pitch = loaded.player_pitch;
+            day_night.set_hour(loaded.time_hour);
+        } else {
+            int sy = world.find_spawn_y(0, 0);
+            player.position = {0.5f, float(sy), 0.5f};
+            player.yaw = 0.0f;
+            player.pitch = -0.1f;
+            day_night.set_hour(8.5f);
+        }
+        player.velocity = {0, 0, 0};
+        player.mode = vox::PlayerMode::WALK;
+        inventory.load_from_save(*active_save);
+
+        state = AppState::PLAYING;
+        mouse_unlocked = false;
+        held_item_id = 0;
+        held_item_count = 0;
+        set_relative_mouse(true);
+    };
+
+    auto save_current_world = [&]() {
+        if (!active_save) return;
+        active_world_info.player_pos = player.position;
+        active_world_info.player_yaw = player.yaw;
+        active_world_info.player_pitch = player.pitch;
+        active_world_info.time_hour = day_night.hour;
+        active_save->save_meta(active_world_info);
+        active_save->flush_edits();
+        inventory.save_to(*active_save);
+    };
+
+    Uint64 last_ticks = SDL_GetTicksNS();
+    float elapsed_time = 0.0f;
+    float fps_timer = 0.0f;
+    int fps_frames = 0;
+    int current_fps = 0;
+    bool running = true;
+
+    while (running) {
+        Uint64 now_ticks = SDL_GetTicksNS();
+        float dt = std::clamp(float(now_ticks - last_ticks) / 1e9f, 0.0001f, 0.05f);
+        last_ticks = now_ticks;
+        elapsed_time += dt;
+
+        fps_timer += dt;
+        ++fps_frames;
+        if (fps_timer >= 0.5f) {
+            current_fps = int(float(fps_frames) / fps_timer);
+            fps_frames = 0;
+            fps_timer = 0.0f;
+        }
+
+        vox::PlayerInput pinput{};
+        bool lmb_clicked = false;
+        bool rmb_clicked = false;
+        float mx = 0.0f, my = 0.0f;
+        SDL_GetMouseState(&mx, &my);
+
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_QUIT) {
+                running = false;
+            } else if (ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+                renderer.on_window_resized();
+            } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+                if (state == AppState::PLAYING && !mouse_unlocked && !world.is_initial_loading()) {
+                    pinput.mouse_dx += ev.motion.xrel;
+                    pinput.mouse_dy += ev.motion.yrel;
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+                if (state == AppState::PLAYING && !mouse_unlocked) {
+                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
+                    inventory.selected_hotbar = (inventory.selected_hotbar + delta + 9) % 9;
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    lmb_clicked = true;
+                    if (state == AppState::PLAYING && !mouse_unlocked) pinput.break_block = true;
+                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                    rmb_clicked = true;
+                    if (state == AppState::PLAYING && !mouse_unlocked) pinput.place_block = true;
+                }
+            } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    active_slider = -1;
+                }
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::CREATE_WORLD && editing_field != 0) {
+                if (editing_field == 1 && new_world_name.size() < 24) {
+                    new_world_name += ev.text.text;
+                } else if (editing_field == 2 && new_world_seed.size() < 12) {
+                    for (const char* p = ev.text.text; *p; ++p) {
+                        if ((*p >= '0' && *p <= '9') || (*p == '-' && new_world_seed.empty())) {
+                            new_world_seed += *p;
+                        }
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+                SDL_Keycode key = ev.key.key;
+                if (state == AppState::CREATE_WORLD && editing_field != 0) {
+                    if (key == SDLK_BACKSPACE) {
+                        if (editing_field == 1 && !new_world_name.empty()) new_world_name.pop_back();
+                        if (editing_field == 2 && !new_world_seed.empty()) new_world_seed.pop_back();
+                    } else if (key == SDLK_RETURN || key == SDLK_ESCAPE) {
+                        editing_field = 0;
+                        SDL_StopTextInput(window);
+                    }
+                    continue;
+                }
+
+                if (key == SDLK_F2) {
+                    vsync = !vsync;
+                    renderer.set_vsync(vsync);
+                } else if (key == SDLK_F3) {
+                    f3_combo_used = false;
+                } else if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F3] && key == SDLK_C) {
+                    debug_wireframe = !debug_wireframe;
+                    f3_combo_used = true;
+                } else if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F3] && key == SDLK_G) {
+                    debug_chunk_borders = !debug_chunk_borders;
+                    f3_combo_used = true;
+                } else if (state == AppState::PLAYING) {
+                    if (key == SDLK_F1) {
+                        mouse_unlocked = !mouse_unlocked;
+                        set_relative_mouse(!mouse_unlocked);
+                    } else if (key == SDLK_ESCAPE) {
+                        if (mouse_unlocked) {
+                            mouse_unlocked = false;
+                            set_relative_mouse(true);
+                        } else {
+                            state = AppState::PAUSED;
+                            set_relative_mouse(false);
+                        }
+                    } else if (key == SDLK_F5) {
+                        save_current_world();
+                    } else if (key == SDLK_SPACE) {
+                        pinput.jump_pressed = true;
+                    } else if (key == SDLK_F || key == SDLK_TAB) {
+                        pinput.toggle_noclip = true;
+                    } else if (key >= SDLK_1 && key <= SDLK_9) {
+                        inventory.selected_hotbar = int(key - SDLK_1);
+                    }
+                } else if (state == AppState::PAUSED && key == SDLK_ESCAPE) {
+                    state = AppState::PLAYING;
+                    set_relative_mouse(!mouse_unlocked);
+                }
+            } else if (ev.type == SDL_EVENT_KEY_UP && ev.key.key == SDLK_F3) {
+                if (!f3_combo_used) {
+                    show_debug = !show_debug;
+                }
+            }
+        }
+
+        // Continuous keyboard state
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        if (state == AppState::PLAYING && !mouse_unlocked && !world.is_initial_loading()) {
+            pinput.forward = keys[SDL_SCANCODE_W];
+            pinput.backward = keys[SDL_SCANCODE_S];
+            pinput.left = keys[SDL_SCANCODE_A];
+            pinput.right = keys[SDL_SCANCODE_D];
+            pinput.jump_held = keys[SDL_SCANCODE_SPACE];
+            pinput.sprint = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+            pinput.ascend = keys[SDL_SCANCODE_E];
+            pinput.descend = keys[SDL_SCANCODE_Q];
+        }
+
+        // Update simulation & streaming
+        vox::Vec3 cam_pos{0.0f, 52.0f, 0.0f};
+        vox::Mat4 view_mat{1.0f};
+        if (state == AppState::MAIN_MENU || state == AppState::WORLD_SELECT || state == AppState::CREATE_WORLD ||
+            (state == AppState::SETTINGS && settings_return == AppState::MAIN_MENU)) {
+            menu_angle += dt * 0.12f;
+            float r = 28.0f;
+            cam_pos = {std::cos(menu_angle) * r, 48.0f, std::sin(menu_angle) * r};
+            view_mat = glm::lookAt(cam_pos, vox::Vec3(0.0f, 34.0f, 0.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
+            day_night.update(dt);
+            world.update(cam_pos,
+                         [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
+                         [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+        } else {
+            if (state == AppState::PLAYING) {
+                day_night.update(dt);
+                if (!world.is_initial_loading()) {
+                    player.update(dt, pinput, world, inventory, audio);
+                }
+            }
+            cam_pos = player.eye_position();
+            view_mat = player.view_matrix();
+            world.update(player.position,
+                         [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
+                         [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+        }
+
+        // --- Build 2D UI ---
+        renderer.begin_ui();
+        const float sw = float(renderer.screen_width());
+        const float sh = float(renderer.screen_height());
+
+        if (state == AppState::MAIN_MENU) {
+            renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.42f});
+            const std::string title = "VOXELGAMES";
+            float tw = renderer.measure_text(title, 2.5f);
+            renderer.draw_text((sw - tw) * 0.5f, sh * 0.20f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 2.5f);
+
+            const std::string sub = "C++20 + SDL3 + Vulkan";
+            float subw = renderer.measure_text(sub, 1.0f);
+            renderer.draw_text((sw - subw) * 0.5f, sh * 0.20f + 56.0f, sub, {0.65f, 0.78f, 0.95f, 1.0f}, 1.0f);
+
+            float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.45f;
+            Button play_btn{bx, by, bw, bh, "Play / Worlds"};
+            Button set_btn{bx, by + 62.0f, bw, bh, "Settings"};
+            Button quit_btn{bx, by + 124.0f, bw, bh, "Quit"};
+            draw_button(renderer, play_btn, mx, my);
+            draw_button(renderer, set_btn, mx, my);
+            draw_button(renderer, quit_btn, mx, my);
+
+            if (lmb_clicked) {
+                if (play_btn.contains(mx, my)) {
+                    world_list = vox::WorldSaveService::list_worlds();
+                    selected_world_idx = world_list.empty() ? -1 : 0;
+                    state = AppState::WORLD_SELECT;
+                } else if (set_btn.contains(mx, my)) {
+                    settings_return = AppState::MAIN_MENU;
+                    state = AppState::SETTINGS;
+                } else if (quit_btn.contains(mx, my)) {
+                    running = false;
+                }
+            }
+        } else if (state == AppState::WORLD_SELECT) {
+            renderer.draw_rect(0, 0, sw, sh, {0.16f, 0.16f, 0.17f, 0.86f});
+            float cw = 560.0f;
+            float ch = 460.0f;
+            float cx = (sw - cw) * 0.5f;
+            float cy = (sh - ch) * 0.5f;
+
+            renderer.draw_text(cx, cy, "WORLDS", {0.96f, 0.97f, 0.99f, 1.0f}, 1.7f);
+
+            // Scrollable / selectable world list
+            float ly = cy + 54.0f;
+            if (world_list.empty()) {
+                renderer.draw_rect(cx, ly, cw, 62.0f, {0.12f, 0.12f, 0.13f, 0.92f});
+                renderer.draw_text(cx + 16.0f, ly + 18.0f, "No worlds yet. Click 'create new' below.", {0.65f, 0.68f, 0.73f, 1.0f}, 0.85f);
+            } else {
+                if (selected_world_idx < 0 || selected_world_idx >= int(world_list.size())) {
+                    selected_world_idx = 0;
+                }
+                for (size_t i = 0; i < world_list.size() && i < 5; ++i) {
+                    const auto& w = world_list[i];
+                    bool sel = (int(i) == selected_world_idx);
+                    bool hover = (mx >= cx && mx <= cx + cw && my >= ly && my <= ly + 56.0f);
+                    renderer.draw_rect(cx, ly, cw, 56.0f,
+                                       sel ? vox::Vec4(0.20f, 0.24f, 0.30f, 0.96f)
+                                           : (hover ? vox::Vec4(0.16f, 0.17f, 0.19f, 0.95f)
+                                                    : vox::Vec4(0.12f, 0.12f, 0.13f, 0.92f)));
+                    if (sel) {
+                        renderer.draw_rect_outline(cx, ly, cw, 56.0f, 2.0f, {0.58f, 0.72f, 0.92f, 0.95f});
+                    }
+                    renderer.draw_text(cx + 14.0f, ly + 8.0f, w.name, {0.95f, 0.96f, 0.98f, 1.0f}, 0.95f);
+                    renderer.draw_text(cx + 14.0f, ly + 32.0f, "seed: " + std::to_string(w.seed),
+                                       {0.62f, 0.65f, 0.70f, 1.0f}, 0.72f);
+                    if (lmb_clicked && hover) {
+                        selected_world_idx = int(i);
+                    }
+                    ly += 62.0f;
+                }
+            }
+
+            // Bottom centered button rows matching original WORLDS screen
+            const float btn_y1 = cy + ch - 92.0f;
+            const float btn_y2 = cy + ch - 44.0f;
+            const float gap = 8.0f;
+            const float bw3 = (cw - 2.0f * gap) / 3.0f;
+            Button load_btn{cx, btn_y1, bw3, 40.0f, "load"};
+            Button create_new_btn{cx + bw3 + gap, btn_y1, bw3, 40.0f, "create new"};
+            Button delete_btn{cx + 2.0f * (bw3 + gap), btn_y1, bw3, 40.0f, "delete"};
+            Button back_btn{cx, btn_y2, cw, 40.0f, "back"};
+
+            draw_button(renderer, load_btn, mx, my);
+            draw_button(renderer, create_new_btn, mx, my);
+            draw_button(renderer, delete_btn, mx, my);
+            draw_button(renderer, back_btn, mx, my);
+
+            if (lmb_clicked) {
+                if (load_btn.contains(mx, my) && !world_list.empty() &&
+                    selected_world_idx >= 0 && selected_world_idx < int(world_list.size())) {
+                    enter_world(world_list[selected_world_idx]);
+                } else if (create_new_btn.contains(mx, my)) {
+                    new_world_name = "My World";
+                    new_world_seed.clear();
+                    editing_field = 1;
+                    SDL_StartTextInput(window);
+                    state = AppState::CREATE_WORLD;
+                } else if (delete_btn.contains(mx, my) && !world_list.empty() &&
+                           selected_world_idx >= 0 && selected_world_idx < int(world_list.size())) {
+                    vox::WorldSaveService::delete_world(world_list[selected_world_idx].id);
+                    world_list = vox::WorldSaveService::list_worlds();
+                    if (selected_world_idx >= int(world_list.size())) {
+                        selected_world_idx = int(world_list.size()) - 1;
+                    }
+                } else if (back_btn.contains(mx, my)) {
+                    state = AppState::MAIN_MENU;
+                }
+            }
+        } else if (state == AppState::CREATE_WORLD) {
+            renderer.draw_rect(0, 0, sw, sh, {0.08f, 0.09f, 0.12f, 0.84f});
+            float pw = 420.0f, ph = 310.0f;
+            float px = (sw - pw) * 0.5f, py = (sh - ph) * 0.5f;
+            renderer.draw_rect(px, py, pw, ph, {0.11f, 0.13f, 0.17f, 0.96f});
+            renderer.draw_rect_outline(px, py, pw, ph, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
+
+            const std::string title = "CREATE WORLD";
+            float tw = renderer.measure_text(title, 1.25f);
+            renderer.draw_text(px + (pw - tw) * 0.5f, py + 22.0f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 1.25f);
+
+            const float bw = 340.0f;
+            const float bx = px + (pw - bw) * 0.5f;
+            std::string seed_label = new_world_seed.empty() && editing_field != 2
+                                         ? "Seed: (random)"
+                                         : ("Seed: " + new_world_seed + (editing_field == 2 ? "_" : ""));
+            Button name_box{bx, py + 74.0f, bw, 40.0f, "Name: " + new_world_name + (editing_field == 1 ? "_" : "")};
+            Button seed_box{bx, py + 126.0f, bw, 40.0f, seed_label};
+            Button create_btn{bx, py + 186.0f, bw, 42.0f, "Create & Play"};
+            Button cancel_btn{bx, py + 240.0f, bw, 38.0f, "Cancel"};
+
+            draw_button(renderer, name_box, mx, my, editing_field == 1);
+            draw_button(renderer, seed_box, mx, my, editing_field == 2);
+            draw_button(renderer, create_btn, mx, my);
+            draw_button(renderer, cancel_btn, mx, my);
+
+            if (lmb_clicked) {
+                if (name_box.contains(mx, my)) {
+                    editing_field = 1;
+                    SDL_StartTextInput(window);
+                } else if (seed_box.contains(mx, my)) {
+                    editing_field = 2;
+                    SDL_StartTextInput(window);
+                } else if (create_btn.contains(mx, my)) {
+                    editing_field = 0;
+                    SDL_StopTextInput(window);
+                    int32_t seed = 0;
+                    if (new_world_seed.empty()) {
+                        std::random_device rd;
+                        std::mt19937 rng(rd());
+                        seed = static_cast<int32_t>(rng() & 0x7FFFFFFF);
+                    } else {
+                        try { seed = std::stoi(new_world_seed); } catch (...) { seed = 1337; }
+                    }
+                    auto info = vox::WorldSaveService::create_world(new_world_name, seed);
+                    enter_world(info);
+                } else if (cancel_btn.contains(mx, my)) {
+                    editing_field = 0;
+                    SDL_StopTextInput(window);
+                    state = AppState::WORLD_SELECT;
+                }
+            }
+        } else if (state == AppState::SETTINGS) {
+            renderer.draw_rect(0, 0, sw, sh, {0.015f, 0.025f, 0.04f, 0.88f});
+            float pw = 720.0f, ph = 696.0f;
+            float px = (sw - pw) * 0.5f, py = (sh - ph) * 0.5f;
+            renderer.draw_rect(px, py, pw, ph, {0.11f, 0.13f, 0.16f, 0.96f});
+            renderer.draw_rect_outline(px, py, pw, ph, 1.0f, {0.26f, 0.30f, 0.36f, 0.95f});
+
+            const float mx_in = px + 28.0f;
+            const float cw_in = pw - 56.0f;
+            renderer.draw_text(mx_in, py + 24.0f, "Settings", {0.95f, 0.96f, 0.98f, 1.0f}, 1.15f);
+            renderer.draw_text(mx_in, py + 60.0f, "Changes are saved automatically.", {0.68f, 0.72f, 0.78f, 1.0f}, 0.75f);
+
+            // Tabs: Display | Graphics | Audio
+            const char* tab_names[3] = {"Display", "Graphics", "Audio"};
+            float tab_y = py + 94.0f;
+            float tab_h = 34.0f;
+            float tab_w = 116.0f;
+            for (int t = 0; t < 3; ++t) {
+                float tx = mx_in + t * (tab_w + 4.0f);
+                bool active = (settings_tab == t);
+                bool hover = (mx >= tx && mx <= tx + tab_w && my >= tab_y && my <= tab_y + tab_h);
+                vox::Vec4 tbg = active ? vox::Vec4(0.15f, 0.17f, 0.21f, 1.0f)
+                                       : (hover ? vox::Vec4(0.13f, 0.15f, 0.19f, 1.0f) : vox::Vec4(0.09f, 0.11f, 0.14f, 1.0f));
+                renderer.draw_rect(tx, tab_y, tab_w, tab_h, tbg);
+                renderer.draw_rect_outline(tx, tab_y, tab_w, tab_h, 1.0f, {0.26f, 0.30f, 0.36f, 0.9f});
+                if (active) {
+                    renderer.draw_rect(tx, tab_y, tab_w, 2.0f, {0.42f, 0.65f, 0.95f, 1.0f});
+                }
+                float tw = renderer.measure_text(tab_names[t], 0.8f);
+                renderer.draw_text(tx + (tab_w - tw) * 0.5f, tab_y + 7.0f, tab_names[t],
+                                   active ? vox::Vec4(0.98f, 0.99f, 1.0f, 1.0f) : vox::Vec4(0.68f, 0.72f, 0.78f, 1.0f), 0.8f);
+                if (lmb_clicked && hover) {
+                    settings_tab = t;
+                    active_slider = -1;
+                }
+            }
+
+            // Tab panel body
+            float body_y = tab_y + tab_h;
+            float body_h = ph - (body_y - py) - 68.0f;
+            renderer.draw_rect(mx_in, body_y, cw_in, body_h, {0.15f, 0.17f, 0.21f, 1.0f});
+            renderer.draw_rect_outline(mx_in, body_y, cw_in, body_h, 1.0f, {0.26f, 0.30f, 0.36f, 0.95f});
+
+            bool lmb_down = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+            float row_x = mx_in + 20.0f;
+            float row_y = body_y + 18.0f;
+            float label_w = 220.0f;
+            float ctrl_x = row_x + label_w + 16.0f;
+            float ctrl_w = cw_in - 40.0f - label_w - 16.0f;
+            float row_step = 44.0f;
+
+            auto draw_option = [&](const char* label, const std::string& val, bool enabled = true) -> bool {
+                renderer.draw_text(row_x, row_y + 6.0f, label, {0.90f, 0.92f, 0.95f, 1.0f}, 0.78f);
+                Button ob{ctrl_x, row_y, ctrl_w, 34.0f, val};
+                draw_button(renderer, ob, mx, my, false);
+                bool clicked = enabled && lmb_clicked && ob.contains(mx, my);
+                row_y += row_step;
+                return clicked;
+            };
+
+            auto draw_check = [&](const char* label, bool checked, bool enabled = true, const char* off_text = "Disabled") -> bool {
+                renderer.draw_text(row_x, row_y + 6.0f, label,
+                                   enabled ? vox::Vec4(0.90f, 0.92f, 0.95f, 1.0f) : vox::Vec4(0.50f, 0.53f, 0.58f, 1.0f), 0.78f);
+                float pill_w = 46.0f, pill_h = 24.0f;
+                float py_c = row_y + 5.0f;
+                bool hover = enabled && (mx >= ctrl_x && mx <= ctrl_x + 160.0f && my >= row_y && my <= row_y + 34.0f);
+                renderer.draw_rect(ctrl_x, py_c, pill_w, pill_h,
+                                   (checked && enabled) ? vox::Vec4(0.28f, 0.56f, 0.85f, 1.0f) : vox::Vec4(0.22f, 0.25f, 0.30f, 1.0f));
+                renderer.draw_rect_outline(ctrl_x, py_c, pill_w, pill_h, 1.0f, {0.42f, 0.48f, 0.56f, 0.9f});
+                float knob_x = (checked && enabled) ? (ctrl_x + pill_w - 20.0f) : (ctrl_x + 4.0f);
+                renderer.draw_rect(knob_x, py_c + 4.0f, 16.0f, 16.0f, {0.95f, 0.97f, 1.0f, 1.0f});
+                renderer.draw_text(ctrl_x + pill_w + 12.0f, row_y + 6.0f, (checked && enabled) ? "Enabled" : off_text,
+                                   enabled ? vox::Vec4(0.88f, 0.91f, 0.95f, 1.0f) : vox::Vec4(0.55f, 0.58f, 0.64f, 1.0f), 0.78f);
+                row_y += row_step;
+                return enabled && lmb_clicked && hover;
+            };
+
+            auto draw_slider = [&](int id, const char* label, float val, float min_v, float max_v,
+                                   float step, const std::string& val_str, bool editable = true) -> float {
+                renderer.draw_text(row_x, row_y + 6.0f, label,
+                                   editable ? vox::Vec4(0.90f, 0.92f, 0.95f, 1.0f) : vox::Vec4(0.5f, 0.53f, 0.58f, 1.0f), 0.78f);
+                float val_w = 78.0f;
+                float sw_bar = ctrl_w - val_w - 12.0f;
+                float bar_y = row_y + 14.0f;
+                float bar_h = 6.0f;
+                bool hit = (mx >= ctrl_x - 6.0f && mx <= ctrl_x + sw_bar + 6.0f && my >= row_y && my <= row_y + 34.0f);
+                if (editable && lmb_clicked && hit) active_slider = id;
+                if (editable && lmb_down && active_slider == id) {
+                    float t = std::clamp((mx - ctrl_x) / sw_bar, 0.0f, 1.0f);
+                    float raw = min_v + t * (max_v - min_v);
+                    if (step > 0.0f) raw = std::round(raw / step) * step;
+                    val = std::clamp(raw, min_v, max_v);
+                }
+                float norm = (max_v > min_v) ? std::clamp((val - min_v) / (max_v - min_v), 0.0f, 1.0f) : 0.0f;
+                renderer.draw_rect(ctrl_x, bar_y, sw_bar, bar_h, {0.09f, 0.11f, 0.14f, 1.0f});
+                renderer.draw_rect(ctrl_x, bar_y, sw_bar * norm, bar_h,
+                                   editable ? vox::Vec4(0.36f, 0.62f, 0.92f, 1.0f) : vox::Vec4(0.3f, 0.35f, 0.42f, 1.0f));
+                float gx = ctrl_x + sw_bar * norm - 6.0f;
+                renderer.draw_rect(gx, row_y + 8.0f, 12.0f, 18.0f,
+                                   (active_slider == id || hit) ? vox::Vec4(0.95f, 0.97f, 1.0f, 1.0f) : vox::Vec4(0.78f, 0.82f, 0.88f, 1.0f));
+                float vw = renderer.measure_text(val_str, 0.78f);
+                renderer.draw_text(ctrl_x + ctrl_w - vw, row_y + 6.0f, val_str, {0.90f, 0.92f, 0.95f, 1.0f}, 0.78f);
+                row_y += row_step;
+                return val;
+            };
+
+            bool settings_changed = false;
+            if (settings_tab == 0) {
+                if (draw_option("Window mode", fullscreen ? "Fullscreen" : "Windowed")) {
+                    fullscreen = !fullscreen;
+                    SDL_SetWindowFullscreen(window, fullscreen);
+                    settings_changed = true;
+                }
+                std::string res_str = std::to_string(resolutions[res_index].first) + " x " + std::to_string(resolutions[res_index].second);
+                if (draw_option("Window resolution", res_str, !fullscreen)) {
+                    res_index = (res_index + 1) % 3;
+                    if (!fullscreen) {
+                        SDL_SetWindowSize(window, resolutions[res_index].first, resolutions[res_index].second);
+                    }
+                    settings_changed = true;
+                }
+                if (draw_option("VSync", vsync ? "On" : "Off")) {
+                    vsync = !vsync;
+                    renderer.set_vsync(vsync);
+                    settings_changed = true;
+                }
+            } else if (settings_tab == 1) {
+                const char* fsr_names[6] = {
+                    "Off (Native 100%)",
+                    "Native AA (100%)",
+                    "Quality (67%)",
+                    "Balanced (59%)",
+                    "Performance (50%)",
+                    "Ultra Performance (33%)"
+                };
+                if (draw_option("Upscaling / AA", fsr_names[int(fsr_mode)])) {
+                    fsr_mode = static_cast<vox::FSRMode>((int(fsr_mode) + 1) % 6);
+                    settings_changed = true;
+                }
+                const bool has_fsr4 = renderer.fsr4_available();
+                if (draw_option("Upscaler Backend",
+                                (use_fsr4 && has_fsr4) ? "FSR 4.1.1 (Vulkan ML)" : "Built-in TAAU (FSR 3)",
+                                has_fsr4)) {
+                    use_fsr4 = !use_fsr4;
+                    settings_changed = true;
+                }
+                if (draw_check("Sun shadows", shadows_enabled)) {
+                    shadows_enabled = !shadows_enabled;
+                    settings_changed = true;
+                }
+                const bool has_rt = renderer.rt_supported();
+                if (draw_check("Ray Tracing Shadows", rt_shadows, has_rt, has_rt ? "Disabled" : "Unavailable")) {
+                    rt_shadows = !rt_shadows;
+                    settings_changed = true;
+                }
+                if (draw_check("Ray Tracing Reflections", rt_reflections, has_rt, has_rt ? "Disabled" : "Unavailable")) {
+                    rt_reflections = !rt_reflections;
+                    settings_changed = true;
+                }
+                if (draw_check("Ray Tracing AO", rt_ao, has_rt, has_rt ? "Disabled" : "Unavailable")) {
+                    rt_ao = !rt_ao;
+                    settings_changed = true;
+                }
+                float rd = draw_slider(0, "Render distance", float(horiz_dist), 4.0f, 30.0f, 1.0f,
+                                       std::to_string(horiz_dist) + " chunks");
+                if (int(rd) != horiz_dist) {
+                    horiz_dist = int(rd);
+                    world.set_render_distance(horiz_dist, vert_dist);
+                    settings_changed = true;
+                }
+                float vd = draw_slider(1, "Vertical render distance", float(vert_dist), 2.0f, 6.0f, 1.0f,
+                                       std::to_string(vert_dist) + " chunks");
+                if (int(vd) != vert_dist) {
+                    vert_dist = int(vd);
+                    world.set_render_distance(horiz_dist, vert_dist);
+                    settings_changed = true;
+                }
+                if (draw_check("Distance fog", distance_fog_enabled)) {
+                    distance_fog_enabled = !distance_fog_enabled;
+                    settings_changed = true;
+                }
+                float fs = draw_slider(2, "Fog starts at", fog_start_ratio * 100.0f, 45.0f, 90.0f, 5.0f,
+                                       std::to_string(int(std::round(fog_start_ratio * 100.0f))) + "%", distance_fog_enabled);
+                if (std::abs(fs / 100.0f - fog_start_ratio) > 0.001f) {
+                    fog_start_ratio = fs / 100.0f;
+                    settings_changed = true;
+                }
+            } else {
+                float mv = draw_slider(3, "Master volume", audio.master_volume() * 100.0f, 0.0f, 100.0f, 1.0f,
+                                       std::to_string(int(std::round(audio.master_volume() * 100.0f))) + "%");
+                if (std::abs(mv / 100.0f - audio.master_volume()) > 0.001f) {
+                    audio.set_master_volume(mv / 100.0f);
+                    settings_changed = true;
+                }
+                float mus = draw_slider(4, "Music", music_volume * 100.0f, 0.0f, 100.0f, 1.0f,
+                                        std::to_string(int(std::round(music_volume * 100.0f))) + "%") / 100.0f;
+                if (std::abs(mus - music_volume) > 0.001f) {
+                    music_volume = mus;
+                    settings_changed = true;
+                }
+                float sv = draw_slider(5, "Effects", audio.sfx_volume() * 100.0f, 0.0f, 100.0f, 1.0f,
+                                       std::to_string(int(std::round(audio.sfx_volume() * 100.0f))) + "%");
+                if (std::abs(sv / 100.0f - audio.sfx_volume()) > 0.001f) {
+                    audio.set_sfx_volume(sv / 100.0f);
+                    settings_changed = true;
+                }
+            }
+
+            if (settings_changed) {
+                sync_and_save_settings();
+            }
+
+            Button save_btn{px + pw * 0.5f - 160.0f, py + ph - 52.0f, 150.0f, 36.0f, "Save"};
+            Button back_btn{px + pw * 0.5f + 10.0f, py + ph - 52.0f, 150.0f, 36.0f, "Back"};
+            draw_button(renderer, save_btn, mx, my);
+            draw_button(renderer, back_btn, mx, my);
+            if (lmb_clicked && save_btn.contains(mx, my)) {
+                sync_and_save_settings();
+            }
+            if (lmb_clicked && back_btn.contains(mx, my)) {
+                sync_and_save_settings();
+                active_slider = -1;
+                state = settings_return;
+            }
+        } else if (state == AppState::PLAYING || state == AppState::PAUSED) {
+            if (world.is_initial_loading()) {
+                renderer.draw_rect(0, 0, sw, sh, {0.04f, 0.06f, 0.10f, 0.85f});
+                float p = world.initial_loading_progress();
+                std::string msg = "Generating World... " + std::to_string(int(p * 100.0f)) + "%";
+                float mw = renderer.measure_text(msg, 1.2f);
+                renderer.draw_text((sw - mw) * 0.5f, sh * 0.45f, msg, {0.95f, 0.97f, 1.0f, 1.0f}, 1.2f);
+                float bar_w = 340.0f, bar_h = 18.0f;
+                renderer.draw_rect((sw - bar_w) * 0.5f, sh * 0.52f, bar_w, bar_h, {0.15f, 0.18f, 0.24f, 1.0f});
+                renderer.draw_rect((sw - bar_w) * 0.5f, sh * 0.52f, bar_w * p, bar_h, {0.28f, 0.68f, 0.45f, 1.0f});
+            } else {
+                // Crosshair
+                if (!mouse_unlocked && state == AppState::PLAYING) {
+                    float cx = sw * 0.5f, cy = sh * 0.5f;
+                    renderer.draw_rect(cx - 8.0f, cy - 1.5f, 16.0f, 3.0f, {1.0f, 1.0f, 1.0f, 0.85f});
+                    renderer.draw_rect(cx - 1.5f, cy - 8.0f, 3.0f, 16.0f, {1.0f, 1.0f, 1.0f, 0.85f});
+                }
+
+                // Debug HUD
+                if (show_debug) {
+                    const char* mode_str = player.mode == vox::PlayerMode::WALK ? "WALK"
+                                         : (player.mode == vox::PlayerMode::FLY ? "FLY" : "NOCLIP");
+                    const vox::IVec3 cur_cp = vox::WorldManager::world_to_chunk(
+                        int32_t(std::floor(player.position.x)),
+                        int32_t(std::floor(player.position.y)),
+                        int32_t(std::floor(player.position.z)));
+                    char buf[256];
+                    std::snprintf(buf, sizeof(buf),
+                                  "FPS: %d  |  XYZ: %.1f, %.1f, %.1f  |  Chunk: %d, %d, %d  |  Mode: %s  |  Hour: %.1f",
+                                  current_fps, player.position.x, player.position.y, player.position.z,
+                                  cur_cp.x, cur_cp.y, cur_cp.z, mode_str, day_night.hour);
+                    char buf2[160];
+                    std::snprintf(buf2, sizeof(buf2),
+                                  "F3+C Wireframe: %s  |  F3+G Chunk Borders: %s",
+                                  debug_wireframe ? "ON" : "OFF",
+                                  debug_chunk_borders ? "ON" : "OFF");
+                    const float box_w = std::max(renderer.measure_text(buf, 0.9f), renderer.measure_text(buf2, 0.85f)) + 16.0f;
+                    renderer.draw_rect(10.0f, 10.0f, box_w, 50.0f, {0.04f, 0.06f, 0.10f, 0.65f});
+                    renderer.draw_text(18.0f, 14.0f, buf, {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
+                    renderer.draw_text(18.0f, 36.0f, buf2, {0.72f, 0.86f, 0.98f, 0.95f}, 0.85f);
+                } else if (debug_wireframe || debug_chunk_borders) {
+                    char buf2[160];
+                    std::snprintf(buf2, sizeof(buf2),
+                                  "Debug:%s%s",
+                                  debug_wireframe ? " [Wireframe]" : "",
+                                  debug_chunk_borders ? " [Chunks]" : "");
+                    renderer.draw_rect(10.0f, 10.0f, renderer.measure_text(buf2, 0.85f) + 16.0f, 26.0f, {0.04f, 0.06f, 0.10f, 0.65f});
+                    renderer.draw_text(18.0f, 14.0f, buf2, {1.0f, 0.90f, 0.30f, 1.0f}, 0.85f);
+                }
+
+                // Hotbar (9 slots)
+                const float slot_sz = 48.0f, gap = 6.0f;
+                const float hb_w = 9 * slot_sz + 8 * gap + 16.0f;
+                const float hb_x = (sw - hb_w) * 0.5f;
+                const float hb_y = sh - slot_sz - 22.0f;
+                renderer.draw_rect(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, {0.07f, 0.09f, 0.13f, 0.82f});
+                renderer.draw_rect_outline(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, 2.0f, {0.30f, 0.36f, 0.48f, 0.9f});
+
+                for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
+                    float sx = hb_x + 8.0f + i * (slot_sz + gap);
+                    bool sel = (i == inventory.selected_hotbar);
+                    renderer.draw_rect(sx, hb_y, slot_sz, slot_sz,
+                                       sel ? vox::Vec4(0.25f, 0.33f, 0.46f, 0.95f) : vox::Vec4(0.14f, 0.17f, 0.22f, 0.88f));
+                    renderer.draw_rect_outline(sx, hb_y, slot_sz, slot_sz, sel ? 3.0f : 1.0f,
+                                               sel ? vox::Vec4(0.95f, 0.85f, 0.35f, 1.0f) : vox::Vec4(0.35f, 0.40f, 0.50f, 0.8f));
+                    const auto& slot = inventory.hotbar()[i];
+                    if (!slot.empty()) {
+                        renderer.draw_block_icon(sx + 6.0f, hb_y + 6.0f, slot_sz - 12.0f, slot.item_id);
+                        renderer.draw_text(sx + 4.0f, hb_y + slot_sz - 18.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
+                    }
+                    if (mouse_unlocked && lmb_clicked && mx >= sx && mx <= sx + slot_sz && my >= hb_y && my <= hb_y + slot_sz) {
+                        if (held_item_id == 0) {
+                            if (!slot.empty()) {
+                                held_item_id = slot.item_id;
+                                held_item_count = slot.count;
+                                inventory.set_slot(true, i, 0, 0);
+                            }
+                        } else {
+                            auto prev = slot;
+                            inventory.set_slot(true, i, held_item_id, held_item_count);
+                            held_item_id = prev.item_id;
+                            held_item_count = prev.count;
+                        }
+                    }
+                }
+
+                // Inventory & Creative Catalog when F1 unlocked
+                if (mouse_unlocked && state == AppState::PLAYING) {
+                    if (show_backpack) {
+                        float bw = 9 * 48.0f + 8 * 6.0f + 24.0f;
+                        float bh = 3 * 48.0f + 2 * 6.0f + 46.0f;
+                        float bx = (sw - bw) * 0.5f - (show_creative ? bw * 0.55f : 0.0f);
+                        float by = sh * 0.24f;
+                        renderer.draw_rect(bx, by, bw, bh, {0.08f, 0.10f, 0.15f, 0.92f});
+                        renderer.draw_rect_outline(bx, by, bw, bh, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
+                        renderer.draw_text(bx + 12.0f, by + 8.0f, "Inventory (F1 to close)", {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
+                        for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
+                            int col = idx % 9, row = idx / 9;
+                            float sx = bx + 12.0f + col * 54.0f;
+                            float sy = by + 34.0f + row * 54.0f;
+                            renderer.draw_rect(sx, sy, 48.0f, 48.0f, {0.14f, 0.17f, 0.22f, 0.9f});
+                            renderer.draw_rect_outline(sx, sy, 48.0f, 48.0f, 1.0f, {0.35f, 0.40f, 0.50f, 0.8f});
+                            const auto& slot = inventory.backpack()[idx];
+                            if (!slot.empty()) {
+                                renderer.draw_block_icon(sx + 6.0f, sy + 6.0f, 36.0f, slot.item_id);
+                                renderer.draw_text(sx + 4.0f, sy + 30.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
+                            }
+                            if (lmb_clicked && mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f) {
+                                if (held_item_id == 0) {
+                                    if (!slot.empty()) {
+                                        held_item_id = slot.item_id;
+                                        held_item_count = slot.count;
+                                        inventory.set_slot(false, idx, 0, 0);
+                                    }
+                                } else {
+                                    auto prev = slot;
+                                    inventory.set_slot(false, idx, held_item_id, held_item_count);
+                                    held_item_id = prev.item_id;
+                                    held_item_count = prev.count;
+                                }
+                            }
+                        }
+                    }
+
+                    if (show_creative) {
+                        const auto& catalog = inventory.creative_catalog();
+                        int cols = 8;
+                        int rows = int((catalog.size() + cols - 1) / cols);
+                        float cw = cols * 48.0f + (cols - 1) * 6.0f + 24.0f;
+                        float ch = rows * 48.0f + (rows - 1) * 6.0f + 46.0f;
+                        float cx = sw * 0.5f + 20.0f;
+                        float cy = sh * 0.24f;
+                        renderer.draw_rect(cx, cy, cw, ch, {0.08f, 0.10f, 0.15f, 0.92f});
+                        renderer.draw_rect_outline(cx, cy, cw, ch, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
+                        renderer.draw_text(cx + 12.0f, cy + 8.0f, "Creative Catalog", {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
+                        for (size_t i = 0; i < catalog.size(); ++i) {
+                            int col = int(i) % cols, row = int(i) / cols;
+                            float sx = cx + 12.0f + col * 54.0f;
+                            float sy = cy + 34.0f + row * 54.0f;
+                            renderer.draw_rect(sx, sy, 48.0f, 48.0f, {0.14f, 0.17f, 0.22f, 0.9f});
+                            renderer.draw_rect_outline(sx, sy, 48.0f, 48.0f, 1.0f, {0.35f, 0.40f, 0.50f, 0.8f});
+                            renderer.draw_block_icon(sx + 6.0f, sy + 6.0f, 36.0f, catalog[i]);
+                            if (lmb_clicked && mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f) {
+                                held_item_id = catalog[i];
+                                held_item_count = 64;
+                            }
+                        }
+                    }
+
+                    if (held_item_id != 0) {
+                        renderer.draw_block_icon(mx - 18.0f, my - 18.0f, 36.0f, held_item_id, 0.92f);
+                        renderer.draw_text(mx + 6.0f, my + 6.0f, std::to_string(held_item_count), {1, 1, 1, 1}, 0.8f);
+                        if (rmb_clicked) {
+                            held_item_id = 0;
+                            held_item_count = 0;
+                        }
+                    }
+                }
+            }
+
+            if (state == AppState::PAUSED) {
+                renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.65f});
+                float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.36f;
+                const std::string ptitle = "PAUSED";
+                renderer.draw_text((sw - renderer.measure_text(ptitle, 1.8f)) * 0.5f, by - 64.0f, ptitle, {1, 1, 1, 1}, 1.8f);
+                Button res_btn{bx, by, bw, bh, "Resume"};
+                Button set_btn{bx, by + 60.0f, bw, bh, "Settings"};
+                Button save_btn{bx, by + 120.0f, bw, bh, "Save World (F5)"};
+                Button menu_btn{bx, by + 180.0f, bw, bh, "Save & Main Menu"};
+                draw_button(renderer, res_btn, mx, my);
+                draw_button(renderer, set_btn, mx, my);
+                draw_button(renderer, save_btn, mx, my);
+                draw_button(renderer, menu_btn, mx, my);
+
+                if (lmb_clicked) {
+                    if (res_btn.contains(mx, my)) {
+                        state = AppState::PLAYING;
+                        set_relative_mouse(!mouse_unlocked);
+                    } else if (set_btn.contains(mx, my)) {
+                        settings_return = AppState::PAUSED;
+                        state = AppState::SETTINGS;
+                    } else if (save_btn.contains(mx, my)) {
+                        save_current_world();
+                    } else if (menu_btn.contains(mx, my)) {
+                        save_current_world();
+                        active_save.reset();
+                        renderer.clear_all_chunks();
+                        world.set_render_distance(6, 2);
+                        world.start_world(4242, nullptr);
+                        state = AppState::MAIN_MENU;
+                    }
+                }
+            }
+        }
+
+        // Render 3D + 2D Frame
+        const float max_dist_m = float(world.horizontal_range()) * float(vox::Chunk::SIZE_X);
+        vox::FrameRenderParams fp{};
+        fp.view = view_mat;
+        fp.proj = glm::perspective(glm::radians(72.0f), sw / std::max(1.0f, sh), 0.1f, max_dist_m + 64.0f);
+        fp.camera_pos = cam_pos;
+        fp.lighting = day_night.state();
+        fp.time = elapsed_time;
+        fp.underwater_amount = (state == AppState::PLAYING || state == AppState::PAUSED) ? player.underwater_amount : 0.0f;
+        fp.fog_start = distance_fog_enabled ? (max_dist_m * fog_start_ratio) : 1e6f;
+        fp.fog_end = distance_fog_enabled ? max_dist_m : 2e6f;
+        fp.show_outline = (state == AppState::PLAYING && !world.is_initial_loading() && player.target_hit.hit);
+        fp.outline_pos = player.target_hit.block_pos;
+        fp.torches = world.gather_nearby_torches(cam_pos, 48.0f);
+        fp.render_world = true;
+        fp.shadows_enabled = shadows_enabled;
+        fp.fsr_mode = fsr_mode;
+        fp.use_fsr4 = use_fsr4;
+        fp.delta_time = dt;
+        fp.near_z = 0.1f;
+        fp.far_z = max_dist_m + 64.0f;
+        fp.fov_y_rad = glm::radians(72.0f);
+        fp.rt_shadows = rt_shadows;
+        fp.rt_reflections = rt_reflections;
+        fp.rt_ao = rt_ao;
+        fp.debug_wireframe = debug_wireframe;
+        fp.debug_chunk_borders = debug_chunk_borders;
+
+        renderer.render_frame(fp);
+    }
+
+    if (active_save) {
+        save_current_world();
+    }
+    world.stop_world();
+    renderer.shutdown();
+    audio.shutdown();
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

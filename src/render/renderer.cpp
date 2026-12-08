@@ -1,0 +1,1494 @@
+#include "renderer.h"
+#include <cstring>
+#include <fstream>
+#include <iostream>
+
+namespace vox {
+namespace {
+
+std::vector<char> read_spv(const std::string& path) {
+    std::ifstream f(path, std::ios::ate | std::ios::binary);
+    if (!f.is_open()) {
+        std::cerr << "Failed to open shader: " << path << "\n";
+        return {};
+    }
+    size_t sz = size_t(f.tellg());
+    std::vector<char> buf(sz);
+    f.seekg(0);
+    f.read(buf.data(), sz);
+    return buf;
+}
+
+} // namespace
+
+bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std::string& shaders_dir,
+                    std::shared_ptr<const BlockRegistry> block_reg, bool vsync) {
+    block_reg_ = std::move(block_reg);
+    if (!ctx_.init(window, vsync)) return false;
+    fsr4_.load_library();
+    if (!tex_array_.load(ctx_, assets_dir, *block_reg_)) return false;
+    if (!block_icons_.build(ctx_, assets_dir, *block_reg_)) return false;
+    if (!font_.load(ctx_, assets_dir + "/fonts/rainyhearts.ttf", 24.0f)) return false;
+    if (!create_descriptors()) return false;
+    if (!create_pipelines(shaders_dir)) return false;
+    create_outline_mesh();
+
+    for (int i = 0; i < VkContext::MAX_FRAMES_IN_FLIGHT; ++i) {
+        ui_vbs_[i] = ctx_.create_buffer(
+            MAX_UI_VERTS * sizeof(UIVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        ui_ibs_[i] = ctx_.create_buffer(
+            MAX_UI_INDICES * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    return true;
+}
+
+void Renderer::shutdown() {
+    if (ctx_.device != VK_NULL_HANDLE) vkDeviceWaitIdle(ctx_.device);
+
+    fsr4_.shutdown();
+    clear_all_chunks();
+    for (auto& pd : pending_deletes_) {
+        if (pd.as != VK_NULL_HANDLE && ctx_.pfnDestroyAccelerationStructureKHR) {
+            ctx_.pfnDestroyAccelerationStructureKHR(ctx_.device, pd.as, nullptr);
+        }
+        ctx_.destroy_buffer(pd.buf);
+    }
+    pending_deletes_.clear();
+
+    if (tlas_ != VK_NULL_HANDLE && ctx_.pfnDestroyAccelerationStructureKHR) {
+        ctx_.pfnDestroyAccelerationStructureKHR(ctx_.device, tlas_, nullptr);
+        tlas_ = VK_NULL_HANDLE;
+    }
+    ctx_.destroy_buffer(tlas_buf_);
+    ctx_.destroy_buffer(tlas_inst_buf_);
+    ctx_.destroy_buffer(tlas_scratch_buf_);
+    ctx_.destroy_buffer(tlas_addr_buf_);
+    ctx_.destroy_buffer(blas_scratch_buf_);
+
+    ctx_.destroy_buffer(outline_vb_);
+    ctx_.destroy_buffer(outline_ib_);
+    ctx_.destroy_buffer(chunk_border_vb_);
+    ctx_.destroy_buffer(chunk_box_vb_);
+    for (int i = 0; i < VkContext::MAX_FRAMES_IN_FLIGHT; ++i) {
+        ctx_.destroy_buffer(ui_vbs_[i]);
+        ctx_.destroy_buffer(ui_ibs_[i]);
+        if (ubo_mapped_[i]) vkUnmapMemory(ctx_.device, ubo_buffers_[i].memory);
+        ctx_.destroy_buffer(ubo_buffers_[i]);
+    }
+
+    auto destroy_pipe = [&](VkPipeline& p) {
+        if (p != VK_NULL_HANDLE) vkDestroyPipeline(ctx_.device, p, nullptr);
+        p = VK_NULL_HANDLE;
+    };
+    destroy_pipe(shadow_pipeline_);
+    destroy_pipe(sky_pipeline_);
+    destroy_pipe(chunk_pipeline_);
+    destroy_pipe(water_pipeline_);
+    destroy_pipe(wireframe_overlay_pipeline_);
+    destroy_pipe(outline_pipeline_);
+    destroy_pipe(taau_pipeline_);
+    destroy_pipe(post_pipeline_);
+    destroy_pipe(ui_pipeline_);
+
+    auto destroy_pl = [&](VkPipelineLayout& l) {
+        if (l != VK_NULL_HANDLE) vkDestroyPipelineLayout(ctx_.device, l, nullptr);
+        l = VK_NULL_HANDLE;
+    };
+    destroy_pl(scene_pipe_layout_);
+    destroy_pl(outline_pipe_layout_);
+    destroy_pl(taau_pipe_layout_);
+    destroy_pl(post_pipe_layout_);
+    destroy_pl(ui_pipe_layout_);
+
+    if (desc_pool_ != VK_NULL_HANDLE) vkDestroyDescriptorPool(ctx_.device, desc_pool_, nullptr);
+    if (scene_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, scene_set_layout_, nullptr);
+    if (taau_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, taau_set_layout_, nullptr);
+    if (post_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, post_set_layout_, nullptr);
+    if (ui_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, ui_set_layout_, nullptr);
+
+    font_.destroy(ctx_);
+    block_icons_.destroy(ctx_);
+    tex_array_.destroy(ctx_);
+    ctx_.shutdown();
+}
+
+void Renderer::set_vsync(bool vsync) {
+    ctx_.set_vsync(vsync);
+    update_post_descriptor();
+}
+
+bool Renderer::create_descriptors() {
+    // Layouts
+    {
+        VkDescriptorSetLayoutBinding b[5]{};
+        b[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[3] = {3, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[4] = {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0,
+                                          ctx_.rt_supported ? 5u : 3u, b};
+        if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &scene_set_layout_) != VK_SUCCESS) return false;
+    }
+    {
+        VkDescriptorSetLayoutBinding b[3]{};
+        b[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[2] = {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 3, b};
+        if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &taau_set_layout_) != VK_SUCCESS) return false;
+    }
+    {
+        VkDescriptorSetLayoutBinding b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 1, &b};
+        if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &post_set_layout_) != VK_SUCCESS) return false;
+    }
+    {
+        VkDescriptorSetLayoutBinding b[2]{};
+        b[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        b[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 2, b};
+        if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &ui_set_layout_) != VK_SUCCESS) return false;
+    }
+
+    VkDescriptorPoolSize sizes[4]{
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 24},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 4},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4}
+    };
+    VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 8,
+                                   ctx_.rt_supported ? 4u : 2u, sizes};
+    if (vkCreateDescriptorPool(ctx_.device, &pci, nullptr, &desc_pool_) != VK_SUCCESS) return false;
+
+    for (int i = 0; i < VkContext::MAX_FRAMES_IN_FLIGHT; ++i) {
+        ubo_buffers_[i] = ctx_.create_buffer(
+            sizeof(SceneUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        vkMapMemory(ctx_.device, ubo_buffers_[i].memory, 0, sizeof(SceneUBO), 0, &ubo_mapped_[i]);
+
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, desc_pool_, 1, &scene_set_layout_};
+        vkAllocateDescriptorSets(ctx_.device, &ai, &scene_sets_[i]);
+
+        VkDescriptorBufferInfo bi{ubo_buffers_[i].buffer, 0, sizeof(SceneUBO)};
+        VkDescriptorImageInfo ii{tex_array_.sampler, tex_array_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo si{ctx_.shadow_sampler, ctx_.shadow_depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[3]{};
+        writes[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, scene_sets_[i], 0, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, nullptr, &bi, nullptr};
+        writes[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, scene_sets_[i], 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii, nullptr, nullptr};
+        writes[2] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, scene_sets_[i], 2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &si, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 3, writes, 0, nullptr);
+    }
+
+    {
+        VkDescriptorSetAllocateInfo tai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, desc_pool_, 1, &taau_set_layout_};
+        vkAllocateDescriptorSets(ctx_.device, &tai, &taau_set_);
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, desc_pool_, 1, &post_set_layout_};
+        vkAllocateDescriptorSets(ctx_.device, &ai, &post_set_);
+        update_post_descriptor();
+    }
+
+    {
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, desc_pool_, 1, &ui_set_layout_};
+        vkAllocateDescriptorSets(ctx_.device, &ai, &ui_set_);
+
+        VkDescriptorImageInfo fi{font_.sampler, font_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo ti{block_icons_.sampler, block_icons_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[2]{};
+        writes[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ui_set_, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &fi, nullptr, nullptr};
+        writes[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ui_set_, 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ti, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 2, writes, 0, nullptr);
+    }
+
+    return true;
+}
+
+void Renderer::update_post_descriptor() {
+    if (taau_set_ != VK_NULL_HANDLE && ctx_.scene_color.view != VK_NULL_HANDLE) {
+        VkDescriptorImageInfo i0{ctx_.scene_sampler, ctx_.scene_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo i1{ctx_.scene_sampler, ctx_.motion_vectors.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo i2{ctx_.scene_sampler, ctx_.history_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w[3]{};
+        w[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, taau_set_, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &i0, nullptr, nullptr};
+        w[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, taau_set_, 1, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &i1, nullptr, nullptr};
+        w[2] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, taau_set_, 2, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &i2, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 3, w, 0, nullptr);
+    }
+    if (post_set_ != VK_NULL_HANDLE && ctx_.upscaled_color.view != VK_NULL_HANDLE) {
+        VkDescriptorImageInfo ii{ctx_.scene_sampler, ctx_.upscaled_color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, post_set_, 0, 0, 1,
+                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 1, &w, 0, nullptr);
+    }
+}
+
+bool Renderer::create_pipelines(const std::string& shaders_dir) {
+    // Pipeline layouts
+    {
+        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec4)};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &scene_set_layout_, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &scene_pipe_layout_);
+    }
+    {
+        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Vec4) * 2};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &scene_set_layout_, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &outline_pipe_layout_);
+    }
+    {
+        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) * 4 + sizeof(int32_t) * 2};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &taau_set_layout_, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &taau_pipe_layout_);
+    }
+    {
+        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) * 2};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &post_set_layout_, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &post_pipe_layout_);
+    }
+    {
+        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec2)};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &ui_set_layout_, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &ui_pipe_layout_);
+    }
+
+    VkDynamicState dyn_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn_states};
+    VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, nullptr, 1, nullptr};
+    VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, nullptr, 0, VK_SAMPLE_COUNT_1_BIT};
+
+    auto build_pipe = [&](const char* vs_name, const char* fs_name,
+                          VkPipelineLayout layout, VkRenderPass rp,
+                          const VkPipelineVertexInputStateCreateInfo& vi,
+                          VkPrimitiveTopology topo, VkCullModeFlags cull, VkFrontFace ff,
+                          bool depth_test, bool depth_write, VkCompareOp depth_op, bool blend,
+                          uint32_t color_att_count = 1) -> VkPipeline {
+        auto vs_code = read_spv(shaders_dir + "/" + vs_name);
+        auto fs_code = read_spv(shaders_dir + "/" + fs_name);
+        if (vs_code.empty() || fs_code.empty()) return VK_NULL_HANDLE;
+        VkShaderModule vs = ctx_.create_shader_module(vs_code);
+        VkShaderModule fs = ctx_.create_shader_module(fs_code);
+
+        VkPipelineShaderStageCreateInfo stages[2]{};
+        stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vs, "main", nullptr};
+        stages[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fs, "main", nullptr};
+
+        VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, nullptr, 0, topo, VK_FALSE};
+        VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+        rs.polygonMode = VK_POLYGON_MODE_FILL;
+        rs.cullMode = cull;
+        rs.frontFace = ff;
+        rs.lineWidth = 1.0f;
+
+        VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        ds.depthTestEnable = depth_test ? VK_TRUE : VK_FALSE;
+        ds.depthWriteEnable = depth_write ? VK_TRUE : VK_FALSE;
+        ds.depthCompareOp = depth_op;
+
+        VkPipelineColorBlendAttachmentState cbas[2]{};
+        for (uint32_t i = 0; i < 2; ++i) {
+            cbas[i].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        }
+        if (blend) {
+            cbas[0].blendEnable = VK_TRUE;
+            cbas[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            cbas[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            cbas[0].colorBlendOp = VK_BLEND_OP_ADD;
+            cbas[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            cbas[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            cbas[0].alphaBlendOp = VK_BLEND_OP_ADD;
+        }
+        VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, nullptr, 0, VK_FALSE, VK_LOGIC_OP_COPY, color_att_count, color_att_count > 0 ? cbas : nullptr};
+
+        VkGraphicsPipelineCreateInfo gpci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        gpci.stageCount = 2;
+        gpci.pStages = stages;
+        gpci.pVertexInputState = &vi;
+        gpci.pInputAssemblyState = &ia;
+        gpci.pViewportState = &vp;
+        gpci.pRasterizationState = &rs;
+        gpci.pMultisampleState = &ms;
+        gpci.pDepthStencilState = &ds;
+        gpci.pColorBlendState = &cb;
+        gpci.pDynamicState = &dyn;
+        gpci.layout = layout;
+        gpci.renderPass = rp;
+        gpci.subpass = 0;
+
+        VkPipeline pipe = VK_NULL_HANDLE;
+        vkCreateGraphicsPipelines(ctx_.device, VK_NULL_HANDLE, 1, &gpci, nullptr, &pipe);
+        vkDestroyShaderModule(ctx_.device, vs, nullptr);
+        vkDestroyShaderModule(ctx_.device, fs, nullptr);
+        return pipe;
+    };
+
+    VkPipelineVertexInputStateCreateInfo empty_vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+
+    VkVertexInputBindingDescription voxel_bind{0, sizeof(VoxelVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription voxel_attrs[5] = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(VoxelVertex, pos)},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(VoxelVertex, normal)},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(VoxelVertex, uv)},
+        {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(VoxelVertex, color)},
+        {4, 0, VK_FORMAT_R32_SINT, offsetof(VoxelVertex, tex_layer)}
+    };
+    VkPipelineVertexInputStateCreateInfo voxel_vi{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &voxel_bind, 5, voxel_attrs};
+
+    VkVertexInputBindingDescription line_bind{0, sizeof(Vec3), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription line_attr{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0};
+    VkPipelineVertexInputStateCreateInfo line_vi{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &line_bind, 1, &line_attr};
+
+    VkVertexInputBindingDescription ui_bind{0, sizeof(UIVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription ui_attrs[4] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(UIVertex, pos)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(UIVertex, uv)},
+        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(UIVertex, color)},
+        {3, 0, VK_FORMAT_R32G32_SINT, offsetof(UIVertex, mode)}
+    };
+    VkPipelineVertexInputStateCreateInfo ui_vi{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &ui_bind, 4, ui_attrs};
+
+    shadow_pipeline_ = build_pipe("shadow.vert.spv", "shadow.frag.spv", scene_pipe_layout_, ctx_.shadow_render_pass,
+                                  voxel_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
+                                  true, true, VK_COMPARE_OP_LESS, false, 0);
+    sky_pipeline_ = build_pipe("sky.vert.spv", "sky.frag.spv", scene_pipe_layout_, ctx_.scene_render_pass,
+                               empty_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                               false, false, VK_COMPARE_OP_LESS_OR_EQUAL, false, 2);
+    chunk_pipeline_ = build_pipe("chunk.vert.spv", ctx_.rt_supported ? "chunk_rt.frag.spv" : "chunk.frag.spv",
+                                 scene_pipe_layout_, ctx_.scene_render_pass,
+                                 voxel_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
+                                 true, true, VK_COMPARE_OP_LESS, false, 2);
+    water_pipeline_ = build_pipe("water.vert.spv", ctx_.rt_supported ? "water_rt.frag.spv" : "water.frag.spv",
+                                 scene_pipe_layout_, ctx_.scene_render_pass,
+                                 voxel_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
+                                 true, false, VK_COMPARE_OP_LESS, true, 2);
+    VkVertexInputAttributeDescription voxel_pos_attr{0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(VoxelVertex, pos)};
+    VkPipelineVertexInputStateCreateInfo voxel_pos_vi{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &voxel_bind, 1, &voxel_pos_attr};
+
+    wireframe_overlay_pipeline_ = build_pipe("wireframe.vert.spv", "wireframe.frag.spv",
+                                             scene_pipe_layout_, ctx_.scene_render_pass,
+                                             voxel_pos_vi, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE,
+                                             true, false, VK_COMPARE_OP_LESS_OR_EQUAL, true, 2);
+    outline_pipeline_ = build_pipe("outline.vert.spv", "outline.frag.spv", outline_pipe_layout_, ctx_.scene_render_pass,
+                                   line_vi, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                                   true, false, VK_COMPARE_OP_LESS_OR_EQUAL, true, 2);
+    taau_pipeline_ = build_pipe("underwater.vert.spv", "taau.frag.spv", taau_pipe_layout_, ctx_.upscaled_render_pass,
+                                empty_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                                false, false, VK_COMPARE_OP_ALWAYS, false, 1);
+    post_pipeline_ = build_pipe("underwater.vert.spv", "underwater.frag.spv", post_pipe_layout_, ctx_.swapchain_render_pass,
+                                empty_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                                false, false, VK_COMPARE_OP_ALWAYS, false, 1);
+    ui_pipeline_ = build_pipe("ui.vert.spv", "ui.frag.spv", ui_pipe_layout_, ctx_.swapchain_render_pass,
+                              ui_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                              false, false, VK_COMPARE_OP_ALWAYS, true, 1);
+
+    return shadow_pipeline_ && sky_pipeline_ && chunk_pipeline_ && water_pipeline_ && outline_pipeline_ && taau_pipeline_ && post_pipeline_ && ui_pipeline_;
+}
+
+void Renderer::create_outline_mesh() {
+    const Vec3 verts[8] = {
+        {0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+        {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}
+    };
+    const uint32_t idx[24] = {
+        0, 1, 1, 2, 2, 3, 3, 0,
+        4, 5, 5, 6, 6, 7, 7, 4,
+        0, 4, 1, 5, 2, 6, 3, 7
+    };
+    outline_vb_ = upload_device_buffer(verts, sizeof(verts), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    outline_ib_ = upload_device_buffer(idx, sizeof(idx), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+
+    // Chunk border grid (adapts automatically to Chunk::SIZE_X / SIZE_Y / SIZE_Z)
+    constexpr float SX = float(Chunk::SIZE_X);
+    constexpr float SY = float(Chunk::SIZE_Y);
+    constexpr float SZ = float(Chunk::SIZE_Z);
+    const int step_x = std::max(1, Chunk::SIZE_X / 4);
+    const int step_z = std::max(1, Chunk::SIZE_Z / 4);
+    const int step_y = std::max(1, Chunk::SIZE_Y / 8);
+    std::vector<Vec3> grid;
+    for (int x = 0; x < Chunk::SIZE_X; x += step_x) {
+        grid.emplace_back(float(x), 0.0f, 0.0f); grid.emplace_back(float(x), SY, 0.0f);
+        grid.emplace_back(float(x), 0.0f, SZ);   grid.emplace_back(float(x), SY, SZ);
+    }
+    grid.emplace_back(SX, 0.0f, 0.0f); grid.emplace_back(SX, SY, 0.0f);
+    grid.emplace_back(SX, 0.0f, SZ);   grid.emplace_back(SX, SY, SZ);
+
+    for (int z = step_z; z < Chunk::SIZE_Z; z += step_z) {
+        grid.emplace_back(0.0f, 0.0f, float(z)); grid.emplace_back(0.0f, SY, float(z));
+        grid.emplace_back(SX,   0.0f, float(z)); grid.emplace_back(SX,   SY, float(z));
+    }
+    auto add_y_ring = [&](float fy) {
+        grid.emplace_back(0.0f, fy, 0.0f); grid.emplace_back(SX,   fy, 0.0f);
+        grid.emplace_back(SX,   fy, 0.0f); grid.emplace_back(SX,   fy, SZ);
+        grid.emplace_back(SX,   fy, SZ);   grid.emplace_back(0.0f, fy, SZ);
+        grid.emplace_back(0.0f, fy, SZ);   grid.emplace_back(0.0f, fy, 0.0f);
+    };
+    for (int y = 0; y < Chunk::SIZE_Y; y += step_y) {
+        add_y_ring(float(y));
+    }
+    add_y_ring(SY);
+    chunk_border_vert_count_ = uint32_t(grid.size());
+    chunk_border_vb_ = upload_device_buffer(grid.data(), grid.size() * sizeof(Vec3), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+
+    // Outer 12 edges for neighboring chunks
+    const Vec3 box_edges[24] = {
+        {0, 0, 0}, {SX, 0, 0}, {SX, 0, 0}, {SX, 0, SZ}, {SX, 0, SZ}, {0, 0, SZ}, {0, 0, SZ}, {0, 0, 0},
+        {0, SY, 0}, {SX, SY, 0}, {SX, SY, 0}, {SX, SY, SZ}, {SX, SY, SZ}, {0, SY, SZ}, {0, SY, SZ}, {0, SY, 0},
+        {0, 0, 0}, {0, SY, 0}, {SX, 0, 0}, {SX, SY, 0}, {SX, 0, SZ}, {SX, SY, SZ}, {0, 0, SZ}, {0, SY, SZ}
+    };
+    chunk_box_vert_count_ = 24;
+    chunk_box_vb_ = upload_device_buffer(box_edges, sizeof(box_edges), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+}
+
+VkBufferAlloc Renderer::upload_device_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage) {
+    if (size == 0) return {};
+    VkBufferAlloc staging = ctx_.create_buffer(
+        size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    void* mapped = nullptr;
+    vkMapMemory(ctx_.device, staging.memory, 0, size, 0, &mapped);
+    std::memcpy(mapped, data, size);
+    vkUnmapMemory(ctx_.device, staging.memory);
+
+    VkBufferAlloc dev = ctx_.create_buffer(
+        size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | usage,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    ctx_.copy_buffer(staging.buffer, dev.buffer, size);
+    ctx_.destroy_buffer(staging);
+    return dev;
+}
+
+void Renderer::defer_destroy(VkBufferAlloc& buf) {
+    if (buf.buffer != VK_NULL_HANDLE) {
+        pending_deletes_.push_back({buf, VK_NULL_HANDLE, VkContext::MAX_FRAMES_IN_FLIGHT + 1});
+        buf = {};
+    }
+}
+
+void Renderer::defer_destroy_as(VkAccelerationStructureKHR& as, VkBufferAlloc& buf) {
+    if (as != VK_NULL_HANDLE || buf.buffer != VK_NULL_HANDLE) {
+        pending_deletes_.push_back({buf, as, VkContext::MAX_FRAMES_IN_FLIGHT + 1});
+        as = VK_NULL_HANDLE;
+        buf = {};
+    }
+}
+
+void Renderer::flush_pending_deletes() {
+    for (auto it = pending_deletes_.begin(); it != pending_deletes_.end();) {
+        if (it->frames_left <= 1) {
+            if (it->as != VK_NULL_HANDLE && ctx_.pfnDestroyAccelerationStructureKHR) {
+                ctx_.pfnDestroyAccelerationStructureKHR(ctx_.device, it->as, nullptr);
+            }
+            ctx_.destroy_buffer(it->buf);
+            it = pending_deletes_.erase(it);
+        } else {
+            --it->frames_left;
+            ++it;
+        }
+    }
+}
+
+void Renderer::build_chunk_blas(ChunkGPUMesh& gm) {
+    if (!ctx_.rt_supported || gm.opaque_index_count == 0 || gm.opaque_vertex_count == 0) return;
+
+    gm.vb_addr = ctx_.get_buffer_device_address(gm.opaque_vb.buffer);
+    gm.ib_addr = ctx_.get_buffer_device_address(gm.opaque_ib.buffer);
+
+    VkAccelerationStructureGeometryTrianglesDataKHR tri{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR};
+    tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+    tri.vertexData.deviceAddress = gm.vb_addr;
+    tri.vertexStride = sizeof(VoxelVertex);
+    tri.maxVertex = gm.opaque_vertex_count - 1;
+    tri.indexType = VK_INDEX_TYPE_UINT32;
+    tri.indexData.deviceAddress = gm.ib_addr;
+
+    VkAccelerationStructureGeometryKHR geom{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+    geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+    geom.flags = 0; // allow alpha-cutout candidate intersections in rayQueryProceedEXT
+    geom.geometry.triangles = tri;
+
+    uint32_t prim_count = gm.opaque_index_count / 3;
+    VkAccelerationStructureBuildGeometryInfoKHR bgi{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+    bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    bgi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    bgi.geometryCount = 1;
+    bgi.pGeometries = &geom;
+
+    VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    ctx_.pfnGetAccelerationStructureBuildSizesKHR(ctx_.device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &prim_count, &sizes);
+
+    gm.blas_buf = ctx_.create_buffer(
+        sizes.accelerationStructureSize,
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    VkAccelerationStructureCreateInfoKHR asci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+    asci.buffer = gm.blas_buf.buffer;
+    asci.size = sizes.accelerationStructureSize;
+    asci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    if (ctx_.pfnCreateAccelerationStructureKHR(ctx_.device, &asci, nullptr, &gm.blas) != VK_SUCCESS) return;
+
+    VkBufferAlloc scratch = ctx_.create_buffer(
+        sizes.buildScratchSize,
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    bgi.dstAccelerationStructure = gm.blas;
+    bgi.scratchData.deviceAddress = ctx_.get_buffer_device_address(scratch.buffer);
+
+    VkAccelerationStructureBuildRangeInfoKHR range{prim_count, 0, 0, 0};
+    const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
+
+    VkCommandBuffer cmd = ctx_.begin_single_time_commands();
+    ctx_.pfnCmdBuildAccelerationStructuresKHR(cmd, 1, &bgi, &p_range);
+    ctx_.end_single_time_commands(cmd);
+    ctx_.destroy_buffer(scratch);
+
+    VkAccelerationStructureDeviceAddressInfoKHR dai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+    dai.accelerationStructure = gm.blas;
+    gm.blas_addr = ctx_.pfnGetAccelerationStructureDeviceAddressKHR(ctx_.device, &dai);
+}
+
+void Renderer::rebuild_tlas(const Vec3& center) {
+    if (!ctx_.rt_supported) return;
+
+    struct ChunkRTAddr {
+        uint64_t vb;
+        uint64_t ib;
+    };
+    std::vector<VkAccelerationStructureInstanceKHR> instances;
+    std::vector<ChunkRTAddr> addrs;
+    instances.reserve(chunk_meshes_.size());
+    addrs.reserve(chunk_meshes_.size());
+
+    for (const auto& [cp, gm] : chunk_meshes_) {
+        if (gm.blas == VK_NULL_HANDLE || gm.blas_addr == 0) continue;
+        Vec3 c_center(cp.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                      cp.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                      cp.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+        if (glm::length(c_center - center) > 120.0f) continue;
+
+        VkAccelerationStructureInstanceKHR inst{};
+        inst.transform.matrix[0][0] = 1.0f;
+        inst.transform.matrix[1][1] = 1.0f;
+        inst.transform.matrix[2][2] = 1.0f;
+        inst.transform.matrix[0][3] = float(cp.x * Chunk::SIZE_X);
+        inst.transform.matrix[1][3] = float(cp.y * Chunk::SIZE_Y);
+        inst.transform.matrix[2][3] = float(cp.z * Chunk::SIZE_Z);
+        inst.instanceCustomIndex = uint32_t(instances.size());
+        inst.mask = 0xFF;
+        inst.instanceShaderBindingTableRecordOffset = 0;
+        inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        inst.accelerationStructureReference = gm.blas_addr;
+        instances.push_back(inst);
+        addrs.push_back({gm.vb_addr, gm.ib_addr});
+    }
+
+    if (instances.empty()) {
+        defer_destroy_as(tlas_, tlas_buf_);
+        has_tlas_center_ = false;
+        return;
+    }
+
+    // Wait for in-flight frames before modifying shared TLAS buffers and descriptor sets
+    vkDeviceWaitIdle(ctx_.device);
+
+    const VkDeviceSize addr_size = addrs.size() * sizeof(ChunkRTAddr);
+    if (tlas_addr_buf_.size < addr_size) {
+        defer_destroy(tlas_addr_buf_);
+        tlas_addr_buf_ = ctx_.create_buffer(
+            addr_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    void* addr_mapped = nullptr;
+    vkMapMemory(ctx_.device, tlas_addr_buf_.memory, 0, addr_size, 0, &addr_mapped);
+    std::memcpy(addr_mapped, addrs.data(), addr_size);
+    vkUnmapMemory(ctx_.device, tlas_addr_buf_.memory);
+
+    VkDeviceSize inst_size = instances.size() * sizeof(VkAccelerationStructureInstanceKHR);
+    if (tlas_inst_buf_.size < inst_size) {
+        defer_destroy(tlas_inst_buf_);
+        tlas_inst_buf_ = ctx_.create_buffer(
+            inst_size,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    void* mapped = nullptr;
+    vkMapMemory(ctx_.device, tlas_inst_buf_.memory, 0, inst_size, 0, &mapped);
+    std::memcpy(mapped, instances.data(), inst_size);
+    vkUnmapMemory(ctx_.device, tlas_inst_buf_.memory);
+
+    VkAccelerationStructureGeometryInstancesDataKHR inst_data{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR};
+    inst_data.arrayOfPointers = VK_FALSE;
+    inst_data.data.deviceAddress = ctx_.get_buffer_device_address(tlas_inst_buf_.buffer);
+
+    VkAccelerationStructureGeometryKHR geom{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+    geom.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+    geom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+    geom.geometry.instances = inst_data;
+
+    uint32_t inst_count = uint32_t(instances.size());
+    VkAccelerationStructureBuildGeometryInfoKHR bgi{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+    bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    bgi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    bgi.geometryCount = 1;
+    bgi.pGeometries = &geom;
+
+    VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    ctx_.pfnGetAccelerationStructureBuildSizesKHR(ctx_.device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &inst_count, &sizes);
+
+    defer_destroy_as(tlas_, tlas_buf_);
+    tlas_buf_ = ctx_.create_buffer(
+        sizes.accelerationStructureSize,
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+    VkAccelerationStructureCreateInfoKHR asci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+    asci.buffer = tlas_buf_.buffer;
+    asci.size = sizes.accelerationStructureSize;
+    asci.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    ctx_.pfnCreateAccelerationStructureKHR(ctx_.device, &asci, nullptr, &tlas_);
+
+    if (tlas_scratch_buf_.size < sizes.buildScratchSize) {
+        defer_destroy(tlas_scratch_buf_);
+        tlas_scratch_buf_ = ctx_.create_buffer(
+            sizes.buildScratchSize,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    }
+
+    bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    bgi.dstAccelerationStructure = tlas_;
+    bgi.scratchData.deviceAddress = ctx_.get_buffer_device_address(tlas_scratch_buf_.buffer);
+
+    VkAccelerationStructureBuildRangeInfoKHR range{inst_count, 0, 0, 0};
+    const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
+
+    VkCommandBuffer cmd = ctx_.begin_single_time_commands();
+    ctx_.pfnCmdBuildAccelerationStructuresKHR(cmd, 1, &bgi, &p_range);
+    ctx_.end_single_time_commands(cmd);
+
+    for (int i = 0; i < VkContext::MAX_FRAMES_IN_FLIGHT; ++i) {
+        VkWriteDescriptorSetAccelerationStructureKHR as_write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};
+        as_write.accelerationStructureCount = 1;
+        as_write.pAccelerationStructures = &tlas_;
+
+        VkDescriptorBufferInfo sbi{tlas_addr_buf_.buffer, 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet writes[2]{};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].pNext = &as_write;
+        writes[0].dstSet = scene_sets_[i];
+        writes[0].dstBinding = 3;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+
+        writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[1].dstSet = scene_sets_[i];
+        writes[1].dstBinding = 4;
+        writes[1].descriptorCount = 1;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[1].pBufferInfo = &sbi;
+
+        vkUpdateDescriptorSets(ctx_.device, 2, writes, 0, nullptr);
+    }
+    tlas_dirty_ = false;
+    tlas_urgent_ = false;
+    tlas_cooldown_ = 8;
+    last_tlas_center_ = center;
+    has_tlas_center_ = true;
+}
+
+void Renderer::upload_chunk_mesh(const IVec3& cpos, const ChunkMeshData& mesh) {
+    remove_chunk_mesh(cpos);
+    if (mesh.empty()) return;
+
+    const VkBufferUsageFlags rt_flags = ctx_.rt_supported
+        ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR)
+        : 0;
+
+    std::vector<VkBufferAlloc> staging_bufs;
+    staging_bufs.reserve(4);
+
+    VkCommandBuffer cmd = ctx_.begin_single_time_commands();
+
+    auto stage_and_record = [&](const void* data, VkDeviceSize size, VkBufferUsageFlags usage) -> VkBufferAlloc {
+        if (size == 0) return {};
+        VkBufferAlloc stg = ctx_.create_buffer(
+            size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (stg.buffer == VK_NULL_HANDLE) return {};
+        void* mapped = nullptr;
+        vkMapMemory(ctx_.device, stg.memory, 0, size, 0, &mapped);
+        std::memcpy(mapped, data, size);
+        vkUnmapMemory(ctx_.device, stg.memory);
+
+        VkBufferAlloc dev = ctx_.create_buffer(
+            size, VK_BUFFER_USAGE_TRANSFER_DST_BIT | usage,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (dev.buffer == VK_NULL_HANDLE) {
+            ctx_.destroy_buffer(stg);
+            return {};
+        }
+
+        VkBufferCopy copy{0, 0, size};
+        vkCmdCopyBuffer(cmd, stg.buffer, dev.buffer, 1, &copy);
+        staging_bufs.push_back(stg);
+        return dev;
+    };
+
+    ChunkGPUMesh gm;
+    if (!mesh.opaque_indices.empty()) {
+        gm.opaque_vb = stage_and_record(mesh.opaque_vertices.data(),
+                                        mesh.opaque_vertices.size() * sizeof(VoxelVertex),
+                                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rt_flags);
+        gm.opaque_ib = stage_and_record(mesh.opaque_indices.data(),
+                                        mesh.opaque_indices.size() * sizeof(uint32_t),
+                                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rt_flags);
+        gm.opaque_index_count = uint32_t(mesh.opaque_indices.size());
+        gm.opaque_vertex_count = uint32_t(mesh.opaque_vertices.size());
+        gm.cpu_opaque_indices = mesh.opaque_indices;
+    }
+    if (!mesh.water_indices.empty()) {
+        gm.water_vb = stage_and_record(mesh.water_vertices.data(),
+                                       mesh.water_vertices.size() * sizeof(VoxelVertex),
+                                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        gm.water_ib = stage_and_record(mesh.water_indices.data(),
+                                       mesh.water_indices.size() * sizeof(uint32_t),
+                                       VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        gm.water_index_count = uint32_t(mesh.water_indices.size());
+        gm.cpu_water_indices = mesh.water_indices;
+    }
+
+    if (ctx_.rt_supported && gm.opaque_index_count > 0 && gm.opaque_vertex_count > 0 &&
+        gm.opaque_vb.buffer != VK_NULL_HANDLE && gm.opaque_ib.buffer != VK_NULL_HANDLE) {
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                             0, 1, &mb, 0, nullptr, 0, nullptr);
+
+        gm.vb_addr = ctx_.get_buffer_device_address(gm.opaque_vb.buffer);
+        gm.ib_addr = ctx_.get_buffer_device_address(gm.opaque_ib.buffer);
+
+        VkAccelerationStructureGeometryTrianglesDataKHR tri{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR};
+        tri.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+        tri.vertexData.deviceAddress = gm.vb_addr;
+        tri.vertexStride = sizeof(VoxelVertex);
+        tri.maxVertex = gm.opaque_vertex_count - 1;
+        tri.indexType = VK_INDEX_TYPE_UINT32;
+        tri.indexData.deviceAddress = gm.ib_addr;
+
+        VkAccelerationStructureGeometryKHR geom{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+        geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+        geom.flags = 0;
+        geom.geometry.triangles = tri;
+
+        uint32_t prim_count = gm.opaque_index_count / 3;
+        VkAccelerationStructureBuildGeometryInfoKHR bgi{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+        bgi.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        bgi.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+        bgi.geometryCount = 1;
+        bgi.pGeometries = &geom;
+
+        VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+        ctx_.pfnGetAccelerationStructureBuildSizesKHR(ctx_.device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &bgi, &prim_count, &sizes);
+
+        gm.blas_buf = ctx_.create_buffer(
+            sizes.accelerationStructureSize,
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
+        VkAccelerationStructureCreateInfoKHR asci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+        asci.buffer = gm.blas_buf.buffer;
+        asci.size = sizes.accelerationStructureSize;
+        asci.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        if (ctx_.pfnCreateAccelerationStructureKHR(ctx_.device, &asci, nullptr, &gm.blas) == VK_SUCCESS) {
+            if (blas_scratch_buf_.size < sizes.buildScratchSize) {
+                ctx_.destroy_buffer(blas_scratch_buf_);
+                blas_scratch_buf_ = ctx_.create_buffer(
+                    sizes.buildScratchSize,
+                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            }
+            bgi.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+            bgi.dstAccelerationStructure = gm.blas;
+            bgi.scratchData.deviceAddress = ctx_.get_buffer_device_address(blas_scratch_buf_.buffer);
+
+            VkAccelerationStructureBuildRangeInfoKHR range{prim_count, 0, 0, 0};
+            const VkAccelerationStructureBuildRangeInfoKHR* p_range = &range;
+            ctx_.pfnCmdBuildAccelerationStructuresKHR(cmd, 1, &bgi, &p_range);
+
+            VkAccelerationStructureDeviceAddressInfoKHR dai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+            dai.accelerationStructure = gm.blas;
+            gm.blas_addr = ctx_.pfnGetAccelerationStructureDeviceAddressKHR(ctx_.device, &dai);
+        }
+    }
+
+    ctx_.end_single_time_commands(cmd);
+    for (auto& stg : staging_bufs) {
+        ctx_.destroy_buffer(stg);
+    }
+
+    chunk_meshes_[cpos] = std::move(gm);
+    Vec3 c_center(cpos.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                  cpos.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                  cpos.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+    if (!has_tlas_center_ || glm::length(c_center - last_tlas_center_) <= 128.0f) {
+        tlas_dirty_ = true;
+        tlas_urgent_ = true;
+    }
+}
+
+void Renderer::remove_chunk_mesh(const IVec3& cpos) {
+    auto it = chunk_meshes_.find(cpos);
+    if (it == chunk_meshes_.end()) return;
+    defer_destroy_as(it->second.blas, it->second.blas_buf);
+    defer_destroy(it->second.opaque_vb);
+    defer_destroy(it->second.opaque_ib);
+    defer_destroy(it->second.water_vb);
+    defer_destroy(it->second.water_ib);
+    defer_destroy(it->second.opaque_wire_ib);
+    defer_destroy(it->second.water_wire_ib);
+    chunk_meshes_.erase(it);
+    Vec3 c_center(cpos.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                  cpos.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                  cpos.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+    if (!has_tlas_center_ || glm::length(c_center - last_tlas_center_) <= 128.0f) {
+        tlas_dirty_ = true;
+        tlas_urgent_ = true;
+    }
+}
+
+void Renderer::clear_all_chunks() {
+    for (auto& [cp, gm] : chunk_meshes_) {
+        defer_destroy_as(gm.blas, gm.blas_buf);
+        defer_destroy(gm.opaque_vb);
+        defer_destroy(gm.opaque_ib);
+        defer_destroy(gm.water_vb);
+        defer_destroy(gm.water_ib);
+        defer_destroy(gm.opaque_wire_ib);
+        defer_destroy(gm.water_wire_ib);
+    }
+    chunk_meshes_.clear();
+    defer_destroy_as(tlas_, tlas_buf_);
+    has_tlas_center_ = false;
+    tlas_dirty_ = true;
+}
+
+void Renderer::begin_ui() {
+    ui_vertices_.clear();
+    ui_indices_.clear();
+}
+
+void Renderer::draw_rect(float x, float y, float w, float h, const Vec4& color) {
+    if (ui_vertices_.size() + 4 > MAX_UI_VERTS || ui_indices_.size() + 6 > MAX_UI_INDICES) return;
+    uint32_t base = uint32_t(ui_vertices_.size());
+    ui_vertices_.push_back({{x, y}, {0, 0}, color, 0, 0});
+    ui_vertices_.push_back({{x + w, y}, {1, 0}, color, 0, 0});
+    ui_vertices_.push_back({{x + w, y + h}, {1, 1}, color, 0, 0});
+    ui_vertices_.push_back({{x, y + h}, {0, 1}, color, 0, 0});
+    ui_indices_.insert(ui_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+void Renderer::draw_rect_outline(float x, float y, float w, float h, float t, const Vec4& color) {
+    draw_rect(x, y, w, t, color);
+    draw_rect(x, y + h - t, w, t, color);
+    draw_rect(x, y + t, t, h - 2 * t, color);
+    draw_rect(x + w - t, y + t, t, h - 2 * t, color);
+}
+
+void Renderer::draw_text(float x, float y, const std::string& text, const Vec4& color, float scale) {
+    float cx = x;
+    for (unsigned char ch : text) {
+        if (ch >= 128 || !font_.glyphs[ch].valid) {
+            cx += 8.0f * scale;
+            continue;
+        }
+        const auto& g = font_.glyphs[ch];
+        if (ui_vertices_.size() + 4 > MAX_UI_VERTS || ui_indices_.size() + 6 > MAX_UI_INDICES) break;
+        uint32_t base = uint32_t(ui_vertices_.size());
+        float w = g.w * scale;
+        float h = g.h * scale;
+        ui_vertices_.push_back({{cx, y}, {g.u0, g.v0}, color, 1, 0});
+        ui_vertices_.push_back({{cx + w, y}, {g.u1, g.v0}, color, 1, 0});
+        ui_vertices_.push_back({{cx + w, y + h}, {g.u1, g.v1}, color, 1, 0});
+        ui_vertices_.push_back({{cx, y + h}, {g.u0, g.v1}, color, 1, 0});
+        ui_indices_.insert(ui_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+        cx += g.advance * scale;
+    }
+}
+
+void Renderer::draw_block_icon(float x, float y, float size, uint16_t block_id, float alpha) {
+    if (block_id == 0 || ui_vertices_.size() + 4 > MAX_UI_VERTS || ui_indices_.size() + 6 > MAX_UI_INDICES) return;
+    Vec4 col(1.0f, 1.0f, 1.0f, alpha);
+    uint32_t base = uint32_t(ui_vertices_.size());
+    ui_vertices_.push_back({{x, y}, {0, 0}, col, 2, int32_t(block_id)});
+    ui_vertices_.push_back({{x + size, y}, {1, 0}, col, 2, int32_t(block_id)});
+    ui_vertices_.push_back({{x + size, y + size}, {1, 1}, col, 2, int32_t(block_id)});
+    ui_vertices_.push_back({{x, y + size}, {0, 1}, col, 2, int32_t(block_id)});
+    ui_indices_.insert(ui_indices_.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+float Renderer::measure_text(const std::string& text, float scale) const {
+    return font_.measure_width(text, scale);
+}
+
+void Renderer::render_frame(const FrameRenderParams& params) {
+    vkWaitForFences(ctx_.device, 1, &ctx_.in_flight_fences[current_frame_], VK_TRUE, UINT64_MAX);
+    flush_pending_deletes();
+
+    uint32_t img_idx = 0;
+    VkResult res = vkAcquireNextImageKHR(
+        ctx_.device, ctx_.swapchain, UINT64_MAX,
+        ctx_.image_available_sems[current_frame_], VK_NULL_HANDLE, &img_idx);
+
+    if (res == VK_ERROR_OUT_OF_DATE_KHR) {
+        vkDeviceWaitIdle(ctx_.device);
+        fsr4_.destroy_context();
+        ctx_.recreate_swapchain(ctx_.vsync_enabled());
+        update_post_descriptor();
+        has_prev_vp_ = false;
+        return;
+    }
+
+    vkResetFences(ctx_.device, 1, &ctx_.in_flight_fences[current_frame_]);
+
+    if (tlas_cooldown_ > 0) --tlas_cooldown_;
+    const bool any_rt_requested = params.rt_shadows || params.rt_reflections || params.rt_ao;
+    const bool tlas_due = tlas_urgent_ || (tlas_dirty_ && tlas_cooldown_ == 0);
+    if (ctx_.rt_supported &&
+        (tlas_ == VK_NULL_HANDLE ||
+         (any_rt_requested && (tlas_due || !has_tlas_center_ ||
+                               glm::length(params.camera_pos - last_tlas_center_) > 24.0f)))) {
+        rebuild_tlas(params.camera_pos);
+    }
+
+    const float rscale = fsr_render_scale(params.fsr_mode);
+    const uint32_t render_w = std::max(1u, uint32_t(float(ctx_.swapchain_extent.width) * rscale));
+    const uint32_t render_h = std::max(1u, uint32_t(float(ctx_.swapchain_extent.height) * rscale));
+    const bool use_rt_shadows = ctx_.rt_supported && (tlas_ != VK_NULL_HANDLE) && params.rt_shadows;
+    const bool use_rt_refl = ctx_.rt_supported && (tlas_ != VK_NULL_HANDLE) && params.rt_reflections;
+    const bool use_rt_ao = ctx_.rt_supported && (tlas_ != VK_NULL_HANDLE) && params.rt_ao;
+
+    // Update UBO + Halton(2, 3) sub-pixel jitter
+    auto halton = [](uint32_t idx, uint32_t base) {
+        float f = 1.0f, r = 0.0f;
+        while (idx > 0) {
+            f /= float(base);
+            r += f * float(idx % base);
+            idx /= base;
+        }
+        return r;
+    };
+
+    Mat4 proj = params.proj;
+    proj[1][1] *= -1.0f; // Vulkan Y-flip
+    Mat4 unjittered_vp = proj * params.view;
+
+    const bool want_fsr4 = params.use_fsr4 && (params.fsr_mode != FSRMode::Off) && fsr4_available();
+    const bool fsr4_ready = want_fsr4 && fsr4_.ensure_context(ctx_, ctx_.swapchain_extent.width, ctx_.swapchain_extent.height);
+
+    Vec2 jitter_px(0.0f);
+    Vec2 jitter_ndc(0.0f);
+    if (params.fsr_mode != FSRMode::Off) {
+        if (!fsr4_ready || !fsr4_.query_jitter(render_w, ctx_.swapchain_extent.width, frame_index_, jitter_px.x, jitter_px.y)) {
+            uint32_t sample_idx = (frame_index_ % 8) + 1;
+            jitter_px.x = halton(sample_idx, 2) - 0.5f;
+            jitter_px.y = halton(sample_idx, 3) - 0.5f;
+        }
+        jitter_ndc.x = (jitter_px.x * 2.0f) / float(render_w);
+        jitter_ndc.y = (jitter_px.y * 2.0f) / float(render_h);
+        proj[2][0] -= jitter_ndc.x;
+        proj[2][1] -= jitter_ndc.y;
+    }
+    Mat4 vp = proj * params.view;
+    if (!has_prev_vp_) {
+        prev_view_proj_ = unjittered_vp;
+    }
+
+    constexpr float SHADOW_RADIUS = 72.0f;
+    Vec3 sun_d = glm::normalize(params.lighting.sun_dir);
+    Vec3 up = (std::abs(sun_d.y) > 0.95f) ? Vec3(0.0f, 0.0f, 1.0f) : Vec3(0.0f, 1.0f, 0.0f);
+    Vec3 snapped_center = glm::floor(params.camera_pos);
+    Mat4 light_view = glm::lookAt(snapped_center + sun_d * 110.0f, snapped_center, up);
+    Mat4 light_proj = glm::ortho(-SHADOW_RADIUS, SHADOW_RADIUS, -SHADOW_RADIUS, SHADOW_RADIUS, 1.0f, 240.0f);
+    light_proj[1][1] *= -1.0f;
+    Mat4 light_vp = light_proj * light_view;
+
+    SceneUBO ubo{};
+    ubo.view_proj = vp;
+    ubo.inv_view_proj = glm::inverse(vp);
+    ubo.light_view_proj = light_vp;
+    ubo.prev_view_proj = prev_view_proj_;
+    ubo.jitter_params = Vec4(jitter_ndc.x, jitter_ndc.y, float(frame_index_ & 1023u), 0.0f);
+    ubo.camera_pos = Vec4(params.camera_pos, 1.0f);
+    ubo.sun_dir = Vec4(params.lighting.sun_dir, params.lighting.daylight);
+    ubo.sun_color = Vec4(params.lighting.sun_color, params.lighting.sun_energy);
+    ubo.moon_dir = Vec4(params.lighting.moon_dir, params.lighting.twilight);
+    ubo.moon_color = Vec4(params.lighting.moon_color, params.lighting.moon_energy);
+    ubo.ambient_color = Vec4(params.lighting.ambient_color, params.lighting.ambient_energy);
+    ubo.fog_color = Vec4(params.lighting.fog_color, params.fog_start);
+    ubo.fog_params = Vec4(params.fog_end, params.time, params.underwater_amount,
+                          float(ctx_.swapchain_extent.width) / std::max(1.0f, float(ctx_.swapchain_extent.height)));
+    ubo.ore_layers = Vec4(float(block_reg_->iron_ore_layer),
+                          float(block_reg_->diamond_ore_layer),
+                          float(block_reg_->torch_layer),
+                          float(std::min<size_t>(params.torches.size(), 16)));
+    ubo.shadow_params = Vec4(1.0f / float(VkContext::SHADOW_MAP_SIZE),
+                             (!use_rt_shadows && params.shadows_enabled && params.lighting.sun_energy > 0.01f) ? 1.0f : 0.0f,
+                             SHADOW_RADIUS, use_rt_ao ? 1.0f : 0.0f);
+    ubo.rt_params = Vec4(use_rt_shadows ? 1.0f : 0.0f,
+                         use_rt_refl ? 1.0f : 0.0f,
+                         float(int(params.fsr_mode)),
+                         rscale);
+    for (size_t i = 0; i < std::min<size_t>(params.torches.size(), 16); ++i) {
+        ubo.torch_positions[i] = Vec4(params.torches[i], 14.0f);
+    }
+    std::memcpy(ubo_mapped_[current_frame_], &ubo, sizeof(ubo));
+
+    // Upload UI buffers
+    if (!ui_vertices_.empty()) {
+        void* p = nullptr;
+        vkMapMemory(ctx_.device, ui_vbs_[current_frame_].memory, 0, ui_vertices_.size() * sizeof(UIVertex), 0, &p);
+        std::memcpy(p, ui_vertices_.data(), ui_vertices_.size() * sizeof(UIVertex));
+        vkUnmapMemory(ctx_.device, ui_vbs_[current_frame_].memory);
+
+        vkMapMemory(ctx_.device, ui_ibs_[current_frame_].memory, 0, ui_indices_.size() * sizeof(uint32_t), 0, &p);
+        std::memcpy(p, ui_indices_.data(), ui_indices_.size() * sizeof(uint32_t));
+        vkUnmapMemory(ctx_.device, ui_ibs_[current_frame_].memory);
+    }
+
+    // Lazily build LINE_LIST wireframe index buffers for nearby chunks before recording cmd
+    if (params.render_world && params.debug_wireframe) {
+        auto build_wire_ib = [&](const std::vector<uint32_t>& tri_idx, VkBufferAlloc& out_ib, uint32_t& out_count) {
+            if (tri_idx.size() < 3 || out_count > 0) return;
+            std::vector<uint32_t> lines;
+            lines.reserve(tri_idx.size() * 2);
+            for (size_t i = 0; i + 2 < tri_idx.size(); i += 3) {
+                uint32_t a = tri_idx[i], b = tri_idx[i + 1], c = tri_idx[i + 2];
+                lines.push_back(a); lines.push_back(b);
+                lines.push_back(b); lines.push_back(c);
+                lines.push_back(c); lines.push_back(a);
+            }
+            out_count = uint32_t(lines.size());
+            out_ib = upload_device_buffer(lines.data(), lines.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        };
+        for (auto& [cp, gm] : chunk_meshes_) {
+            Vec3 c_center(cp.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                      cp.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                      cp.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+            if (glm::length(c_center - params.camera_pos) > 64.0f) continue;
+            build_wire_ib(gm.cpu_opaque_indices, gm.opaque_wire_ib, gm.opaque_wire_count);
+            build_wire_ib(gm.cpu_water_indices, gm.water_wire_ib, gm.water_wire_count);
+        }
+    }
+
+    VkCommandBuffer cmd = ctx_.command_buffers[current_frame_];
+    vkResetCommandBuffer(cmd, 0);
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    vkBeginCommandBuffer(cmd, &bi);
+
+    VkViewport viewport{0.0f, 0.0f, float(ctx_.swapchain_extent.width), float(ctx_.swapchain_extent.height), 0.0f, 1.0f};
+    VkRect2D scissor{{0, 0}, ctx_.swapchain_extent};
+
+    // --- Pass 0: Directional Sun Shadow Map ---
+    {
+        VkClearValue clear{};
+        clear.depthStencil = {1.0f, 0};
+
+        VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        rpbi.renderPass = ctx_.shadow_render_pass;
+        rpbi.framebuffer = ctx_.shadow_framebuffer;
+        rpbi.renderArea = {{0, 0}, {VkContext::SHADOW_MAP_SIZE, VkContext::SHADOW_MAP_SIZE}};
+        rpbi.clearValueCount = 1;
+        rpbi.pClearValues = &clear;
+
+        vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+        if (params.render_world && !use_rt_shadows && params.shadows_enabled && params.lighting.sun_energy > 0.01f) {
+            VkViewport svp{0.0f, 0.0f, float(VkContext::SHADOW_MAP_SIZE), float(VkContext::SHADOW_MAP_SIZE), 0.0f, 1.0f};
+            VkRect2D ssc{{0, 0}, {VkContext::SHADOW_MAP_SIZE, VkContext::SHADOW_MAP_SIZE}};
+            vkCmdSetViewport(cmd, 0, 1, &svp);
+            vkCmdSetScissor(cmd, 0, 1, &ssc);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, shadow_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scene_pipe_layout_, 0, 1, &scene_sets_[current_frame_], 0, nullptr);
+            VkDeviceSize zero = 0;
+            for (const auto& [cp, gm] : chunk_meshes_) {
+                if (gm.opaque_index_count == 0) continue;
+                const float cx = cp.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f;
+                const float cz = cp.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f;
+                if (std::abs(cx - snapped_center.x) > SHADOW_RADIUS + Chunk::SIZE_X * 0.5f ||
+                    std::abs(cz - snapped_center.z) > SHADOW_RADIUS + Chunk::SIZE_Z * 0.5f) {
+                    continue;
+                }
+                Vec4 offset(cp.x * Chunk::SIZE_X, cp.y * Chunk::SIZE_Y, cp.z * Chunk::SIZE_Z, 0.0f);
+                vkCmdPushConstants(cmd, scene_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec4), &offset);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &gm.opaque_vb.buffer, &zero);
+                vkCmdBindIndexBuffer(cmd, gm.opaque_ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(cmd, gm.opaque_index_count, 1, 0, 0, 0);
+            }
+        }
+        vkCmdEndRenderPass(cmd);
+    }
+
+    // --- Pass 1: Offscreen 3D Scene (Color + Motion Vectors + Depth) ---
+    {
+        VkClearValue clears[3]{};
+        clears[0].color = {{0.05f, 0.08f, 0.14f, 1.0f}};
+        clears[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+        clears[2].depthStencil = {1.0f, 0};
+
+        VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        rpbi.renderPass = ctx_.scene_render_pass;
+        rpbi.framebuffer = ctx_.scene_framebuffer;
+        rpbi.renderArea = {{0, 0}, ctx_.swapchain_extent};
+        rpbi.clearValueCount = 3;
+        rpbi.pClearValues = clears;
+
+        VkViewport scene_vp{0.0f, 0.0f, float(render_w), float(render_h), 0.0f, 1.0f};
+        VkRect2D scene_sc{{0, 0}, {render_w, render_h}};
+        vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdSetViewport(cmd, 0, 1, &scene_vp);
+        vkCmdSetScissor(cmd, 0, 1, &scene_sc);
+
+        if (params.render_world) {
+            // Sky
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sky_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scene_pipe_layout_, 0, 1, &scene_sets_[current_frame_], 0, nullptr);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+
+            // Frustum culling (6 clip-space planes from unjittered_vp)
+            auto row = [&](int r) {
+                return Vec4(unjittered_vp[0][r], unjittered_vp[1][r], unjittered_vp[2][r], unjittered_vp[3][r]);
+            };
+            const Vec4 r0 = row(0), r1 = row(1), r2 = row(2), r3 = row(3);
+            const Vec4 planes[6] = {
+                r3 + r0, // Left
+                r3 - r0, // Right
+                r3 + r1, // Bottom
+                r3 - r1, // Top
+                r2,      // Near (Vulkan z >= 0)
+                r3 - r2  // Far
+            };
+            auto is_chunk_visible = [&](const IVec3& cp) {
+                const float min_x = float(cp.x * Chunk::SIZE_X);
+                const float min_y = float(cp.y * Chunk::SIZE_Y);
+                const float min_z = float(cp.z * Chunk::SIZE_Z);
+                const float max_x = min_x + float(Chunk::SIZE_X);
+                const float max_y = min_y + float(Chunk::SIZE_Y);
+                const float max_z = min_z + float(Chunk::SIZE_Z);
+                for (int p = 0; p < 6; ++p) {
+                    const Vec4& pl = planes[p];
+                    const float px = (pl.x >= 0.0f) ? max_x : min_x;
+                    const float py = (pl.y >= 0.0f) ? max_y : min_y;
+                    const float pz = (pl.z >= 0.0f) ? max_z : min_z;
+                    if (pl.x * px + pl.y * py + pl.z * pz + pl.w < 0.0f) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+
+            std::vector<const std::pair<const IVec3, ChunkGPUMesh>*> visible_chunks;
+            visible_chunks.reserve(chunk_meshes_.size());
+            for (const auto& entry : chunk_meshes_) {
+                if (entry.second.opaque_index_count == 0 && entry.second.water_index_count == 0) continue;
+                if (is_chunk_visible(entry.first)) {
+                    visible_chunks.push_back(&entry);
+                }
+            }
+
+            // Opaque Chunks
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, chunk_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scene_pipe_layout_, 0, 1, &scene_sets_[current_frame_], 0, nullptr);
+            VkDeviceSize zero = 0;
+            for (const auto* entry : visible_chunks) {
+                const auto& [cp, gm] = *entry;
+                if (gm.opaque_index_count == 0) continue;
+                Vec4 offset(cp.x * Chunk::SIZE_X, cp.y * Chunk::SIZE_Y, cp.z * Chunk::SIZE_Z, 0.0f);
+                vkCmdPushConstants(cmd, scene_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec4), &offset);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &gm.opaque_vb.buffer, &zero);
+                vkCmdBindIndexBuffer(cmd, gm.opaque_ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(cmd, gm.opaque_index_count, 1, 0, 0, 0);
+            }
+
+            // Water Chunks
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, water_pipeline_);
+            for (const auto* entry : visible_chunks) {
+                const auto& [cp, gm] = *entry;
+                if (gm.water_index_count == 0) continue;
+                Vec4 offset(cp.x * Chunk::SIZE_X, cp.y * Chunk::SIZE_Y, cp.z * Chunk::SIZE_Z, 0.0f);
+                vkCmdPushConstants(cmd, scene_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec4), &offset);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &gm.water_vb.buffer, &zero);
+                vkCmdBindIndexBuffer(cmd, gm.water_ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(cmd, gm.water_index_count, 1, 0, 0, 0);
+            }
+
+            // Debug Wireframe Overlay (F3 + C) on top of solid world (within 48m, LINE_LIST)
+            if (params.debug_wireframe && wireframe_overlay_pipeline_ != VK_NULL_HANDLE) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, wireframe_overlay_pipeline_);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scene_pipe_layout_,
+                                        0, 1, &scene_sets_[current_frame_], 0, nullptr);
+                for (const auto* entry : visible_chunks) {
+                    const auto& [cp, gm] = *entry;
+                    if (gm.opaque_wire_count == 0 && gm.water_wire_count == 0) continue;
+                    Vec3 c_center(cp.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                      cp.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                      cp.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+                    if (glm::length(c_center - params.camera_pos) > 64.0f) continue;
+                    Vec4 offset(cp.x * Chunk::SIZE_X, cp.y * Chunk::SIZE_Y, cp.z * Chunk::SIZE_Z, 0.0f);
+                    vkCmdPushConstants(cmd, scene_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec4), &offset);
+                    if (gm.opaque_wire_count > 0) {
+                        vkCmdBindVertexBuffers(cmd, 0, 1, &gm.opaque_vb.buffer, &zero);
+                        vkCmdBindIndexBuffer(cmd, gm.opaque_wire_ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                        vkCmdDrawIndexed(cmd, gm.opaque_wire_count, 1, 0, 0, 0);
+                    }
+                    if (gm.water_wire_count > 0) {
+                        vkCmdBindVertexBuffers(cmd, 0, 1, &gm.water_vb.buffer, &zero);
+                        vkCmdBindIndexBuffer(cmd, gm.water_wire_ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                        vkCmdDrawIndexed(cmd, gm.water_wire_count, 1, 0, 0, 0);
+                    }
+                }
+            }
+
+            // Target Block Outline
+            if (params.show_outline) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outline_pipeline_);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outline_pipe_layout_,
+                                        0, 1, &scene_sets_[current_frame_], 0, nullptr);
+                struct LinePush {
+                    Vec4 offset;
+                    Vec4 color;
+                } lpc{
+                    Vec4(float(params.outline_pos.x), float(params.outline_pos.y), float(params.outline_pos.z), 1.006f),
+                    Vec4(0.08f, 0.08f, 0.08f, 0.85f)
+                };
+                vkCmdPushConstants(cmd, outline_pipe_layout_,
+                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   0, sizeof(lpc), &lpc);
+                vkCmdBindVertexBuffers(cmd, 0, 1, &outline_vb_.buffer, &zero);
+                vkCmdBindIndexBuffer(cmd, outline_ib_.buffer, 0, VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(cmd, 24, 1, 0, 0, 0);
+            }
+
+            // Debug Chunk Borders (F3 + G)
+            if (params.debug_chunk_borders && chunk_border_vert_count_ > 0) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outline_pipeline_);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, outline_pipe_layout_,
+                                        0, 1, &scene_sets_[current_frame_], 0, nullptr);
+                auto fdiv = [](int32_t a, int32_t b) {
+                    int32_t q = a / b;
+                    int32_t r = a % b;
+                    if (r != 0 && ((r < 0) != (b < 0))) --q;
+                    return q;
+                };
+                const int32_t cx = fdiv(int32_t(std::floor(params.camera_pos.x)), Chunk::SIZE_X);
+                const int32_t cy = fdiv(int32_t(std::floor(params.camera_pos.y)), Chunk::SIZE_Y);
+                const int32_t cz = fdiv(int32_t(std::floor(params.camera_pos.z)), Chunk::SIZE_Z);
+
+                struct LinePush {
+                    Vec4 offset;
+                    Vec4 color;
+                };
+
+                // Neighbor chunks in cyan
+                vkCmdBindVertexBuffers(cmd, 0, 1, &chunk_box_vb_.buffer, &zero);
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        if (dx == 0 && dz == 0) continue;
+                        LinePush lpc{
+                            Vec4(float((cx + dx) * Chunk::SIZE_X), float(cy * Chunk::SIZE_Y), float((cz + dz) * Chunk::SIZE_Z), 1.0f),
+                            Vec4(0.20f, 0.85f, 1.0f, 0.65f)
+                        };
+                        vkCmdPushConstants(cmd, outline_pipe_layout_,
+                                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                           0, sizeof(lpc), &lpc);
+                        vkCmdDraw(cmd, chunk_box_vert_count_, 1, 0, 0);
+                    }
+                }
+
+                // Current chunk detailed grid in bright yellow
+                vkCmdBindVertexBuffers(cmd, 0, 1, &chunk_border_vb_.buffer, &zero);
+                LinePush lpc{
+                    Vec4(float(cx * Chunk::SIZE_X), float(cy * Chunk::SIZE_Y), float(cz * Chunk::SIZE_Z), 1.0f),
+                    Vec4(1.0f, 0.90f, 0.15f, 0.92f)
+                };
+                vkCmdPushConstants(cmd, outline_pipe_layout_,
+                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                   0, sizeof(lpc), &lpc);
+                vkCmdDraw(cmd, chunk_border_vert_count_, 1, 0, 0);
+            }
+        }
+
+        vkCmdEndRenderPass(cmd);
+    }
+
+    // --- Pass 2: FSR 4.1.1 or Built-in Temporal Upscale / TAAU (Full Resolution) ---
+    const bool reset_hist = !has_prev_vp_ || (last_fsr_mode_ != params.fsr_mode);
+    if (params.render_world) {
+        bool fsr4_dispatched = false;
+        if (fsr4_ready) {
+            fsr4_dispatched = fsr4_.dispatch(
+                ctx_, cmd, render_w, render_h,
+                ctx_.swapchain_extent.width, ctx_.swapchain_extent.height,
+                jitter_px.x, jitter_px.y,
+                params.delta_time * 1000.0f, params.near_z, params.far_z, params.fov_y_rad,
+                reset_hist);
+        }
+        if (!fsr4_dispatched) {
+            VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+            rpbi.renderPass = ctx_.upscaled_render_pass;
+            rpbi.framebuffer = ctx_.upscaled_framebuffer;
+            rpbi.renderArea = {{0, 0}, ctx_.swapchain_extent};
+
+            vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, taau_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, taau_pipe_layout_, 0, 1, &taau_set_, 0, nullptr);
+            struct {
+                float scale_x;
+                float scale_y;
+                float texel_x;
+                float texel_y;
+                int32_t fsr_mode;
+                int32_t reset_history;
+            } taau_pc{
+                float(render_w) / float(ctx_.swapchain_extent.width),
+                float(render_h) / float(ctx_.swapchain_extent.height),
+                1.0f / float(ctx_.swapchain_extent.width),
+                1.0f / float(ctx_.swapchain_extent.height),
+                int32_t(params.fsr_mode),
+                reset_hist ? 1 : 0
+            };
+            vkCmdPushConstants(cmd, taau_pipe_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(taau_pc), &taau_pc);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRenderPass(cmd);
+
+            // Copy upscaled_color -> history_color for next frame
+            VkImageMemoryBarrier pre[2]{};
+            pre[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            pre[0].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            pre[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            pre[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            pre[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            pre[0].image = ctx_.upscaled_color.image;
+            pre[0].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+            pre[1].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            pre[1].oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            pre[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            pre[1].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            pre[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            pre[1].image = ctx_.history_color.image;
+            pre[1].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, pre);
+
+            VkImageCopy copy_region{};
+            copy_region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy_region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            copy_region.extent = {ctx_.swapchain_extent.width, ctx_.swapchain_extent.height, 1};
+            vkCmdCopyImage(cmd, ctx_.upscaled_color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           ctx_.history_color.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy_region);
+
+            VkImageMemoryBarrier post[2]{};
+            post[0] = pre[0];
+            post[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            post[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            post[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            post[0].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+            post[1] = pre[1];
+            post[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            post[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            post[1].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            post[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                 0, 0, nullptr, 0, nullptr, 2, post);
+        }
+    }
+
+    // --- Pass 3: Swapchain (Underwater Post-Process + 2D UI) ---
+    {
+        VkClearValue clear{};
+        clear.color = {{0.04f, 0.06f, 0.10f, 1.0f}};
+
+        VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        rpbi.renderPass = ctx_.swapchain_render_pass;
+        rpbi.framebuffer = ctx_.swapchain_framebuffers[img_idx];
+        rpbi.renderArea = {{0, 0}, ctx_.swapchain_extent};
+        rpbi.clearValueCount = 1;
+        rpbi.pClearValues = &clear;
+
+        vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+
+        if (params.render_world) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipe_layout_, 0, 1, &post_set_, 0, nullptr);
+            float post_pc[2] = {params.time, params.underwater_amount};
+            vkCmdPushConstants(cmd, post_pipe_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(post_pc), post_pc);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
+
+        if (!ui_indices_.empty()) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipe_layout_, 0, 1, &ui_set_, 0, nullptr);
+            Vec2 screen_sz(float(ctx_.swapchain_extent.width), float(ctx_.swapchain_extent.height));
+            vkCmdPushConstants(cmd, ui_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Vec2), &screen_sz);
+            VkDeviceSize zero = 0;
+            vkCmdBindVertexBuffers(cmd, 0, 1, &ui_vbs_[current_frame_].buffer, &zero);
+            vkCmdBindIndexBuffer(cmd, ui_ibs_[current_frame_].buffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(cmd, uint32_t(ui_indices_.size()), 1, 0, 0, 0);
+        }
+
+        vkCmdEndRenderPass(cmd);
+    }
+
+    vkEndCommandBuffer(cmd);
+
+    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.waitSemaphoreCount = 1;
+    si.pWaitSemaphores = &ctx_.image_available_sems[current_frame_];
+    si.pWaitDstStageMask = &wait_stage;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &ctx_.render_finished_sems[current_frame_];
+
+    vkQueueSubmit(ctx_.graphics_queue, 1, &si, ctx_.in_flight_fences[current_frame_]);
+
+    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &ctx_.render_finished_sems[current_frame_];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &ctx_.swapchain;
+    pi.pImageIndices = &img_idx;
+
+    res = vkQueuePresentKHR(ctx_.present_queue, &pi);
+    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR || ctx_.framebuffer_resized) {
+        ctx_.framebuffer_resized = false;
+        vkDeviceWaitIdle(ctx_.device);
+        fsr4_.destroy_context();
+        ctx_.recreate_swapchain(ctx_.vsync_enabled());
+        update_post_descriptor();
+        has_prev_vp_ = false;
+    } else {
+        prev_view_proj_ = unjittered_vp;
+        has_prev_vp_ = true;
+    }
+    last_fsr_mode_ = params.fsr_mode;
+    ++frame_index_;
+    current_frame_ = (current_frame_ + 1) % VkContext::MAX_FRAMES_IN_FLIGHT;
+}
+
+} // namespace vox

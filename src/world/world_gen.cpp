@@ -1,0 +1,580 @@
+#include "world_gen.h"
+#include "biome_rarity.h"
+#include "cave_tunnels.h"
+#include "surface_vegetation.h"
+#include "terrain_transition.h"
+#include "underground_deposits.h"
+#include <algorithm>
+#include <cmath>
+
+namespace vox {
+namespace {
+
+float smooth01(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float lerpf(float a, float b, float t) {
+    return a + (b - a) * t;
+}
+
+bool matches_range(float t, float lo, float hi) {
+    return t >= lo && (t < hi || (hi == 1.0f && t == 1.0f));
+}
+
+inline uint64_t next_rand(uint64_t& state) {
+    state += 0x9E3779B97F4A7C15ULL;
+    uint64_t z = state;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+}
+
+inline uint64_t mix_bits(uint64_t value) {
+    value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    value = (value ^ (value >> 27)) * 0x94D049BB133111EBULL;
+    return value ^ (value >> 31);
+}
+
+inline uint64_t leaf_hash(uint64_t seed, int32_t x, int32_t y, int32_t z) {
+    uint64_t value = seed;
+    value ^= static_cast<uint64_t>(static_cast<int64_t>(x)) * 0x9E3779B97F4A7C15ULL;
+    value ^= static_cast<uint64_t>(static_cast<int64_t>(y)) * 0xC2B2AE3D27D4EB4FULL;
+    value ^= static_cast<uint64_t>(static_cast<int64_t>(z)) * 0x165667B19E3779F9ULL;
+    return mix_bits(value);
+}
+
+} // namespace
+
+void TerrainSettings::configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg) {
+    world_seed = seed;
+    biome_registry = reg ? reg : BiomeRegistry::defaults();
+    const auto& w = biome_registry->world;
+    terrain_base_height = w.base_height;
+    terrain_amplitude = w.amplitude;
+    water_level = w.sea_level;
+
+    if (!column_cache) column_cache = std::make_shared<TerrainColumnCache>();
+    else column_cache->clear();
+
+    auto setup = [seed](FastNoise& n, const TerrainNoiseProfile& p, FastNoise::NoiseType type, int seed_off) {
+        n.set_noise_type(type);
+        n.set_seed(seed + seed_off);
+        n.set_frequency(p.frequency);
+        n.set_fractal_octaves(p.octaves);
+    };
+
+    setup(terrain_noise, w.terrain, FastNoise::NoiseType::Perlin, 0);
+    setup(biome_noise, w.climate, FastNoise::NoiseType::Simplex, 101);
+    setup(dune_noise, w.dune, FastNoise::NoiseType::Simplex, 202);
+    setup(mountain_noise, w.mountain, FastNoise::NoiseType::Simplex, 303);
+    setup(ocean_noise, w.ocean, FastNoise::NoiseType::Simplex, 404);
+    setup(river_noise, w.river, FastNoise::NoiseType::Simplex, 505);
+}
+
+void TerrainColumnCache::clear() {
+    std::lock_guard lock(mutex_);
+    entries_.clear();
+    order_.clear();
+}
+
+std::shared_ptr<const std::vector<ColumnGenerationData>> TerrainColumnCache::get(
+    const IVec3& pos, const TerrainSettings& settings) {
+    const uint64_t key = (uint64_t(uint32_t(pos.x)) << 32) | uint32_t(pos.z);
+    {
+        std::lock_guard lock(mutex_);
+        auto found = entries_.find(key);
+        if (found != entries_.end()) return found->second;
+    }
+
+    auto sampled = std::make_shared<std::vector<ColumnGenerationData>>(Chunk::SIZE_X * Chunk::SIZE_Z);
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            (*sampled)[z * Chunk::SIZE_X + x] = TerrainSampler::sample(
+                settings, pos.x * Chunk::SIZE_X + x, pos.z * Chunk::SIZE_Z + z);
+        }
+    }
+
+    std::lock_guard lock(mutex_);
+    auto found = entries_.find(key);
+    if (found != entries_.end()) return found->second;
+    while (entries_.size() >= 256) {
+        entries_.erase(order_.front());
+        order_.pop_front();
+    }
+    order_.push_back(key);
+    entries_.emplace(key, sampled);
+    return sampled;
+}
+
+ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x, int32_t z) {
+    const BiomeRegistry& registry = s.biome_registry ? *s.biome_registry : *BiomeRegistry::defaults();
+    const auto& w = registry.world;
+    ColumnGenerationData c;
+
+    const float fx = static_cast<float>(x);
+    const float fz = static_cast<float>(z);
+    const float terrain = s.terrain_noise.get_noise_2d(fx, fz);
+    const float mountain = s.mountain_noise.get_noise_2d(fx, fz);
+    const float dune = s.dune_noise.get_noise_2d(fx, fz);
+
+    c.climate_weight = smooth01((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / w.climate_span);
+    c.ocean_weight = s.ocean_noise.get_noise_2d(fx, fz) + terrain * 0.16f;
+    c.river_weight = s.river_noise.get_noise_2d(fx, fz);
+
+    const float material_climate = std::clamp(
+        c.climate_weight + (voxel::transition_patch(s.world_seed, x, z) - 0.5f) * 0.20f, 0.0f, 1.0f);
+    const auto& land = registry.land_at(material_climate, s.world_seed, x, z);
+
+    const BiomeDefinition* a = nullptr;
+    const BiomeDefinition* b = nullptr;
+    float blend = 0.0f;
+    registry.relief_pair(c.climate_weight, a, b, blend);
+
+    auto relief = [&](const BiomeDefinition& p) {
+        const float v = p.relief_noise == ReliefNoise::DUNE ? dune
+                      : p.relief_noise == ReliefNoise::TERRAIN ? terrain
+                                                             : mountain;
+        const float ridge = std::clamp(1.0f - std::abs(v), 0.0f, 1.0f);
+        return std::pow(ridge, p.ridge_power) * p.ridge_amplitude + p.height_bias;
+    };
+
+    const auto& fallback = registry.fallback_land(c.climate_weight);
+
+    auto availability = [&](const BiomeDefinition& p) {
+        if (p.rarity <= 1) return voxel::biome_presence(p.rarity, s.world_seed, p.id, x, z);
+        constexpr int r1 = 4, r2 = 8;
+        const IVec2 offsets[] = {
+            {0, 0}, {r1, 0}, {-r1, 0}, {0, r1}, {0, -r1},
+            {r1, r1}, {-r1, r1}, {r1, -r1}, {-r1, -r1},
+            {r2, 0}, {-r2, 0}, {0, r2}, {0, -r2}
+        };
+        float sum = 0.0f;
+        for (const auto& off : offsets) {
+            sum += voxel::biome_presence(p.rarity, s.world_seed, p.id, x + off.x, z + off.y);
+        }
+        return smooth01(sum / 13.0f);
+    };
+
+    const float pa = availability(*a), pb = availability(*b);
+    const float ra = pa == 1.0f ? relief(*a) : lerpf(relief(fallback), relief(*a), pa);
+    const float rb = pb == 1.0f ? relief(*b) : lerpf(relief(fallback), relief(*b), pb);
+    const float sa = pa == 1.0f ? a->height_scale : lerpf(fallback.height_scale, a->height_scale, pa);
+    const float sb = pb == 1.0f ? b->height_scale : lerpf(fallback.height_scale, b->height_scale, pb);
+
+    c.height_offset = static_cast<int32_t>(std::round(lerpf(ra, rb, blend)));
+    c.height_scale = lerpf(sa, sb, blend);
+    c.water_level = s.water_level;
+    c.surface_height = s.terrain_base_height + c.height_offset +
+                       static_cast<int32_t>(std::round(terrain * s.terrain_amplitude * c.height_scale));
+
+    const auto& coast_a = registry.land_at(std::clamp(c.climate_weight - 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
+    const auto& coast_b = registry.land_at(std::clamp(c.climate_weight + 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
+    const float coast_mix = smooth01((c.climate_weight - coast_b.climate_min + 0.10f) / 0.20f);
+    const float dry = lerpf(float(coast_a.dry_coast), float(coast_b.dry_coast), coast_mix);
+    const float ocean = smooth01((lerpf(w.coast_start, w.dry_coast_start, dry) - c.ocean_weight) /
+                                 lerpf(w.coast_span, w.dry_coast_span, dry));
+    const float coast = voxel::coast_height(float(c.water_level + w.wet_coast_offset),
+                                            float(c.water_level + w.dry_coast_offset), dry, ocean);
+    c.surface_height = static_cast<int32_t>(std::round(lerpf(float(c.surface_height), coast, ocean)));
+
+    const BiomeDefinition* chosen = &land;
+    {
+        const auto* o = registry.overlay_at(BiomeKind::OCEAN, material_climate, s.world_seed, x, z);
+        const auto* r = registry.overlay_at(BiomeKind::RIVER, material_climate, s.world_seed, x, z);
+        const auto* beach = registry.overlay_at(BiomeKind::BEACH, material_climate, s.world_seed, x, z);
+        if (o && c.surface_height <= c.water_level + o->selection_height_offset && ocean >= o->selection_influence) {
+            chosen = o;
+        } else if (!land.dry_coast && r && c.surface_height <= c.water_level + r->selection_height_offset) {
+            const float influence = smooth01(1.0f - std::abs(c.river_weight) / w.river_width);
+            const int bed = std::min(c.surface_height, c.water_level + w.river_bed_offset);
+            c.surface_height = static_cast<int32_t>(std::round(lerpf(float(c.surface_height), float(bed), influence)));
+            if (influence > r->selection_influence && c.surface_height <= c.water_level + w.river_bed_offset) {
+                chosen = r;
+            }
+        }
+        if (chosen == &land && beach && ocean > beach->selection_influence &&
+            c.surface_height <= c.water_level + beach->selection_height_offset) {
+            chosen = beach;
+        }
+    }
+
+    c.surface_height = std::clamp(c.surface_height, WORLD_BEDROCK_Y + 1, WORLD_MAX_CHUNK_Y * Chunk::SIZE_Y + Chunk::MAX_Y);
+    c.definition = chosen;
+    c.biome_id = chosen->id;
+    c.surface_block = voxel::make_block(chosen->surface);
+    c.subsurface_block = voxel::make_block(chosen->soil);
+    c.stone_block = voxel::make_block(chosen->rock);
+    c.deep_stone_block = voxel::make_block(chosen->deep_rock);
+    c.subsurface_depth = chosen->soil_depth;
+    c.deep_rock_below_y = chosen->deep_rock_below_y;
+    c.surface_water = chosen->surface_water;
+    c.surface_fill = chosen->surface_fill;
+    c.solid_fill_height = c.surface_fill == voxel::block_ids::water ? c.surface_height : c.water_level - 1;
+
+    constexpr float freezing_band = 0.14f;
+    auto fill_profile = [&](float climate) -> const BiomeDefinition* {
+        climate = std::clamp(climate, 0.0f, 1.0f);
+        return chosen->kind == BiomeKind::LAND ? &registry.land_at(climate, s.world_seed, x, z)
+                                               : registry.overlay_at(chosen->kind, climate, s.world_seed, x, z);
+    };
+    const auto* cold = fill_profile(c.climate_weight - freezing_band);
+    const auto* warm = fill_profile(c.climate_weight + freezing_band);
+    if (c.surface_water && cold && warm && cold->surface_fill == voxel::block_ids::ice &&
+        warm->surface_fill == voxel::block_ids::water) {
+        const float freeze = voxel::freezing_weight(c.climate_weight, cold->climate_max, freezing_band);
+        const float patch = voxel::transition_patch(s.world_seed ^ 0x1CE, x, z);
+        c.solid_fill_height = voxel::freezing_height(freeze, patch, c.surface_height, c.water_level);
+        c.surface_fill = c.solid_fill_height > c.surface_height ? voxel::block_ids::ice : voxel::block_ids::water;
+    }
+
+    for (const auto& o : chosen->surface_overrides) {
+        if (matches_range(material_climate, o.climate_min, o.climate_max)) {
+            c.surface_block = voxel::make_block(o.surface);
+            if (o.soil_depth >= 0) c.subsurface_depth = o.soil_depth;
+            break;
+        }
+    }
+
+    if (chosen == &land) {
+        auto soil_depth = [&](const BiomeDefinition& p) {
+            for (const auto& o : p.surface_overrides) {
+                if (matches_range(material_climate, o.climate_min, o.climate_max))
+                    return o.soil_depth >= 0 ? o.soil_depth : p.soil_depth;
+            }
+            return p.soil_depth;
+        };
+        c.subsurface_depth = static_cast<int>(std::round(lerpf(float(soil_depth(coast_a)), float(soil_depth(coast_b)), coast_mix)));
+        if (chosen->soil == voxel::block_ids::sand && chosen->rock == voxel::block_ids::sandstone && c.subsurface_depth > 0) {
+            c.subsurface_depth = std::max(1, c.subsurface_depth + int(std::round(dune * 2.0f)));
+        }
+    }
+
+    const int height_above_sea = std::max(0, c.surface_height - c.water_level);
+    if (height_above_sea > 14 && c.subsurface_depth > 3) {
+        const float drop = smooth01(float(height_above_sea - 14) / 24.0f);
+        c.subsurface_depth = std::max(3, int(std::round(float(c.subsurface_depth) * (1.0f - drop * 0.55f))));
+    }
+
+    c.trees_allowed = chosen->trees.max_per_chunk > 0 && matches_range(c.climate_weight, chosen->trees.climate_min, chosen->trees.climate_max);
+    return c;
+}
+
+voxel::Block TerrainSampler::block_at(const ColumnGenerationData& c, int32_t y) {
+    if (y == WORLD_BEDROCK_Y) return voxel::make_block(voxel::block_ids::bedrock);
+    if (y > c.surface_height) return 0;
+    const int depth = c.surface_height - y;
+    if (depth == 0) return c.surface_block;
+    if (depth <= c.subsurface_depth) return c.subsurface_block;
+    if (c.definition) {
+        for (const auto& layer : c.definition->strata) {
+            if (depth >= layer.min_depth && depth <= layer.max_depth && y >= layer.min_y && y <= layer.max_y)
+                return voxel::make_block(layer.block);
+        }
+    }
+    return y < c.deep_rock_below_y ? c.deep_stone_block : c.stone_block;
+}
+
+void WorldGenerator::configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg) {
+    settings_.configure(seed, reg);
+    std::lock_guard lock(tree_cache_mutex_);
+    tree_cache_.clear();
+    tree_recency_.clear();
+}
+
+ColumnGenerationData WorldGenerator::sample_column(int32_t wx, int32_t wz) const {
+    return TerrainSampler::sample(settings_, wx, wz);
+}
+
+WorldGenerator::CandidateList WorldGenerator::calc_tree_candidates(int32_t cx, int32_t cz) const {
+    CandidateList candidates;
+    const auto registry = settings_.biome_registry ? settings_.biome_registry : BiomeRegistry::defaults();
+    const int max_candidates = registry->max_tree_candidates();
+    if (max_candidates <= 0) return candidates;
+
+    uint64_t rng = static_cast<uint64_t>(settings_.world_seed) ^
+                   (static_cast<uint64_t>(static_cast<int64_t>(cx)) * 0x9E3779B97F4A7C15ULL) ^
+                   (static_cast<uint64_t>(static_cast<int64_t>(cz)) * 0xC2B2AE3D27D4EB4FULL);
+    next_rand(rng);
+    const int tree_count = static_cast<int>(next_rand(rng) % (max_candidates + 1));
+
+    for (int i = 0; i < tree_count; ++i) {
+        const int lx = static_cast<int>(next_rand(rng) % Chunk::SIZE_X);
+        const int lz = static_cast<int>(next_rand(rng) % Chunk::SIZE_Z);
+        const uint64_t height_roll = next_rand(rng);
+        const int32_t wx = cx * Chunk::SIZE_X + lx;
+        const int32_t wz = cz * Chunk::SIZE_Z + lz;
+        const auto column = TerrainSampler::sample(settings_, wx, wz);
+        if (!column.trees_allowed || !column.definition) continue;
+        const auto& profile = column.definition->trees;
+        if (i >= profile.max_per_chunk) continue;
+        const int32_t base_y = column.surface_height + 1;
+        if (base_y <= column.water_level) continue;
+        const int trunk_h = profile.min_height + int(height_roll % (profile.max_height - profile.min_height + 1));
+        candidates.push_back({wx, wz, base_y, trunk_h, next_rand(rng), profile});
+    }
+    return candidates;
+}
+
+WorldGenerator::CandidateList WorldGenerator::get_tree_candidates(int32_t cx, int32_t cz) const {
+    const ChunkKey key{cx, cz};
+    {
+        std::lock_guard lock(tree_cache_mutex_);
+        auto found = tree_cache_.find(key);
+        if (found != tree_cache_.end()) {
+            tree_recency_.splice(tree_recency_.end(), tree_recency_, found->second.recency);
+            return found->second.candidates;
+        }
+    }
+
+    CandidateList calculated = calc_tree_candidates(cx, cz);
+
+    std::lock_guard lock(tree_cache_mutex_);
+    auto raced = tree_cache_.find(key);
+    if (raced != tree_cache_.end()) {
+        tree_recency_.splice(tree_recency_.end(), tree_recency_, raced->second.recency);
+        return raced->second.candidates;
+    }
+    tree_recency_.push_back(key);
+    auto recency = std::prev(tree_recency_.end());
+    auto inserted = tree_cache_.emplace(key, CacheEntry{std::move(calculated), recency});
+    while (tree_cache_.size() > MAX_TREE_CACHE) {
+        const ChunkKey& oldest = tree_recency_.front();
+        tree_cache_.erase(oldest);
+        tree_recency_.pop_front();
+    }
+    return inserted.first->second.candidates;
+}
+
+std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) const {
+    auto chunk = std::make_shared<Chunk>();
+    const int32_t ox = chunk_pos.x * Chunk::SIZE_X;
+    const int32_t oy = chunk_pos.y * Chunk::SIZE_Y;
+    const int32_t oz = chunk_pos.z * Chunk::SIZE_Z;
+
+    // 1. Biome / Column sampling
+    auto columns = settings_.column_cache->get(chunk_pos, settings_);
+    auto col = [&](int x, int z) -> const ColumnGenerationData& {
+        return (*columns)[z * Chunk::SIZE_X + x];
+    };
+
+    // 2. Terrain surface
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& c = col(x, z);
+            for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                const auto b = TerrainSampler::block_at(c, oy + y);
+                if (!voxel::is_air(b)) chunk->set_block(x, y, z, b);
+            }
+        }
+    }
+
+    // 3. Cave carving
+    {
+        const voxel::CavePoint origin{double(ox), double(oy), double(oz)};
+        const auto tunnels = voxel::CaveTunnels::for_bounds(
+            settings_.world_seed, origin,
+            {origin.x + Chunk::SIZE_X, origin.y + Chunk::SIZE_Y, origin.z + Chunk::SIZE_Z});
+        std::vector<uint8_t> carved(Chunk::VOLUME, 0);
+        for (const auto& tunnel : tunnels) {
+            const double r = tunnel.radius;
+            const int min_x = std::max(0, int(std::floor(std::min(tunnel.a.x, tunnel.b.x) - r - ox)));
+            const int max_x = std::min(Chunk::MAX_X, int(std::ceil(std::max(tunnel.a.x, tunnel.b.x) + r - ox)));
+            const int min_y = std::max(0, int(std::floor(std::min(tunnel.a.y, tunnel.b.y) - r - oy)));
+            const int max_y = std::min(Chunk::MAX_Y, int(std::ceil(std::max(tunnel.a.y, tunnel.b.y) + r - oy)));
+            const int min_z = std::max(0, int(std::floor(std::min(tunnel.a.z, tunnel.b.z) - r - oz)));
+            const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(std::max(tunnel.a.z, tunnel.b.z) + r - oz)));
+            for (int z = min_z; z <= max_z; ++z) {
+                for (int x = min_x; x <= max_x; ++x) {
+                    const int surface = col(x, z).surface_height;
+                    for (int y = min_y; y <= max_y; ++y) {
+                        const int wy = oy + y;
+                        if (wy <= WORLD_BEDROCK_Y || surface - wy < 7) continue;
+                        const int idx = x + Chunk::SIZE_X * (y + Chunk::SIZE_Y * z);
+                        if (carved[idx]) continue;
+                        const auto block = chunk->get_block(x, y, z);
+                        if (!voxel::is_collidable(block)) continue;
+                        if (voxel::CaveTunnels::distance_squared(
+                                tunnel, {origin.x + x + 0.5, origin.y + y + 0.5, origin.z + z + 0.5}) <= r * r) {
+                            chunk->set_block(x, y, z, 0);
+                            carved[idx] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Ore generation
+    {
+        const auto deposits = voxel::underground_deposits(
+            settings_.world_seed, ox, oy, oz, ox + Chunk::SIZE_X, oy + Chunk::SIZE_Y, oz + Chunk::SIZE_Z);
+        for (const auto& deposit : deposits) {
+            const uint16_t type = deposit.kind == voxel::DepositKind::IRON ? voxel::block_ids::iron_ore
+                                : deposit.kind == voxel::DepositKind::COAL ? voxel::block_ids::coal_ore
+                                : deposit.kind == voxel::DepositKind::DIAMOND ? voxel::block_ids::diamond_ore
+                                                                              : voxel::block_ids::dirt;
+            const int min_x = std::max(0, int(std::floor(deposit.x - deposit.rx - ox)));
+            const int max_x = std::min(Chunk::MAX_X, int(std::ceil(deposit.x + deposit.rx - ox)));
+            const int min_y = std::max(0, int(std::floor(deposit.y - deposit.ry - oy)));
+            const int max_y = std::min(Chunk::MAX_Y, int(std::ceil(deposit.y + deposit.ry - oy)));
+            const int min_z = std::max(0, int(std::floor(deposit.z - deposit.rz - oz)));
+            const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(deposit.z + deposit.rz - oz)));
+            for (int z = min_z; z <= max_z; ++z) {
+                for (int x = min_x; x <= max_x; ++x) {
+                    for (int y = min_y; y <= max_y; ++y) {
+                        const int wy = oy + y;
+                        if (wy <= WORLD_BEDROCK_Y || col(x, z).surface_height - wy < 12) continue;
+                        const uint16_t host = voxel::type(chunk->get_block(x, y, z));
+                        if (host != voxel::block_ids::stone && host != voxel::block_ids::deepslate) continue;
+                        if (deposit.contains(ox + x + 0.5, wy + 0.5, oz + z + 0.5)) {
+                            chunk->set_block(x, y, z, voxel::make_block(type));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Water / Ice fill
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& c = col(x, z);
+            if (!c.surface_water || c.surface_height >= c.water_level - 1) continue;
+            for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                const int32_t wy = oy + y;
+                if (wy > c.surface_height && wy < c.water_level && voxel::is_air(chunk->get_block(x, y, z))) {
+                    const voxel::Block water_flags = voxel::BLOCK_FLAG_TRANSPARENT |
+                        (c.definition && c.definition->kind == BiomeKind::OCEAN ? voxel::BLOCK_FLAG_OCEAN : 0);
+                    const bool is_water = c.surface_fill == voxel::block_ids::water || wy > c.solid_fill_height;
+                    const voxel::Block fill = is_water
+                                                  ? voxel::make_block(voxel::block_ids::water, water_flags)
+                                                  : voxel::make_block(c.surface_fill);
+                    chunk->set_block(x, y, z, fill);
+                }
+            }
+        }
+    }
+
+    // 6. Trees
+    if (!settings_.biome_registry || settings_.biome_registry->max_tree_candidates() > 0) {
+        auto put = [&](int32_t wx, int32_t wy, int32_t wz, voxel::Block block, bool replace_leaves, bool replace_ground = false) {
+            const int32_t lx = wx - ox, ly = wy - oy, lz = wz - oz;
+            if (lx < 0 || lx >= Chunk::SIZE_X || ly < 0 || ly >= Chunk::SIZE_Y || lz < 0 || lz >= Chunk::SIZE_Z) return;
+            const voxel::Block existing = chunk->get_block(lx, ly, lz);
+            if (voxel::is_air(existing) ||
+                (replace_leaves && voxel::is_cutout(existing)) ||
+                (replace_leaves && voxel::is_crossed(existing)) ||
+                (replace_ground && voxel::is_collidable(existing))) {
+                chunk->set_block(lx, ly, lz, block);
+            }
+        };
+
+        for (int dcx = -1; dcx <= 1; ++dcx) {
+            for (int dcz = -1; dcz <= 1; ++dcz) {
+                for (const auto& cand : get_tree_candidates(chunk_pos.x + dcx, chunk_pos.z + dcz)) {
+                    const int32_t wx = cand.x, wz = cand.z, base_y = cand.base_y;
+                    const int trunk_h = cand.trunk_height, crown = cand.profile.crown_radius;
+                    const uint64_t shape_seed = cand.shape_seed;
+                    const auto log_block = voxel::make_block(cand.profile.trunk);
+                    const auto leaves_block = voxel::make_block(cand.profile.leaves);
+
+                    if (base_y + trunk_h + 2 < oy || base_y - 1 > oy + Chunk::MAX_Y) continue;
+                    if (wx + crown < ox || wx - crown >= ox + Chunk::SIZE_X ||
+                        wz + crown < oz || wz - crown >= oz + Chunk::SIZE_Z) continue;
+
+                    if (cand.profile.shape == TreeProfile::Shape::PINE) {
+                        const int first = std::max(2, trunk_h / 3);
+                        const int layers = trunk_h - first + 2;
+                        for (int layer = 0; layer < layers; ++layer) {
+                            const int dy = first + layer;
+                            int radius = (crown * (layers - 1 - layer) + layers - 2) / (layers - 1);
+                            if (layer % 3 == 2 && radius > 1) --radius;
+                            for (int dx = -radius; dx <= radius; ++dx) {
+                                for (int dz = -radius; dz <= radius; ++dz) {
+                                    if (radius > 0 && std::abs(dx) + std::abs(dz) > radius + radius / 2) continue;
+                                    put(wx + dx, base_y + dy, wz + dz, leaves_block, false);
+                                }
+                            }
+                        }
+                        for (int dy = -1; dy < trunk_h; ++dy) put(wx, base_y + dy, wz, log_block, true, dy == -1);
+                        continue;
+                    }
+
+                    if (cand.profile.shape == TreeProfile::Shape::PALM) {
+                        const int top = base_y + trunk_h - 1;
+                        put(wx, top + 1, wz, leaves_block, false);
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            for (int dz = -1; dz <= 1; ++dz) {
+                                if (dx == 0 && dz == 0) continue;
+                                const int reach = std::max(2, crown - int(leaf_hash(shape_seed, dx, 0, dz) % 2));
+                                for (int step = 1; step <= reach; ++step) {
+                                    const int y = top + (step <= 2 ? 1 : 0) - (step == reach ? 1 : 0);
+                                    const int px = wx + dx * step, pz = wz + dz * step;
+                                    put(px, y, pz, leaves_block, false);
+                                    if (step == reach) put(px, y + 1, pz, leaves_block, false);
+                                    if (dx && dz) put(px - dx, y, pz, leaves_block, false);
+                                    if (step > 1 && step < reach) {
+                                        put(px + dz, y, pz - dx, leaves_block, false);
+                                        put(px - dz, y, pz + dx, leaves_block, false);
+                                    }
+                                }
+                            }
+                        }
+                        for (int dy = -1; dy < trunk_h; ++dy) put(wx, base_y + dy, wz, log_block, true, dy == -1);
+                        continue;
+                    }
+
+                    // OAK
+                    for (int layer = 0; layer < 5; ++layer) {
+                        const int dy = trunk_h - 2 + layer;
+                        const int radius = (layer == 1 || layer == 2) ? crown : (layer == 4 ? 0 : std::max(1, crown - 1));
+                        for (int dx = -radius; dx <= radius; ++dx) {
+                            for (int dz = -radius; dz <= radius; ++dz) {
+                                const int ax = std::abs(dx), az = std::abs(dz);
+                                if (radius == crown && ax == crown && az == crown) continue;
+                                const bool outer_edge = radius == crown && (ax == crown || az == crown);
+                                if (outer_edge && (leaf_hash(shape_seed, wx + dx, base_y + dy, wz + dz) % 7 == 0)) continue;
+                                put(wx + dx, base_y + dy, wz + dz, leaves_block, false);
+                            }
+                        }
+                        if (layer == 3) {
+                            put(wx - crown, base_y + dy, wz, leaves_block, false);
+                            put(wx + crown, base_y + dy, wz, leaves_block, false);
+                            put(wx, base_y + dy, wz - crown, leaves_block, false);
+                            put(wx, base_y + dy, wz + crown, leaves_block, false);
+                        }
+                    }
+                    for (int dy = -1; dy < trunk_h + 2; ++dy) put(wx, base_y + dy, wz, log_block, true, dy == -1);
+                }
+            }
+        }
+    }
+
+    // 7. Surface vegetation
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& c = col(x, z);
+            if (!c.definition || c.surface_height + 1 <= c.water_level) continue;
+            const auto& p = c.definition->vegetation;
+            if (p.coverage_max == 0 || c.climate_weight < p.climate_min ||
+                (c.climate_weight >= p.climate_max && p.climate_max < 1.0f)) continue;
+            const auto plant = voxel::sample_surface_plant(p, settings_.world_seed, ox + x, oz + z);
+            if (plant.block == voxel::block_ids::air) continue;
+            const int ground = c.surface_height - oy;
+            if (ground >= 0 && ground < Chunk::SIZE_Y && chunk->get_block(x, ground, z) != c.surface_block) continue;
+            for (int dy = 1; dy <= plant.height; ++dy) {
+                const int y = ground + dy;
+                if (y >= 0 && y < Chunk::SIZE_Y && voxel::is_air(chunk->get_block(x, y, z))) {
+                    chunk->set_block(x, y, z, voxel::make_block(plant.block));
+                }
+            }
+        }
+    }
+
+    chunk->stage = ChunkStage::LOADED;
+    return chunk;
+}
+
+} // namespace vox

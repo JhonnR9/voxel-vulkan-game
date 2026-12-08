@@ -1,0 +1,120 @@
+#pragma once
+
+#include "../core/noise.h"
+#include "../core/types.h"
+#include "biome_registry.h"
+#include "chunk.h"
+#include <array>
+#include <deque>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace vox {
+
+struct ColumnGenerationData {
+    int32_t surface_height = 0;
+    int32_t water_level = 20;
+    int32_t solid_fill_height = 0;
+    int32_t height_offset = 0;
+    float height_scale = 1.0f;
+    float climate_weight = 0.5f;
+    float ocean_weight = 0.0f;
+    float river_weight = 1.0f;
+    uint16_t biome_id = 0;
+    const BiomeDefinition* definition = nullptr;
+    voxel::Block surface_block = voxel::make_block(voxel::block_ids::grass);
+    voxel::Block subsurface_block = voxel::make_block(voxel::block_ids::dirt);
+    voxel::Block stone_block = voxel::make_block(voxel::block_ids::stone);
+    voxel::Block deep_stone_block = voxel::make_block(voxel::block_ids::deepslate);
+    int subsurface_depth = 6;
+    int deep_rock_below_y = -32;
+    bool surface_water = true;
+    uint16_t surface_fill = voxel::block_ids::water;
+    bool trees_allowed = false;
+};
+
+class TerrainColumnCache;
+
+struct TerrainSettings {
+    int32_t world_seed = 1337;
+    int32_t terrain_base_height = 35;
+    float terrain_amplitude = 15.0f;
+    int32_t water_level = 20;
+
+    std::shared_ptr<const BiomeRegistry> biome_registry;
+    std::shared_ptr<TerrainColumnCache> column_cache;
+
+    FastNoise terrain_noise;
+    FastNoise biome_noise;
+    FastNoise dune_noise;
+    FastNoise mountain_noise;
+    FastNoise ocean_noise;
+    FastNoise river_noise;
+
+    void configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg);
+};
+
+class TerrainColumnCache {
+public:
+    std::shared_ptr<const std::vector<ColumnGenerationData>> get(const IVec3& chunk_pos, const TerrainSettings& settings);
+    void clear();
+
+private:
+    std::mutex mutex_;
+    std::unordered_map<uint64_t, std::shared_ptr<const std::vector<ColumnGenerationData>>> entries_;
+    std::deque<uint64_t> order_;
+};
+
+class TerrainSampler {
+public:
+    static ColumnGenerationData sample(const TerrainSettings& settings, int32_t x, int32_t z);
+    static voxel::Block block_at(const ColumnGenerationData& column, int32_t y);
+};
+
+class WorldGenerator {
+public:
+    void configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg);
+    std::shared_ptr<Chunk> generate_chunk(const IVec3& chunk_pos) const;
+    ColumnGenerationData sample_column(int32_t wx, int32_t wz) const;
+    int32_t sea_level() const { return settings_.water_level; }
+
+private:
+    TerrainSettings settings_;
+
+    struct TreeCandidate {
+        int32_t x = 0;
+        int32_t z = 0;
+        int32_t base_y = 0;
+        int trunk_height = 5;
+        uint64_t shape_seed = 0;
+        TreeProfile profile;
+    };
+
+    struct ChunkKey {
+        int32_t x = 0, z = 0;
+        bool operator==(const ChunkKey& o) const { return x == o.x && z == o.z; }
+    };
+    struct ChunkKeyHash {
+        size_t operator()(const ChunkKey& k) const noexcept {
+            return (uint64_t(uint32_t(k.x)) << 32) | uint32_t(k.z);
+        }
+    };
+    using CandidateList = std::vector<TreeCandidate>;
+    struct CacheEntry {
+        CandidateList candidates;
+        std::list<ChunkKey>::iterator recency;
+    };
+
+    mutable std::mutex tree_cache_mutex_;
+    mutable std::unordered_map<ChunkKey, CacheEntry, ChunkKeyHash> tree_cache_;
+    mutable std::list<ChunkKey> tree_recency_;
+    static constexpr size_t MAX_TREE_CACHE = 256;
+
+    CandidateList get_tree_candidates(int32_t cx, int32_t cz) const;
+    CandidateList calc_tree_candidates(int32_t cx, int32_t cz) const;
+};
+
+} // namespace vox

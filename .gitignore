@@ -1,0 +1,53 @@
+# CMake build directories and generated files
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Makefile
+*.ninja
+.ninja_deps
+.ninja_log
+Testing/
+
+# C/C++ compiled artifacts
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+!third_party/fsr4/lib/*.so
+*.dylib
+*.dll
+*.exe
+*.out
+
+# Generated code and runtime data
+generated/
+*.spv
+*.bin
+*.cache
+
+# IDE settings
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Local environment and logs
+.env
+.env.*
+*.log
+
