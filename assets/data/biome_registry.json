@@ -2,57 +2,57 @@
 	"version": 1,
 	"world": {
 		"base_height": 24,
-		"sea_level": 24,
-		"amplitude": 9,
+		"sea_level": 26,
+		"amplitude": 13,
 		"climate_start": -0.6,
 		"climate_span": 1.2,
-		"coast_start": 0.38,
-		"coast_span": 0.68,
+		"coast_start": 0.42,
+		"coast_span": 0.95,
 		"dry_coast_start": 0.05,
 		"dry_coast_span": 0.65,
 		"coast_blend_start": 0.34,
 		"coast_blend_end": 0.68,
-		"wet_coast_offset": -8,
+		"wet_coast_offset": -6,
 		"dry_coast_offset": 1,
 		"dry_coast_clamp": 0.85,
 		"river_width": 0.17,
 		"river_bed_offset": -2,
 		"noises": {
 			"terrain": {
-					"frequency": 0.021,
-					"octaves": 5,
-					"lacunarity": 1.95,
-					"gain": 0.48
+				"frequency": 0.016,
+				"octaves": 4,
+				"lacunarity": 1.95,
+				"gain": 0.44
 			},
 			"climate": {
-				"frequency": 0.001,
-					"octaves": 3,
-					"lacunarity": 2.0,
-					"gain": 0.45
+				"frequency": 0.00065,
+				"octaves": 3,
+				"lacunarity": 2.0,
+				"gain": 0.45
 			},
 			"dune": {
-					"frequency": 0.010,
-					"octaves": 3,
-					"lacunarity": 1.9,
-					"gain": 0.35
+				"frequency": 0.01,
+				"octaves": 3,
+				"lacunarity": 1.9,
+				"gain": 0.35
 			},
 			"mountain": {
-					"frequency": 0.0032,
-					"octaves": 4,
-					"lacunarity": 2.0,
-					"gain": 0.42
+				"frequency": 0.0032,
+				"octaves": 4,
+				"lacunarity": 2.0,
+				"gain": 0.42
 			},
 			"ocean": {
-					"frequency": 0.0008,
-					"octaves": 3,
-					"lacunarity": 2.0,
-					"gain": 0.45
+				"frequency": 0.0008,
+				"octaves": 3,
+				"lacunarity": 2.0,
+				"gain": 0.45
 			},
 			"river": {
-					"frequency": 0.0042,
-					"octaves": 2,
-					"lacunarity": 1.9,
-					"gain": 0.42
+				"frequency": 0.0042,
+				"octaves": 2,
+				"lacunarity": 1.9,
+				"gain": 0.42
 			}
 		}
 	},
@@ -70,18 +70,19 @@
 			"name": "mountains",
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.27,
-				"climate_max": 0.36,
+				"climate_min": 0.29,
+				"climate_max": 0.37,
 				"priority": 2
 			},
 			"relief": {
-				"anchor": 0.26,
+				"anchor": 0.27,
 				"base_height": 34,
 				"amplitude": 22,
 				"noise": "mountain",
 				"scale": 2.4,
 				"ridge_amplitude": 24,
 				"ridge_power": 1.3,
+				"plateau_cap": 0.72,
 				"bias": -5
 			},
 			"surface_overrides": [
@@ -104,10 +105,10 @@
 			},
 			"vegetation": {
 				"patch_size": 12,
-				"coverage_min": 85,
-				"coverage_max": 159,
-				"flowers_min": 12,
-				"flowers_max": 20,
+				"coverage_min": 140,
+				"coverage_max": 260,
+				"flowers_min": 16,
+				"flowers_max": 30,
 				"climate_max": 0.58,
 				"plants": [
 					{
@@ -149,12 +150,12 @@
 			"name": "highland_plateaus",
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.34,
+				"climate_min": 0.35,
 				"climate_max": 0.43,
 				"priority": 3
 			},
 			"relief": {
-				"anchor": 0.38,
+				"anchor": 0.37,
 				"base_height": 43,
 				"amplitude": 28,
 				"noise": "plateau",
@@ -183,12 +184,37 @@
 			},
 			"vegetation": {
 				"patch_size": 20,
-				"coverage_min": 80,
-				"coverage_max": 220,
+				"coverage_min": 180,
+				"coverage_max": 380,
 				"plants": [
-					{"block": "short_grass", "weight": 45},
-					{"block": "tall_grass", "weight": 25},
-					{"block": "fern", "weight": 30}
+					{
+						"block": "short_grass",
+						"weight": 45
+					},
+					{
+						"block": "tall_grass",
+						"weight": 25
+					},
+					{
+						"block": "fern",
+						"weight": 30
+					}
+				],
+				"flowers_min": 15,
+				"flowers_max": 30,
+				"flowers": [
+					{
+						"block": "cornflower",
+						"weight": 2
+					},
+					{
+						"block": "allium",
+						"weight": 2
+					},
+					{
+						"block": "daisy",
+						"weight": 1
+					}
 				]
 			}
 		},
@@ -210,7 +236,7 @@
 				"priority": 4
 			},
 			"relief": {
-				"anchor": 1,
+				"anchor": 1.0,
 				"base_height": 25,
 				"amplitude": 4,
 				"noise": "dune",
@@ -222,11 +248,15 @@
 			"dry_coast": true,
 			"surface_water": false,
 			"vegetation": {
-				"patch_size": 12,
-				"coverage_min": 6,
-				"coverage_max": 6,
-				"climate_min": 0.81,
+				"patch_size": 14,
+				"coverage_min": 12,
+				"coverage_max": 22,
+				"climate_min": 0.76,
 				"plants": [
+					{
+						"block": "deadbush",
+						"weight": 3
+					},
 					{
 						"block": "cactus",
 						"weight": 1,
@@ -307,18 +337,19 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0,
-				"climate_max": 0.21,
+				"climate_min": 0.0,
+				"climate_max": 0.24,
 				"priority": 4
 			},
 			"relief": {
-				"anchor": 0,
+				"anchor": 0.0,
 				"base_height": 30,
 				"amplitude": 17,
 				"noise": "mountain",
 				"scale": 1.6,
 				"ridge_amplitude": 20,
 				"ridge_power": 1.35,
+				"plateau_cap": 0.75,
 				"bias": -3
 			},
 			"materials": {
@@ -346,12 +377,12 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.19,
-				"climate_max": 0.27,
+				"climate_min": 0.23,
+				"climate_max": 0.29,
 				"priority": 5
 			},
 			"relief": {
-				"anchor": 0.20,
+				"anchor": 0.18,
 				"base_height": 24,
 				"amplitude": 7,
 				"noise": "terrain",
@@ -380,56 +411,93 @@
 			}
 		},
 		{
-				"id": 10,
-				"name": "forest",
-				"rarity": 1,
-				"selection": {
-					"kind": "land",
+			"id": 10,
+			"name": "forest",
+			"rarity": 1,
+			"selection": {
+				"kind": "land",
 				"climate_min": 0.57,
 				"climate_max": 0.75,
-					"priority": 3
-				},
-				"relief": {
-					"anchor": 0.66,
-					"base_height": 26,
-					"amplitude": 10,
-					"noise": "terrain",
-					"scale": 0.55,
-					"ridge_amplitude": 4,
-					"ridge_power": 1.25,
-					"bias": 0
-				},
-				"materials": {
-					"surface": "grass",
-					"soil": "dirt",
-					"rock": "stone",
-					"deep_rock": "deepslate"
-				},
-				"soil_depth": 9,
-				"deep_rock_below_y": -32,
-				"trees": {
-					"shape": "oak",
-					"max_per_chunk": 5,
-					"min_height": 5,
-					"max_height": 8,
-					"crown_radius": 3,
-					"trunk": "oak_log",
-					"leaves": "oak_leaves"
-				},
-				"vegetation": {
-					"patch_size": 18,
-					"patch_chance": 300,
-					"cluster_radius": 2,
-					"coverage_min": 240,
-					"coverage_max": 520,
-					"plants": [
-						{"block": "short_grass", "weight": 50},
-						{"block": "tall_grass", "weight": 35},
-						{"block": "fern", "weight": 15}
-					]
-				}
+				"priority": 3
 			},
-			{
+			"relief": {
+				"anchor": 0.68,
+				"base_height": 26,
+				"amplitude": 10,
+				"noise": "terrain",
+				"scale": 0.55,
+				"ridge_amplitude": 4,
+				"ridge_power": 1.25,
+				"bias": 0
+			},
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 9,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 5,
+				"min_height": 5,
+				"max_height": 8,
+				"crown_radius": 3,
+				"trunk": "oak_log",
+				"leaves": "oak_leaves"
+			},
+			"vegetation": {
+				"patch_size": 18,
+				"patch_chance": 340,
+				"cluster_radius": 2,
+				"coverage_min": 360,
+				"coverage_max": 680,
+				"flowers_min": 18,
+				"flowers_max": 35,
+				"plants": [
+					{
+						"block": "short_grass",
+						"weight": 46
+					},
+					{
+						"block": "tall_grass",
+						"weight": 30
+					},
+					{
+						"block": "fern",
+						"weight": 16
+					},
+					{
+						"block": "mushroom_red",
+						"weight": 4
+					},
+					{
+						"block": "mushroom_brown",
+						"weight": 4
+					}
+				],
+				"flowers": [
+					{
+						"block": "lily_of_the_valley",
+						"weight": 2
+					},
+					{
+						"block": "poppy",
+						"weight": 1
+					},
+					{
+						"block": "allium",
+						"weight": 1
+					},
+					{
+						"block": "daisy",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
 			"materials": {
 				"surface": "snow",
 				"soil": "sand",
@@ -444,7 +512,7 @@
 				"kind": "ocean",
 				"height_max_offset": -4,
 				"min_influence": 0,
-				"climate_max": 0.25,
+				"climate_max": 0.27,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -466,7 +534,7 @@
 				"kind": "river",
 				"height_max_offset": 2,
 				"min_influence": 0.5,
-				"climate_max": 0.25,
+				"climate_max": 0.27,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -488,7 +556,7 @@
 				"kind": "beach",
 				"height_max_offset": 2,
 				"min_influence": 0.05,
-				"climate_max": 0.25,
+				"climate_max": 0.27,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -514,7 +582,7 @@
 				"priority": 2
 			},
 			"relief": {
-				"anchor": 0.50,
+				"anchor": 0.54,
 				"base_height": 24,
 				"amplitude": 8,
 				"noise": "terrain",
@@ -551,27 +619,646 @@
 			},
 			"vegetation": {
 				"patch_size": 24,
-				"patch_chance": 180,
+				"patch_chance": 240,
 				"cluster_radius": 3,
-				"coverage_min": 600,
-				"coverage_max": 850,
-				"climate_max": 0.62,
+				"coverage_min": 750,
+				"coverage_max": 1100,
+				"flowers_min": 45,
+				"flowers_max": 85,
+				"climate_max": 0.64,
 				"plants": [
 					{
+						"block": "short_grass",
+						"weight": 52
+					},
+					{
+						"block": "tall_grass",
+						"weight": 26
+					},
+					{
 						"block": "flower",
-						"weight": 1
+						"weight": 3
 					},
 					{
 						"block": "daisy",
-						"weight": 1
+						"weight": 3
 					},
 					{
 						"block": "cornflower",
+						"weight": 3
+					},
+					{
+						"block": "poppy",
+						"weight": 3
+					},
+					{
+						"block": "tulip_red",
+						"weight": 2
+					},
+					{
+						"block": "tulip_orange",
+						"weight": 2
+					},
+					{
+						"block": "tulip_pink",
+						"weight": 2
+					},
+					{
+						"block": "tulip_white",
+						"weight": 2
+					},
+					{
+						"block": "allium",
+						"weight": 2
+					}
+				],
+				"flowers": [
+					{
+						"block": "flower",
+						"weight": 2
+					},
+					{
+						"block": "daisy",
+						"weight": 2
+					},
+					{
+						"block": "cornflower",
+						"weight": 2
+					},
+					{
+						"block": "poppy",
+						"weight": 2
+					},
+					{
+						"block": "tulip_red",
+						"weight": 1
+					},
+					{
+						"block": "tulip_orange",
+						"weight": 1
+					},
+					{
+						"block": "tulip_pink",
+						"weight": 1
+					},
+					{
+						"block": "tulip_white",
+						"weight": 1
+					},
+					{
+						"block": "allium",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 13,
+			"name": "taiga",
+			"rarity": 3,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.29,
+				"climate_max": 0.38,
+				"priority": 6,
+				"rarity": 3
+			},
+			"relief": {
+				"anchor": 0.28,
+				"base_height": 28,
+				"amplitude": 11,
+				"noise": "terrain",
+				"scale": 0.7,
+				"ridge_amplitude": 6,
+				"ridge_power": 1.2,
+				"bias": 0
+			},
+			"materials": {
+				"surface": "podzol",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 6,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "pine",
+				"max_per_chunk": 5,
+				"min_height": 7,
+				"max_height": 12,
+				"crown_radius": 3,
+				"trunk": "pine_log",
+				"leaves": "pine_leaves"
+			},
+			"vegetation": {
+				"patch_size": 16,
+				"patch_chance": 260,
+				"cluster_radius": 2,
+				"coverage_min": 280,
+				"coverage_max": 520,
+				"flowers_min": 10,
+				"flowers_max": 20,
+				"plants": [
+					{
+						"block": "fern",
+						"weight": 45
+					},
+					{
+						"block": "short_grass",
+						"weight": 35
+					},
+					{
+						"block": "tall_grass",
+						"weight": 10
+					},
+					{
+						"block": "mushroom_red",
+						"weight": 5
+					},
+					{
+						"block": "mushroom_brown",
+						"weight": 5
+					}
+				],
+				"flowers": [
+					{
+						"block": "lily_of_the_valley",
+						"weight": 2
+					},
+					{
+						"block": "fern",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 14,
+			"name": "cherry_grove",
+			"rarity": 5,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.38,
+				"climate_max": 0.54,
+				"priority": 6,
+				"rarity": 5
+			},
+			"relief": {
+				"anchor": 0.45,
+				"base_height": 29,
+				"amplitude": 9,
+				"noise": "terrain",
+				"scale": 0.45,
+				"ridge_amplitude": 5,
+				"ridge_power": 1.1,
+				"bias": 2
+			},
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 7,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 4,
+				"min_height": 6,
+				"max_height": 9,
+				"crown_radius": 3,
+				"trunk": "cherry_log",
+				"leaves": "cherry_leaves"
+			},
+			"vegetation": {
+				"patch_size": 20,
+				"patch_chance": 280,
+				"cluster_radius": 3,
+				"coverage_min": 650,
+				"coverage_max": 950,
+				"flowers_min": 60,
+				"flowers_max": 110,
+				"plants": [
+					{
+						"block": "short_grass",
+						"weight": 50
+					},
+					{
+						"block": "tall_grass",
+						"weight": 20
+					},
+					{
+						"block": "tulip_pink",
+						"weight": 12
+					},
+					{
+						"block": "tulip_white",
+						"weight": 8
+					},
+					{
+						"block": "lily_of_the_valley",
+						"weight": 6
+					},
+					{
+						"block": "allium",
+						"weight": 4
+					}
+				],
+				"flowers": [
+					{
+						"block": "tulip_pink",
+						"weight": 4
+					},
+					{
+						"block": "tulip_white",
+						"weight": 2
+					},
+					{
+						"block": "lily_of_the_valley",
+						"weight": 2
+					},
+					{
+						"block": "allium",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 15,
+			"name": "birch_forest",
+			"rarity": 3,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.44,
+				"climate_max": 0.62,
+				"priority": 5,
+				"rarity": 3
+			},
+			"relief": {
+				"anchor": 0.53,
+				"base_height": 26,
+				"amplitude": 8,
+				"noise": "terrain",
+				"scale": 0.4,
+				"ridge_amplitude": 3,
+				"ridge_power": 1.15,
+				"bias": 1
+			},
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 8,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 5,
+				"min_height": 6,
+				"max_height": 9,
+				"crown_radius": 2,
+				"trunk": "birch_log",
+				"leaves": "birch_leaves"
+			},
+			"vegetation": {
+				"patch_size": 18,
+				"patch_chance": 300,
+				"cluster_radius": 2,
+				"coverage_min": 450,
+				"coverage_max": 780,
+				"flowers_min": 30,
+				"flowers_max": 55,
+				"plants": [
+					{
+						"block": "short_grass",
+						"weight": 50
+					},
+					{
+						"block": "tall_grass",
+						"weight": 30
+					},
+					{
+						"block": "fern",
+						"weight": 10
+					},
+					{
+						"block": "lily_of_the_valley",
+						"weight": 5
+					},
+					{
+						"block": "daisy",
+						"weight": 5
+					}
+				],
+				"flowers": [
+					{
+						"block": "lily_of_the_valley",
+						"weight": 3
+					},
+					{
+						"block": "daisy",
+						"weight": 2
+					},
+					{
+						"block": "tulip_white",
+						"weight": 1
+					},
+					{
+						"block": "allium",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 16,
+			"name": "swamp",
+			"rarity": 5,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.46,
+				"climate_max": 0.62,
+				"priority": 7,
+				"rarity": 5
+			},
+			"relief": {
+				"anchor": 0.55,
+				"base_height": 24,
+				"amplitude": 3,
+				"noise": "terrain",
+				"scale": 0.18,
+				"ridge_amplitude": 1,
+				"ridge_power": 1.0,
+				"bias": 0
+			},
+			"materials": {
+				"surface": "mud",
+				"soil": "moss_block",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 5,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 3,
+				"min_height": 5,
+				"max_height": 7,
+				"crown_radius": 3,
+				"trunk": "oak_log",
+				"leaves": "oak_leaves"
+			},
+			"vegetation": {
+				"patch_size": 16,
+				"patch_chance": 260,
+				"cluster_radius": 2,
+				"coverage_min": 320,
+				"coverage_max": 580,
+				"flowers_min": 25,
+				"flowers_max": 45,
+				"plants": [
+					{
+						"block": "short_grass",
+						"weight": 38
+					},
+					{
+						"block": "tall_grass",
+						"weight": 25
+					},
+					{
+						"block": "fern",
+						"weight": 17
+					},
+					{
+						"block": "blue_orchid",
+						"weight": 10
+					},
+					{
+						"block": "mushroom_brown",
+						"weight": 6
+					},
+					{
+						"block": "mushroom_red",
+						"weight": 4
+					}
+				],
+				"flowers": [
+					{
+						"block": "blue_orchid",
+						"weight": 4
+					},
+					{
+						"block": "mushroom_brown",
+						"weight": 2
+					},
+					{
+						"block": "mushroom_red",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 17,
+			"name": "jungle",
+			"rarity": 4,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.58,
+				"climate_max": 0.75,
+				"priority": 6,
+				"rarity": 4
+			},
+			"relief": {
+				"anchor": 0.67,
+				"base_height": 27,
+				"amplitude": 12,
+				"noise": "terrain",
+				"scale": 0.75,
+				"ridge_amplitude": 7,
+				"ridge_power": 1.2,
+				"bias": 1
+			},
+			"materials": {
+				"surface": "moss_block",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 7,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "oak",
+				"max_per_chunk": 6,
+				"min_height": 7,
+				"max_height": 12,
+				"crown_radius": 3,
+				"trunk": "jungle_log",
+				"leaves": "jungle_leaves"
+			},
+			"vegetation": {
+				"patch_size": 20,
+				"patch_chance": 380,
+				"cluster_radius": 3,
+				"coverage_min": 650,
+				"coverage_max": 980,
+				"flowers_min": 20,
+				"flowers_max": 40,
+				"plants": [
+					{
+						"block": "fern",
+						"weight": 40
+					},
+					{
+						"block": "tall_grass",
+						"weight": 35
+					},
+					{
+						"block": "short_grass",
+						"weight": 20
+					},
+					{
+						"block": "blue_orchid",
+						"weight": 5
+					}
+				],
+				"flowers": [
+					{
+						"block": "blue_orchid",
+						"weight": 3
+					},
+					{
+						"block": "tulip_orange",
 						"weight": 1
 					},
 					{
 						"block": "poppy",
 						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 18,
+			"name": "savanna",
+			"rarity": 2,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.65,
+				"climate_max": 0.78,
+				"priority": 5,
+				"rarity": 2
+			},
+			"relief": {
+				"anchor": 0.8,
+				"base_height": 25,
+				"amplitude": 6,
+				"noise": "terrain",
+				"scale": 0.25,
+				"ridge_amplitude": 2,
+				"ridge_power": 1.0,
+				"bias": 2
+			},
+			"materials": {
+				"surface": "grass",
+				"soil": "dirt",
+				"rock": "stone",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 5,
+			"deep_rock_below_y": -32,
+			"trees": {
+				"shape": "palm",
+				"max_per_chunk": 2,
+				"min_height": 6,
+				"max_height": 9,
+				"crown_radius": 4,
+				"trunk": "acacia_log",
+				"leaves": "acacia_leaves"
+			},
+			"vegetation": {
+				"patch_size": 22,
+				"patch_chance": 240,
+				"cluster_radius": 3,
+				"coverage_min": 550,
+				"coverage_max": 850,
+				"flowers_min": 14,
+				"flowers_max": 28,
+				"plants": [
+					{
+						"block": "tall_grass",
+						"weight": 55
+					},
+					{
+						"block": "short_grass",
+						"weight": 40
+					},
+					{
+						"block": "tulip_orange",
+						"weight": 5
+					}
+				],
+				"flowers": [
+					{
+						"block": "tulip_orange",
+						"weight": 3
+					},
+					{
+						"block": "flower",
+						"weight": 1
+					}
+				]
+			}
+		},
+		{
+			"id": 19,
+			"name": "badlands",
+			"rarity": 3,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.78,
+				"climate_max": 0.94,
+				"priority": 6,
+				"rarity": 3
+			},
+			"relief": {
+				"anchor": 0.88,
+				"base_height": 29,
+				"amplitude": 13,
+				"noise": "plateau",
+				"scale": 0.8,
+				"ridge_amplitude": 14,
+				"ridge_power": 0.85,
+				"plateau_cap": 0.8,
+				"bias": 0
+			},
+			"materials": {
+				"surface": "red_sand",
+				"soil": "terracotta_orange",
+				"rock": "terracotta",
+				"deep_rock": "deepslate"
+			},
+			"soil_depth": 6,
+			"deep_rock_below_y": -32,
+			"dry_coast": true,
+			"surface_water": false,
+			"trees": {},
+			"vegetation": {
+				"patch_size": 14,
+				"coverage_min": 14,
+				"coverage_max": 24,
+				"plants": [
+					{
+						"block": "deadbush",
+						"weight": 4
+					},
+					{
+						"block": "cactus",
+						"weight": 1,
+						"min_height": 1,
+						"max_height": 3
 					}
 				]
 			}

@@ -61,6 +61,7 @@ public:
     bool is_water_at(const Vec3& pos) const;
     bool is_ocean_at(const Vec3& pos) const;
     int32_t find_spawn_y(int32_t wx, int32_t wz) const;
+    std::string biome_name_at(int32_t wx, int32_t wz) const;
 
     RaycastHit raycast(const Vec3& origin, const Vec3& dir, float max_dist = 8.0f) const;
 

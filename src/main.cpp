@@ -977,9 +977,13 @@ int main(int argc, char** argv) {
                                   "FPS: %s  |  XYZ: %.1f, %.1f, %.1f  |  Chunk: %d, %d, %d  |  Mode: %s  |  Hour: %.1f",
                                   fps_buf, player.position.x, player.position.y, player.position.z,
                                   cur_cp.x, cur_cp.y, cur_cp.z, mode_str, day_night.hour);
-                    char buf2[160];
+                    const std::string biome_name = world.biome_name_at(
+                        int32_t(std::floor(player.position.x)),
+                        int32_t(std::floor(player.position.z)));
+                    char buf2[224];
                     std::snprintf(buf2, sizeof(buf2),
-                                  "F3+C Wireframe: %s  |  F3+G Chunk Borders: %s",
+                                  "Biome: %s  |  F3+C Wireframe: %s  |  F3+G Chunk Borders: %s",
+                                  biome_name.c_str(),
                                   debug_wireframe ? "ON" : "OFF",
                                   debug_chunk_borders ? "ON" : "OFF");
                     const float box_w = std::max(renderer.measure_text(buf, 0.9f), renderer.measure_text(buf2, 0.85f)) + 16.0f;

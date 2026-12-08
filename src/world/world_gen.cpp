@@ -73,6 +73,7 @@ void TerrainSettings::configure(int32_t seed, const std::shared_ptr<const BiomeR
     setup(mountain_noise, w.mountain, FastNoise::NoiseType::Simplex, 303);
     setup(ocean_noise, w.ocean, FastNoise::NoiseType::Simplex, 404);
     setup(river_noise, w.river, FastNoise::NoiseType::Simplex, 505);
+    cave_gen.configure(seed);
 }
 
 void TerrainColumnCache::clear() {
@@ -122,11 +123,11 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float dune = s.dune_noise.get_noise_2d(fx, fz);
 
     c.climate_weight = std::clamp((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / w.climate_span, 0.0f, 1.0f);
-    c.ocean_weight = s.ocean_noise.get_noise_2d(fx, fz) + terrain * 0.16f;
+    c.ocean_weight = s.ocean_noise.get_noise_2d(fx, fz) + terrain * 0.08f;
     c.river_weight = s.river_noise.get_noise_2d(fx, fz);
 
     const float material_climate = std::clamp(
-        c.climate_weight + (voxel::transition_patch(s.world_seed, x, z) - 0.5f) * 0.20f, 0.0f, 1.0f);
+        c.climate_weight + (voxel::transition_patch(s.world_seed, x, z) - 0.5f) * 0.03f, 0.0f, 1.0f);
     const auto& land = registry.land_at(material_climate, s.world_seed, x, z);
 
     const BiomeDefinition* a = nullptr;
@@ -140,9 +141,9 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
                                                              : mountain;
         const float ridge = std::clamp(1.0f - std::abs(v), 0.0f, 1.0f);
         float shaped = std::pow(ridge, p.ridge_power);
-        if (p.relief_noise == ReliefNoise::PLATEAU) {
+        if (p.relief_noise == ReliefNoise::PLATEAU || p.plateau_cap < 1.0f) {
             // Cap the upper part of a broad massif so the summit becomes a
-            // large, walkable tableland instead of a field of sharp peaks.
+            // walkable, relatively flat area instead of a field of sharp peaks.
             shaped = std::min(shaped, p.plateau_cap);
         }
         return shaped * p.ridge_amplitude + p.height_bias;
@@ -180,8 +181,21 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     c.water_level = s.water_level;
     const float biome_base_height = lerpf(ba, bb, blend);
     const float biome_amplitude = lerpf(aa, ab, blend);
-    c.surface_height = static_cast<int32_t>(std::round(
-        biome_base_height + float(c.height_offset) + terrain * biome_amplitude * c.height_scale));
+    const float ca = pa == 1.0f ? a->plateau_cap : lerpf(fallback.plateau_cap, a->plateau_cap, pa);
+    const float cb = pb == 1.0f ? b->plateau_cap : lerpf(fallback.plateau_cap, b->plateau_cap, pb);
+    const float cap = lerpf(ca, cb, blend);
+    const float ridge_amp = lerpf(a->ridge_amplitude, b->ridge_amplitude, blend);
+    float raw_height = biome_base_height + float(c.height_offset) + terrain * biome_amplitude * c.height_scale;
+    if (cap < 0.999f) {
+        const float summit_limit = biome_base_height + ridge_amp * cap;
+        if (raw_height > summit_limit) {
+            // Smooth C1 knee so the mountain summit flattens gradually without a sharp crease.
+            constexpr float soft_span = 10.0f;
+            const float excess = raw_height - summit_limit;
+            raw_height = summit_limit + soft_span * (excess / (soft_span + excess));
+        }
+    }
+    c.surface_height = static_cast<int32_t>(std::round(raw_height));
 
     const auto& coast_a = registry.land_at(std::clamp(c.climate_weight - 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
     const auto& coast_b = registry.land_at(std::clamp(c.climate_weight + 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
@@ -207,7 +221,7 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
             // it from cutting across high mountain slopes.
             const float river_path = smooth01(1.0f - std::abs(c.river_weight) / w.river_width);
             const float river_window = smooth01(
-                (float(c.water_level + 6) - float(c.surface_height)) / 6.0f);
+                (float(c.water_level + 4) - float(c.surface_height)) / 4.0f);
             const float influence = river_path * river_window;
             const int bed = std::min(c.surface_height, c.water_level + w.river_bed_offset);
             if (influence > 0.02f) {
@@ -219,9 +233,13 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
                 chosen = r;
             }
         }
-        if (chosen == &land && !land.dry_coast && beach && ocean > beach->selection_influence &&
-            c.surface_height <= c.water_level + beach->selection_height_offset) {
-            chosen = beach;
+        if (chosen == &land && !land.dry_coast && beach && ocean > beach->selection_influence) {
+            const float patch = voxel::transition_patch(s.world_seed ^ 0x4245, x, z);
+            const int beach_max_y = c.water_level + beach->selection_height_offset +
+                                    (patch > 0.62f ? 1 : (patch < 0.28f ? -1 : 0));
+            if (c.surface_height <= beach_max_y) {
+                chosen = beach;
+            }
         }
     }
 
@@ -384,46 +402,163 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         return (*columns)[z * Chunk::SIZE_X + x];
     };
 
-    // 2. Terrain surface
+    // 2. Terrain surface + jagged bedrock + organic stone/deepslate transition
+    int32_t max_surface_y = WORLD_BEDROCK_Y;
     for (int z = 0; z < Chunk::SIZE_Z; ++z) {
         for (int x = 0; x < Chunk::SIZE_X; ++x) {
             const auto& c = col(x, z);
+            max_surface_y = std::max(max_surface_y, c.surface_height);
+            const int deep_jitter = int(std::round((voxel::transition_patch(settings_.world_seed ^ 0xDEE9, ox + x, oz + z) - 0.5f) * 14.0f));
+            const int32_t deep_y = c.deep_rock_below_y + deep_jitter;
             for (int y = 0; y < Chunk::SIZE_Y; ++y) {
-                const auto b = TerrainSampler::block_at(c, oy + y);
-                if (!voxel::is_air(b)) chunk->set_block(x, y, z, b);
+                const int32_t wy = oy + y;
+                voxel::Block b = TerrainSampler::block_at(c, wy);
+                if (!voxel::is_air(b)) {
+                    const uint16_t bt = voxel::type(b);
+                    if ((bt == voxel::block_ids::stone || bt == voxel::block_ids::deepslate) &&
+                        c.surface_height - wy > c.subsurface_depth) {
+                        b = (wy < deep_y) ? c.deep_stone_block : c.stone_block;
+                    }
+                    if (wy > WORLD_BEDROCK_Y && wy <= WORLD_BEDROCK_Y + 4) {
+                        const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0xBED80C4ULL, ox + x, wy, oz + z) % 100;
+                        const int offset = wy - WORLD_BEDROCK_Y; // 1..4
+                        const uint64_t chance = (offset == 1) ? 80 : (offset == 2) ? 55 : (offset == 3) ? 30 : 12;
+                        if (h < chance) b = voxel::make_block(voxel::block_ids::bedrock);
+                    }
+                    chunk->set_block(x, y, z, b);
+                }
             }
         }
     }
 
-    // 3. Cave carving
-    {
-        const voxel::CavePoint origin{double(ox), double(oy), double(oz)};
-        const auto tunnels = voxel::CaveTunnels::for_bounds(
-            settings_.world_seed, origin,
-            {origin.x + Chunk::SIZE_X, origin.y + Chunk::SIZE_Y, origin.z + Chunk::SIZE_Z});
+    // 3. 3D Noise Cave carving & underground beautification
+    if (oy <= max_surface_y) {
+        std::array<CaveSample, CaveNoiseGenerator::NX * CaveNoiseGenerator::NY * CaveNoiseGenerator::NZ> grid{};
+        const int max_cy = std::min(CaveNoiseGenerator::NY - 1,
+                                    std::max(0, (max_surface_y - oy + CaveNoiseGenerator::STEP - 1) / CaveNoiseGenerator::STEP + 1));
+
+        for (int gy = 0; gy <= max_cy; ++gy) {
+            const float wy = float(oy + gy * CaveNoiseGenerator::STEP);
+            for (int gz = 0; gz < CaveNoiseGenerator::NZ; ++gz) {
+                const float wz = float(oz + gz * CaveNoiseGenerator::STEP);
+                for (int gx = 0; gx < CaveNoiseGenerator::NX; ++gx) {
+                    const float wx = float(ox + gx * CaveNoiseGenerator::STEP);
+                    grid[CaveNoiseGenerator::grid_index(gx, gy, gz)] = settings_.cave_gen.sample_point(wx, wy, wz);
+                }
+            }
+        }
+
         std::vector<uint8_t> carved(Chunk::VOLUME, 0);
-        for (const auto& tunnel : tunnels) {
-            const double r = tunnel.radius;
-            const int min_x = std::max(0, int(std::floor(std::min(tunnel.a.x, tunnel.b.x) - r - ox)));
-            const int max_x = std::min(Chunk::MAX_X, int(std::ceil(std::max(tunnel.a.x, tunnel.b.x) + r - ox)));
-            const int min_y = std::max(0, int(std::floor(std::min(tunnel.a.y, tunnel.b.y) - r - oy)));
-            const int max_y = std::min(Chunk::MAX_Y, int(std::ceil(std::max(tunnel.a.y, tunnel.b.y) + r - oy)));
-            const int min_z = std::max(0, int(std::floor(std::min(tunnel.a.z, tunnel.b.z) - r - oz)));
-            const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(std::max(tunnel.a.z, tunnel.b.z) + r - oz)));
-            for (int z = min_z; z <= max_z; ++z) {
-                for (int x = min_x; x <= max_x; ++x) {
-                    const int surface = col(x, z).surface_height;
-                    for (int y = min_y; y <= max_y; ++y) {
-                        const int wy = oy + y;
-                        if (wy <= WORLD_BEDROCK_Y || surface - wy < 7) continue;
-                        const int idx = x + Chunk::SIZE_X * (y + Chunk::SIZE_Y * z);
-                        if (carved[idx]) continue;
-                        const auto block = chunk->get_block(x, y, z);
-                        if (!voxel::is_collidable(block)) continue;
-                        if (voxel::CaveTunnels::distance_squared(
-                                tunnel, {origin.x + x + 0.5, origin.y + y + 0.5, origin.z + z + 0.5}) <= r * r) {
-                            chunk->set_block(x, y, z, 0);
-                            carved[idx] = true;
+        std::vector<float> lush_field(Chunk::VOLUME, 0.0f);
+
+        for (int cz = 0; cz < Chunk::SIZE_Z / CaveNoiseGenerator::STEP; ++cz) {
+            for (int cx = 0; cx < Chunk::SIZE_X / CaveNoiseGenerator::STEP; ++cx) {
+                for (int cy = 0; cy < max_cy; ++cy) {
+                    for (int lz = 0; lz < CaveNoiseGenerator::STEP; ++lz) {
+                        const int z = cz * CaveNoiseGenerator::STEP + lz;
+                        const float tz = float(lz) / float(CaveNoiseGenerator::STEP);
+                        for (int lx = 0; lx < CaveNoiseGenerator::STEP; ++lx) {
+                            const int x = cx * CaveNoiseGenerator::STEP + lx;
+                            const float tx = float(lx) / float(CaveNoiseGenerator::STEP);
+                            const auto& c = col(x, z);
+                            for (int ly = 0; ly < CaveNoiseGenerator::STEP; ++ly) {
+                                const int y = cy * CaveNoiseGenerator::STEP + ly;
+                                if (y >= Chunk::SIZE_Y) continue;
+                                const int32_t wy = oy + y;
+                                if (wy > c.surface_height || wy <= WORLD_BEDROCK_Y) continue;
+                                const voxel::Block block = chunk->get_block(x, y, z);
+                                if (!voxel::is_collidable(block) || voxel::type(block) == voxel::block_ids::bedrock) continue;
+
+                                const float ty = float(ly) / float(CaveNoiseGenerator::STEP);
+                                const CaveSample s = CaveNoiseGenerator::trilinear(grid, cx, cy, cz, tx, ty, tz);
+                                const int idx = x + Chunk::SIZE_X * (y + Chunk::SIZE_Y * z);
+                                lush_field[idx] = s.lush;
+
+                                if (CaveNoiseGenerator::should_carve(s, wy, c.surface_height, c.water_level)) {
+                                    // Shallow underground water pools in the deepest caverns
+                                    if (wy <= WORLD_BEDROCK_Y + 14 && wy > WORLD_BEDROCK_Y + 4 && s.cheese > 0.36f) {
+                                        chunk->set_block(x, y, z, voxel::make_block(voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
+                                    } else {
+                                        chunk->set_block(x, y, z, 0);
+                                        carved[idx] = 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cave floor/ceiling decoration: lush moss, mushrooms, ferns, and stalactites/stalagmites
+        for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+            for (int x = 0; x < Chunk::SIZE_X; ++x) {
+                const auto& c = col(x, z);
+                for (int y = 1; y < Chunk::SIZE_Y - 1; ++y) {
+                    const int idx = x + Chunk::SIZE_X * (y + Chunk::SIZE_Y * z);
+                    if (!carved[idx]) continue;
+                    const int32_t wy = oy + y;
+                    if (wy > c.surface_height - 3) continue;
+
+                    const float lush = lush_field[idx];
+                    const bool is_lush = (lush > 0.22f && wy >= -64 && wy <= 28);
+
+                    const voxel::Block below = chunk->get_block(x, y - 1, z);
+                    const voxel::Block above = chunk->get_block(x, y + 1, z);
+                    const uint16_t below_id = voxel::type(below);
+                    const uint16_t above_id = voxel::type(above);
+
+                    const bool solid_below = voxel::is_collidable(below) && below_id != voxel::block_ids::bedrock;
+                    const bool solid_above = voxel::is_collidable(above) && above_id != voxel::block_ids::bedrock;
+
+                    // Cave floor
+                    if (solid_below) {
+                        const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0xCA7E01ULL, ox + x, wy, oz + z);
+                        if (is_lush) {
+                            chunk->set_block(x, y - 1, z, voxel::make_block(
+                                (wy <= WORLD_BEDROCK_Y + 18 && (h % 5 == 0)) ? voxel::block_ids::mud : voxel::block_ids::moss_block));
+                            const uint64_t veg_roll = (h >> 8) % 100;
+                            if (veg_roll < 6) {
+                                chunk->set_block(x, y, z, voxel::make_block(voxel::block_ids::fern));
+                            } else if (veg_roll < 14) {
+                                chunk->set_block(x, y, z, voxel::make_block(voxel::block_ids::short_grass));
+                            } else if (veg_roll < 17) {
+                                chunk->set_block(x, y, z, voxel::make_block((h & 1) ? voxel::block_ids::mushroom_red : voxel::block_ids::mushroom_brown));
+                            }
+                        } else if (wy < 18 && (h % 100) < 2) {
+                            chunk->set_block(x, y, z, voxel::make_block((h & 1) ? voxel::block_ids::mushroom_red : voxel::block_ids::mushroom_brown));
+                        } else if ((h % 100) < 3 && y + 6 < Chunk::SIZE_Y) {
+                            // Occasional stalagmite in tall caverns
+                            int air_gap = 0;
+                            for (int dy = 0; dy < 7 && y + dy < Chunk::SIZE_Y; ++dy) {
+                                if (voxel::is_air(chunk->get_block(x, y + dy, z))) ++air_gap;
+                                else break;
+                            }
+                            if (air_gap >= 6) {
+                                const int height = 1 + int((h >> 16) % 2);
+                                const voxel::Block rock = (wy < c.deep_rock_below_y) ? c.deep_stone_block : c.stone_block;
+                                for (int dy = 0; dy < height; ++dy) chunk->set_block(x, y + dy, z, rock);
+                            }
+                        }
+                    }
+
+                    // Cave ceiling
+                    if (solid_above) {
+                        const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0xCA7E02ULL, ox + x, wy, oz + z);
+                        if (is_lush && lush > 0.34f) {
+                            chunk->set_block(x, y + 1, z, voxel::make_block(voxel::block_ids::moss_block));
+                        } else if ((h % 100) < 3 && y >= 6) {
+                            // Occasional stalactite in tall caverns
+                            int air_gap = 0;
+                            for (int dy = 0; dy < 7 && y - dy >= 0; ++dy) {
+                                if (voxel::is_air(chunk->get_block(x, y - dy, z))) ++air_gap;
+                                else break;
+                            }
+                            if (air_gap >= 6) {
+                                const int height = 1 + int((h >> 16) % 3);
+                                const voxel::Block rock = (wy < c.deep_rock_below_y) ? c.deep_stone_block : c.stone_block;
+                                for (int dy = 0; dy < height; ++dy) chunk->set_block(x, y - dy, z, rock);
+                            }
                         }
                     }
                 }

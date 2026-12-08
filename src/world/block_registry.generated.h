@@ -39,6 +39,31 @@ inline constexpr std::uint16_t oak_planks = 29;
 inline constexpr std::uint16_t palm_planks = 30;
 inline constexpr std::uint16_t pine_planks = 31;
 inline constexpr std::uint16_t torch = 32;
+inline constexpr std::uint16_t podzol = 33;
+inline constexpr std::uint16_t red_sand = 34;
+inline constexpr std::uint16_t red_sandstone = 35;
+inline constexpr std::uint16_t terracotta = 36;
+inline constexpr std::uint16_t terracotta_orange = 37;
+inline constexpr std::uint16_t mud = 38;
+inline constexpr std::uint16_t moss_block = 39;
+inline constexpr std::uint16_t birch_log = 40;
+inline constexpr std::uint16_t birch_leaves = 41;
+inline constexpr std::uint16_t acacia_log = 42;
+inline constexpr std::uint16_t acacia_leaves = 43;
+inline constexpr std::uint16_t jungle_log = 44;
+inline constexpr std::uint16_t jungle_leaves = 45;
+inline constexpr std::uint16_t cherry_log = 46;
+inline constexpr std::uint16_t cherry_leaves = 47;
+inline constexpr std::uint16_t tulip_red = 48;
+inline constexpr std::uint16_t tulip_orange = 49;
+inline constexpr std::uint16_t tulip_pink = 50;
+inline constexpr std::uint16_t tulip_white = 51;
+inline constexpr std::uint16_t blue_orchid = 52;
+inline constexpr std::uint16_t allium = 53;
+inline constexpr std::uint16_t lily_of_the_valley = 54;
+inline constexpr std::uint16_t deadbush = 55;
+inline constexpr std::uint16_t mushroom_red = 56;
+inline constexpr std::uint16_t mushroom_brown = 57;
 }
 
 inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
@@ -76,6 +101,31 @@ inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
 		case block_ids::palm_planks: return 1024u;
 		case block_ids::pine_planks: return 1024u;
 		case block_ids::torch: return 86016u;
+		case block_ids::podzol: return 1024u;
+		case block_ids::red_sand: return 1024u;
+		case block_ids::red_sandstone: return 1024u;
+		case block_ids::terracotta: return 1024u;
+		case block_ids::terracotta_orange: return 1024u;
+		case block_ids::mud: return 1024u;
+		case block_ids::moss_block: return 1024u;
+		case block_ids::birch_log: return 1024u;
+		case block_ids::birch_leaves: return 17408u;
+		case block_ids::acacia_log: return 1024u;
+		case block_ids::acacia_leaves: return 17408u;
+		case block_ids::jungle_log: return 1024u;
+		case block_ids::jungle_leaves: return 17408u;
+		case block_ids::cherry_log: return 1024u;
+		case block_ids::cherry_leaves: return 17408u;
+		case block_ids::tulip_red: return 81920u;
+		case block_ids::tulip_orange: return 81920u;
+		case block_ids::tulip_pink: return 81920u;
+		case block_ids::tulip_white: return 81920u;
+		case block_ids::blue_orchid: return 81920u;
+		case block_ids::allium: return 81920u;
+		case block_ids::lily_of_the_valley: return 81920u;
+		case block_ids::deadbush: return 81920u;
+		case block_ids::mushroom_red: return 81920u;
+		case block_ids::mushroom_brown: return 81920u;
 		default: return 0u;
 	}
 }
@@ -114,6 +164,31 @@ inline constexpr std::uint16_t block_id_from_name(std::string_view name) {
 	if (name == "palm_planks") return block_ids::palm_planks;
 	if (name == "pine_planks") return block_ids::pine_planks;
 	if (name == "torch") return block_ids::torch;
+	if (name == "podzol") return block_ids::podzol;
+	if (name == "red_sand") return block_ids::red_sand;
+	if (name == "red_sandstone") return block_ids::red_sandstone;
+	if (name == "terracotta") return block_ids::terracotta;
+	if (name == "terracotta_orange") return block_ids::terracotta_orange;
+	if (name == "mud") return block_ids::mud;
+	if (name == "moss_block") return block_ids::moss_block;
+	if (name == "birch_log") return block_ids::birch_log;
+	if (name == "birch_leaves") return block_ids::birch_leaves;
+	if (name == "acacia_log") return block_ids::acacia_log;
+	if (name == "acacia_leaves") return block_ids::acacia_leaves;
+	if (name == "jungle_log") return block_ids::jungle_log;
+	if (name == "jungle_leaves") return block_ids::jungle_leaves;
+	if (name == "cherry_log") return block_ids::cherry_log;
+	if (name == "cherry_leaves") return block_ids::cherry_leaves;
+	if (name == "tulip_red") return block_ids::tulip_red;
+	if (name == "tulip_orange") return block_ids::tulip_orange;
+	if (name == "tulip_pink") return block_ids::tulip_pink;
+	if (name == "tulip_white") return block_ids::tulip_white;
+	if (name == "blue_orchid") return block_ids::blue_orchid;
+	if (name == "allium") return block_ids::allium;
+	if (name == "lily_of_the_valley") return block_ids::lily_of_the_valley;
+	if (name == "deadbush") return block_ids::deadbush;
+	if (name == "mushroom_red") return block_ids::mushroom_red;
+	if (name == "mushroom_brown") return block_ids::mushroom_brown;
 	return 0xffff;
 }
 
@@ -157,10 +232,40 @@ inline constexpr int texture_layer_from_name(std::string_view name) {
 	if (name == "stone") return 36;
 	if (name == "tallgrass_side") return 37;
 	if (name == "torch") return 38;
+	if (name == "podzol_top") return 39;
+	if (name == "podzol_side") return 40;
+	if (name == "red_sand") return 41;
+	if (name == "red_sandstone") return 42;
+	if (name == "terracotta") return 43;
+	if (name == "terracotta_orange") return 44;
+	if (name == "mud") return 45;
+	if (name == "moss_block") return 46;
+	if (name == "birch_log_side") return 47;
+	if (name == "birch_log_top") return 48;
+	if (name == "birch_leaves") return 49;
+	if (name == "acacia_log_side") return 50;
+	if (name == "acacia_log_top") return 51;
+	if (name == "acacia_leaves") return 52;
+	if (name == "jungle_log_side") return 53;
+	if (name == "jungle_log_top") return 54;
+	if (name == "jungle_leaves") return 55;
+	if (name == "cherry_log_side") return 56;
+	if (name == "cherry_log_top") return 57;
+	if (name == "cherry_leaves") return 58;
+	if (name == "tulip_red") return 59;
+	if (name == "tulip_orange") return 60;
+	if (name == "tulip_pink") return 61;
+	if (name == "tulip_white") return 62;
+	if (name == "blue_orchid") return 63;
+	if (name == "allium") return 64;
+	if (name == "lily_of_the_valley") return 65;
+	if (name == "deadbush") return 66;
+	if (name == "mushroom_red") return 67;
+	if (name == "mushroom_brown") return 68;
 	return -1;
 }
 
-inline constexpr int WATER_TEXTURE_LAYER = 39;
+inline constexpr int WATER_TEXTURE_LAYER = 69;
 }
 
 #endif

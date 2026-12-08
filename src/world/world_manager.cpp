@@ -441,6 +441,11 @@ int32_t WorldManager::find_spawn_y(int32_t wx, int32_t wz) const {
     return std::max(col.surface_height, col.water_level) + 2;
 }
 
+std::string WorldManager::biome_name_at(int32_t wx, int32_t wz) const {
+    auto col = generator_.sample_column(wx, wz);
+    return col.definition ? col.definition->name : "unknown";
+}
+
 RaycastHit WorldManager::raycast(const Vec3& origin, const Vec3& dir, float max_dist) const {
     Vec3 d = glm::normalize(dir);
     int32_t x = int32_t(std::floor(origin.x));

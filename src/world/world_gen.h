@@ -3,6 +3,7 @@
 #include "../core/noise.h"
 #include "../core/types.h"
 #include "biome_registry.h"
+#include "cave_tunnels.h"
 #include "chunk.h"
 #include <array>
 #include <deque>
@@ -53,6 +54,7 @@ struct TerrainSettings {
     FastNoise mountain_noise;
     FastNoise ocean_noise;
     FastNoise river_noise;
+    CaveNoiseGenerator cave_gen;
 
     void configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg);
 };

@@ -1,5 +1,6 @@
 #include "biome_registry.h"
 #include "biome_rarity.h"
+#include "terrain_transition.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -56,7 +57,10 @@ const BiomeDefinition& BiomeRegistry::land_at(float climate, int64_t seed, int32
     for (const auto& b : biomes) {
         if (b.kind != BiomeKind::LAND) continue;
         if (!matches_climate(climate, b.climate_min, b.climate_max)) continue;
-        if (b.rarity > 1 && voxel::biome_presence(b.rarity, seed, b.id, x, z) < 0.5f) continue;
+        if (b.rarity > 1) {
+            const float thresh = 0.5f + (voxel::transition_patch(seed ^ (int64_t(b.id) * 0x9E3779B9LL), x, z) - 0.5f) * 0.14f;
+            if (voxel::biome_presence(b.rarity, seed, b.id, x, z) < thresh) continue;
+        }
         if (!best || b.priority > best->priority || (b.priority == best->priority && b.rarity > best->rarity)) {
             best = &b;
         }
@@ -69,7 +73,10 @@ const BiomeDefinition* BiomeRegistry::overlay_at(BiomeKind kind, float climate, 
     for (const auto& b : biomes) {
         if (b.kind != kind) continue;
         if (!matches_climate(climate, b.climate_min, b.climate_max)) continue;
-        if (b.rarity > 1 && voxel::biome_presence(b.rarity, seed, b.id, x, z) < 0.5f) continue;
+        if (b.rarity > 1) {
+            const float thresh = 0.5f + (voxel::transition_patch(seed ^ (int64_t(b.id) * 0x9E3779B9LL), x, z) - 0.5f) * 0.14f;
+            if (voxel::biome_presence(b.rarity, seed, b.id, x, z) < thresh) continue;
+        }
         if (!best || b.priority > best->priority) best = &b;
     }
     return best;
@@ -78,7 +85,7 @@ const BiomeDefinition* BiomeRegistry::overlay_at(BiomeKind kind, float climate, 
 void BiomeRegistry::relief_pair(float climate, const BiomeDefinition*& a, const BiomeDefinition*& b, float& blend) const {
     std::vector<const BiomeDefinition*> lands;
     for (const auto& biome : biomes) {
-        if (biome.kind == BiomeKind::LAND) lands.push_back(&biome);
+        if (biome.kind == BiomeKind::LAND && biome.rarity <= 1) lands.push_back(&biome);
     }
     std::sort(lands.begin(), lands.end(), [](const BiomeDefinition* x, const BiomeDefinition* y) {
         return x->height_anchor < y->height_anchor;

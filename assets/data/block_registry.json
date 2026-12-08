@@ -620,6 +620,480 @@
 				1,
 				1
 			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Podzol",
+			"flags": [
+				"solid"
+			],
+			"id": 33,
+			"name": "podzol",
+			"textures": {
+				"bottom": "dirt_down",
+				"side": "podzol_side",
+				"top": "podzol_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Red Sand",
+			"flags": [
+				"solid"
+			],
+			"id": 34,
+			"name": "red_sand",
+			"textures": {
+				"side": "red_sand"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Red Sandstone",
+			"flags": [
+				"solid"
+			],
+			"id": 35,
+			"name": "red_sandstone",
+			"textures": {
+				"side": "red_sandstone"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Terracotta",
+			"flags": [
+				"solid"
+			],
+			"id": 36,
+			"name": "terracotta",
+			"textures": {
+				"side": "terracotta"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Orange Terracotta",
+			"flags": [
+				"solid"
+			],
+			"id": 37,
+			"name": "terracotta_orange",
+			"textures": {
+				"side": "terracotta_orange"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Mud",
+			"flags": [
+				"solid"
+			],
+			"id": 38,
+			"name": "mud",
+			"textures": {
+				"side": "mud"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Moss Block",
+			"flags": [
+				"solid"
+			],
+			"id": 39,
+			"name": "moss_block",
+			"textures": {
+				"side": "moss_block"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Birch Log",
+			"flags": [
+				"solid"
+			],
+			"id": 40,
+			"name": "birch_log",
+			"textures": {
+				"bottom": "birch_log_top",
+				"side": "birch_log_side",
+				"top": "birch_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Birch Leaves",
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 41,
+			"name": "birch_leaves",
+			"textures": {
+				"side": "birch_leaves"
+			},
+			"tint": [
+				0.52,
+				0.72,
+				0.34,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Acacia Log",
+			"flags": [
+				"solid"
+			],
+			"id": 42,
+			"name": "acacia_log",
+			"textures": {
+				"bottom": "acacia_log_top",
+				"side": "acacia_log_side",
+				"top": "acacia_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Acacia Leaves",
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 43,
+			"name": "acacia_leaves",
+			"textures": {
+				"side": "acacia_leaves"
+			},
+			"tint": [
+				0.64,
+				0.68,
+				0.25,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Jungle Log",
+			"flags": [
+				"solid"
+			],
+			"id": 44,
+			"name": "jungle_log",
+			"textures": {
+				"bottom": "jungle_log_top",
+				"side": "jungle_log_side",
+				"top": "jungle_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Jungle Leaves",
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 45,
+			"name": "jungle_leaves",
+			"textures": {
+				"side": "jungle_leaves"
+			},
+			"tint": [
+				0.32,
+				0.74,
+				0.22,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Cherry Log",
+			"flags": [
+				"solid"
+			],
+			"id": 46,
+			"name": "cherry_log",
+			"textures": {
+				"bottom": "cherry_log_top",
+				"side": "cherry_log_side",
+				"top": "cherry_log_top"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "terrain",
+			"display_name": "Cherry Leaves",
+			"flags": [
+				"solid",
+				"cutout"
+			],
+			"id": 47,
+			"name": "cherry_leaves",
+			"textures": {
+				"side": "cherry_leaves"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Red Tulip",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 48,
+			"name": "tulip_red",
+			"textures": {
+				"side": "tulip_red"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Orange Tulip",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 49,
+			"name": "tulip_orange",
+			"textures": {
+				"side": "tulip_orange"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Pink Tulip",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 50,
+			"name": "tulip_pink",
+			"textures": {
+				"side": "tulip_pink"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "White Tulip",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 51,
+			"name": "tulip_white",
+			"textures": {
+				"side": "tulip_white"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Blue Orchid",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 52,
+			"name": "blue_orchid",
+			"textures": {
+				"side": "blue_orchid"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Allium",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 53,
+			"name": "allium",
+			"textures": {
+				"side": "allium"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Lily of the Valley",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 54,
+			"name": "lily_of_the_valley",
+			"textures": {
+				"side": "lily_of_the_valley"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Dead Bush",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 55,
+			"name": "deadbush",
+			"textures": {
+				"side": "deadbush"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Red Mushroom",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 56,
+			"name": "mushroom_red",
+			"textures": {
+				"side": "mushroom_red"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "plants",
+			"display_name": "Brown Mushroom",
+			"flags": [
+				"cutout",
+				"crossed"
+			],
+			"id": 57,
+			"name": "mushroom_brown",
+			"textures": {
+				"side": "mushroom_brown"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
 		}
 	],
 	"version": 1
