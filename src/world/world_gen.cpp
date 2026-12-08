@@ -63,6 +63,8 @@ void TerrainSettings::configure(int32_t seed, const std::shared_ptr<const BiomeR
         n.set_seed(seed + seed_off);
         n.set_frequency(p.frequency);
         n.set_fractal_octaves(p.octaves);
+        n.set_fractal_lacunarity(p.lacunarity);
+        n.set_fractal_gain(p.gain);
     };
 
     setup(terrain_noise, w.terrain, FastNoise::NoiseType::Perlin, 0);
@@ -137,7 +139,13 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
                       : p.relief_noise == ReliefNoise::TERRAIN ? terrain
                                                              : mountain;
         const float ridge = std::clamp(1.0f - std::abs(v), 0.0f, 1.0f);
-        return std::pow(ridge, p.ridge_power) * p.ridge_amplitude + p.height_bias;
+        float shaped = std::pow(ridge, p.ridge_power);
+        if (p.relief_noise == ReliefNoise::PLATEAU) {
+            // Cap the upper part of a broad massif so the summit becomes a
+            // large, walkable tableland instead of a field of sharp peaks.
+            shaped = std::min(shaped, p.plateau_cap);
+        }
+        return shaped * p.ridge_amplitude + p.height_bias;
     };
 
     const auto& fallback = registry.fallback_land(c.climate_weight);
@@ -162,12 +170,18 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float rb = pb == 1.0f ? relief(*b) : lerpf(relief(fallback), relief(*b), pb);
     const float sa = pa == 1.0f ? a->height_scale : lerpf(fallback.height_scale, a->height_scale, pa);
     const float sb = pb == 1.0f ? b->height_scale : lerpf(fallback.height_scale, b->height_scale, pb);
+    const float ba = pa == 1.0f ? a->base_height : lerpf(fallback.base_height, a->base_height, pa);
+    const float bb = pb == 1.0f ? b->base_height : lerpf(fallback.base_height, b->base_height, pb);
+    const float aa = pa == 1.0f ? a->terrain_amplitude : lerpf(fallback.terrain_amplitude, a->terrain_amplitude, pa);
+    const float ab = pb == 1.0f ? b->terrain_amplitude : lerpf(fallback.terrain_amplitude, b->terrain_amplitude, pb);
 
     c.height_offset = static_cast<int32_t>(std::round(lerpf(ra, rb, blend)));
     c.height_scale = lerpf(sa, sb, blend);
     c.water_level = s.water_level;
-    c.surface_height = s.terrain_base_height + c.height_offset +
-                       static_cast<int32_t>(std::round(terrain * s.terrain_amplitude * c.height_scale));
+    const float biome_base_height = lerpf(ba, bb, blend);
+    const float biome_amplitude = lerpf(aa, ab, blend);
+    c.surface_height = static_cast<int32_t>(std::round(
+        biome_base_height + float(c.height_offset) + terrain * biome_amplitude * c.height_scale));
 
     const auto& coast_a = registry.land_at(std::clamp(c.climate_weight - 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
     const auto& coast_b = registry.land_at(std::clamp(c.climate_weight + 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
@@ -186,15 +200,26 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
         const auto* beach = registry.overlay_at(BiomeKind::BEACH, material_climate, s.world_seed, x, z);
         if (o && c.surface_height <= c.water_level + o->selection_height_offset && ocean >= o->selection_influence) {
             chosen = o;
-        } else if (!land.dry_coast && r && c.surface_height <= c.water_level + r->selection_height_offset) {
-            const float influence = smooth01(1.0f - std::abs(c.river_weight) / w.river_width);
+        } else if (!land.dry_coast && r) {
+            // Rivers follow low valleys instead of being restricted to columns
+            // that already happen to be below sea level. The path mask comes
+            // from a long-wavelength noise field; the elevation window keeps
+            // it from cutting across high mountain slopes.
+            const float river_path = smooth01(1.0f - std::abs(c.river_weight) / w.river_width);
+            const float river_window = smooth01(
+                (float(c.water_level + 6) - float(c.surface_height)) / 6.0f);
+            const float influence = river_path * river_window;
             const int bed = std::min(c.surface_height, c.water_level + w.river_bed_offset);
-            c.surface_height = static_cast<int32_t>(std::round(lerpf(float(c.surface_height), float(bed), influence)));
-            if (influence > r->selection_influence && c.surface_height <= c.water_level + w.river_bed_offset) {
+            if (influence > 0.02f) {
+                c.surface_height = static_cast<int32_t>(std::round(
+                    lerpf(float(c.surface_height), float(bed), influence)));
+            }
+            if (influence > r->selection_influence &&
+                c.surface_height <= c.water_level + r->selection_height_offset) {
                 chosen = r;
             }
         }
-        if (chosen == &land && beach && ocean > beach->selection_influence &&
+        if (chosen == &land && !land.dry_coast && beach && ocean > beach->selection_influence &&
             c.surface_height <= c.water_level + beach->selection_height_offset) {
             chosen = beach;
         }

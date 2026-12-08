@@ -17,6 +17,8 @@ public:
     void set_seed(int32_t seed) { seed_ = seed; }
     void set_frequency(float freq) { frequency_ = freq; }
     void set_fractal_octaves(int octaves) { octaves_ = std::clamp(octaves, 1, 10); }
+    void set_fractal_lacunarity(float lacunarity) { lacunarity_ = std::clamp(lacunarity, 1.5f, 3.0f); }
+    void set_fractal_gain(float gain) { gain_ = std::clamp(gain, 0.1f, 0.9f); }
 
     float get_noise_2d(float x, float y) const {
         float fx = x * frequency_;
@@ -32,9 +34,9 @@ public:
                           : simplex_2d(fx, fy, seed++);
             sum += n * amp;
             max_amp += amp;
-            fx *= 2.0f;
-            fy *= 2.0f;
-            amp *= 0.5f;
+            fx *= lacunarity_;
+            fy *= lacunarity_;
+            amp *= gain_;
         }
         return max_amp > 0.0f ? (sum / max_amp) : 0.0f;
     }
@@ -44,6 +46,8 @@ private:
     int32_t seed_ = 1337;
     float frequency_ = 0.01f;
     int octaves_ = 3;
+    float lacunarity_ = 2.0f;
+    float gain_ = 0.5f;
 
     static constexpr int PRIME_X = 501125321;
     static constexpr int PRIME_Y = 1136930381;

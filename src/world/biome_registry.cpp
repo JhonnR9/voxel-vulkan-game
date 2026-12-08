@@ -156,6 +156,8 @@ std::shared_ptr<const BiomeRegistry> BiomeRegistry::load(const std::string& json
                 if (ns.contains(k) && ns[k].is_object()) {
                     p.frequency = ns[k].value("frequency", p.frequency);
                     p.octaves = ns[k].value("octaves", p.octaves);
+                    p.lacunarity = ns[k].value("lacunarity", p.lacunarity);
+                    p.gain = ns[k].value("gain", p.gain);
                 }
             };
             read_np("terrain", reg->world.terrain);
@@ -172,6 +174,8 @@ std::shared_ptr<const BiomeRegistry> BiomeRegistry::load(const std::string& json
         BiomeDefinition b;
         b.id = static_cast<uint16_t>(d.value("id", 0));
         b.name = d.value("name", "biome");
+        b.base_height = static_cast<float>(reg->world.base_height);
+        b.terrain_amplitude = reg->world.amplitude;
 
         if (d.contains("selection") && d["selection"].is_object()) {
             const auto& s = d["selection"];
@@ -190,13 +194,17 @@ std::shared_ptr<const BiomeRegistry> BiomeRegistry::load(const std::string& json
 
         if (d.contains("relief") && d["relief"].is_object()) {
             const auto& r = d["relief"];
+            b.base_height = r.value("base_height", b.base_height);
+            b.terrain_amplitude = r.value("amplitude", b.terrain_amplitude);
             b.height_anchor = r.value("anchor", 0.0f);
             b.height_scale = r.value("scale", 2.4f);
             b.ridge_amplitude = r.value("ridge_amplitude", 19.0f);
             b.ridge_power = r.value("ridge_power", 2.0f);
             b.height_bias = r.value("bias", -5.0f);
+            b.plateau_cap = std::clamp(r.value("plateau_cap", 1.0f), 0.55f, 1.0f);
             std::string rn = r.value("noise", "mountain");
             if (rn == "mountain") b.relief_noise = ReliefNoise::MOUNTAIN;
+            else if (rn == "plateau") b.relief_noise = ReliefNoise::PLATEAU;
             else if (rn == "dune") b.relief_noise = ReliefNoise::DUNE;
             else if (rn == "terrain") b.relief_noise = ReliefNoise::TERRAIN;
         }
@@ -287,6 +295,8 @@ std::shared_ptr<const BiomeRegistry> BiomeRegistry::defaults() {
         plains.soil = voxel::block_ids::dirt;
         plains.rock = voxel::block_ids::stone;
         plains.deep_rock = voxel::block_ids::deepslate;
+        plains.base_height = static_cast<float>(r->world.base_height);
+        plains.terrain_amplitude = r->world.amplitude;
         r->biomes.push_back(plains);
         return r;
     }();

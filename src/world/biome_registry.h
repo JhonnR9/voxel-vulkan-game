@@ -8,7 +8,7 @@
 namespace vox {
 
 enum class BiomeKind { LAND, OCEAN, RIVER, BEACH };
-enum class ReliefNoise { MOUNTAIN, DUNE, TERRAIN };
+enum class ReliefNoise { MOUNTAIN, PLATEAU, DUNE, TERRAIN };
 
 struct WeightedPlant {
     uint16_t block = 0;
@@ -53,7 +53,11 @@ struct BiomeDefinition {
     float climate_min = 0.0f, climate_max = 1.0f, height_anchor = 0.0f;
     int priority = 0;
     int rarity = 1;
+    // Terrain height controls are local to each biome. The world profile only
+    // supplies defaults for registries that do not define these values.
+    float base_height = 35.0f, terrain_amplitude = 15.0f;
     float height_scale = 2.4f, ridge_amplitude = 19.0f, ridge_power = 2.0f, height_bias = -5.0f;
+    float plateau_cap = 1.0f;
     ReliefNoise relief_noise = ReliefNoise::MOUNTAIN;
     bool dry_coast = false, surface_water = true;
     uint16_t surface_fill = voxel::block_ids::water;
@@ -69,8 +73,10 @@ struct BiomeDefinition {
 };
 
 struct TerrainNoiseProfile {
-    float frequency;
-    int octaves;
+    float frequency = 0.01f;
+    int octaves = 3;
+    float lacunarity = 2.0f;
+    float gain = 0.5f;
 };
 
 struct TerrainWorldProfile {

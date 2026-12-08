@@ -7,7 +7,20 @@ layout(set = 0, binding = 0) uniform sampler2D upscaled_color;
 layout(push_constant) uniform PostPush {
     float time;
     float underwater_amount;
+    float hdr_exposure;
 } pc;
+
+// ACES-inspired filmic curve: preserve HDR highlights while mapping the
+// internal RGBA16F scene to the SDR presentation target.
+vec3 tone_map_aces(vec3 color) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    color = max(color, vec3(0.0));
+    return clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
+}
 
 void main() {
     vec2 uv = v_uv;
@@ -27,5 +40,7 @@ void main() {
         vec3 uw = muted * vec3(0.48, 0.82, 0.96) + vec3(0.0, 0.035, 0.065);
         scene = mix(scene, uw, pc.underwater_amount);
     }
+
+    scene = tone_map_aces(scene * max(pc.hdr_exposure, 0.01));
     out_color = vec4(scene, 1.0);
 }

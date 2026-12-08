@@ -79,6 +79,7 @@ struct FrameRenderParams {
     FSRMode fsr_mode = FSRMode::Off;
     bool use_fsr4 = false;
     float delta_time = 0.016f;
+    float hdr_exposure = 1.0f;
     float near_z = 0.1f;
     float far_z = 400.0f;
     float fov_y_rad = glm::radians(72.0f);

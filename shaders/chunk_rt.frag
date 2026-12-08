@@ -200,8 +200,15 @@ void main() {
     vec3 sun_d = normalize(ubo.sun_dir.xyz);
     vec3 moon_d = normalize(ubo.moon_dir.xyz);
 
-    float sun_ndotl = max(dot(N, sun_d), 0.0);
-    float moon_ndotl = max(dot(N, moon_d), 0.0);
+    float sun_dot = dot(N, sun_d);
+    float moon_dot = dot(N, moon_d);
+    float sun_ndotl = max(sun_dot, 0.0);
+    float moon_ndotl = max(moon_dot, 0.0);
+    // Match the regular path with a soft, continuous diffuse response.
+    float sun_wrap = clamp((sun_dot + 0.18) / 1.18, 0.0, 1.0);
+    float moon_wrap = clamp((moon_dot + 0.12) / 1.12, 0.0, 1.0);
+    float sun_diffuse = mix(sun_wrap, sun_ndotl, 0.78) * 0.72;
+    float moon_diffuse = mix(moon_wrap, moon_ndotl, 0.82);
 
     float sun_shadow = 1.0;
     if (sun_ndotl > 0.0 && ubo.sun_color.w > 0.01) {
@@ -214,8 +221,8 @@ void main() {
         }
     }
 
-    vec3 direct_light = ubo.sun_color.rgb * (sun_ndotl * ubo.sun_color.w * sun_shadow) +
-                        ubo.moon_color.rgb * (moon_ndotl * ubo.moon_color.w);
+    vec3 direct_light = ubo.sun_color.rgb * (sun_diffuse * ubo.sun_color.w * sun_shadow) +
+                        ubo.moon_color.rgb * (moon_diffuse * ubo.moon_color.w);
     vec3 ambient = ubo.ambient_color.rgb * ubo.ambient_color.w;
 
     // Torch point lights
