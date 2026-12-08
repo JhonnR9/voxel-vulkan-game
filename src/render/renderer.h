@@ -78,6 +78,7 @@ struct FrameRenderParams {
     bool shadows_enabled = true;
     FSRMode fsr_mode = FSRMode::Off;
     bool use_fsr4 = false;
+    bool frame_gen = false;
     float delta_time = 0.016f;
     float hdr_exposure = 1.0f;
     float near_z = 0.1f;
@@ -162,6 +163,7 @@ private:
     VkDescriptorSetLayout scene_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout taau_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout post_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout fg_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_set_layout_ = VK_NULL_HANDLE;
 
     std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> ubo_buffers_{};
@@ -169,12 +171,15 @@ private:
     std::array<VkDescriptorSet, VkContext::MAX_FRAMES_IN_FLIGHT> scene_sets_{};
     VkDescriptorSet taau_set_ = VK_NULL_HANDLE;
     VkDescriptorSet post_set_ = VK_NULL_HANDLE;
+    VkDescriptorSet fg_post_set_ = VK_NULL_HANDLE;
+    VkDescriptorSet fg_set_ = VK_NULL_HANDLE;
     VkDescriptorSet ui_set_ = VK_NULL_HANDLE;
 
     VkPipelineLayout scene_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout outline_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout taau_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout post_pipe_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout fg_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipe_layout_ = VK_NULL_HANDLE;
 
     VkPipeline shadow_pipeline_ = VK_NULL_HANDLE;
@@ -185,6 +190,7 @@ private:
     VkPipeline outline_pipeline_ = VK_NULL_HANDLE;
     VkPipeline taau_pipeline_ = VK_NULL_HANDLE;
     VkPipeline post_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline fg_pipeline_ = VK_NULL_HANDLE;
     VkPipeline ui_pipeline_ = VK_NULL_HANDLE;
 
     VkBufferAlloc outline_vb_;
@@ -205,6 +211,7 @@ private:
     uint32_t frame_index_ = 0;
     Mat4 prev_view_proj_{1.0f};
     bool has_prev_vp_ = false;
+    bool has_fg_prev_ = false;
     FSRMode last_fsr_mode_ = FSRMode::Off;
 
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;

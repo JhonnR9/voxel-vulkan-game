@@ -4,10 +4,10 @@
 		"base_height": 24,
 		"sea_level": 24,
 		"amplitude": 9,
-		"climate_start": -0.7,
-		"climate_span": 1.4,
-		"coast_start": 0.25,
-		"coast_span": 0.8,
+		"climate_start": -0.6,
+		"climate_span": 1.2,
+		"coast_start": 0.38,
+		"coast_span": 0.68,
 		"dry_coast_start": 0.05,
 		"dry_coast_span": 0.65,
 		"coast_blend_start": 0.34,
@@ -43,7 +43,7 @@
 					"gain": 0.42
 			},
 			"ocean": {
-				"frequency": 0.0015,
+					"frequency": 0.0008,
 					"octaves": 3,
 					"lacunarity": 2.0,
 					"gain": 0.45
@@ -70,9 +70,9 @@
 			"name": "mountains",
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.18,
-				"climate_max": 0.42,
-				"priority": 1
+				"climate_min": 0.27,
+				"climate_max": 0.36,
+				"priority": 2
 			},
 			"relief": {
 				"anchor": 0.26,
@@ -149,12 +149,12 @@
 			"name": "highland_plateaus",
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.26,
-				"climate_max": 0.44,
+				"climate_min": 0.34,
+				"climate_max": 0.43,
 				"priority": 3
 			},
 			"relief": {
-				"anchor": 0.35,
+				"anchor": 0.38,
 				"base_height": 43,
 				"amplitude": 28,
 				"noise": "plateau",
@@ -205,7 +205,7 @@
 			"name": "desert",
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.62,
+				"climate_min": 0.75,
 				"climate_max": 1,
 				"priority": 4
 			},
@@ -225,7 +225,7 @@
 				"patch_size": 12,
 				"coverage_min": 6,
 				"coverage_max": 6,
-				"climate_min": 0.97,
+				"climate_min": 0.81,
 				"plants": [
 					{
 						"block": "cactus",
@@ -251,7 +251,7 @@
 			"name": "ocean",
 			"selection": {
 				"kind": "ocean",
-				"height_max_offset": -4,
+				"height_max_offset": 0,
 				"min_influence": 0
 			},
 			"rarity": 1
@@ -308,7 +308,7 @@
 			"selection": {
 				"kind": "land",
 				"climate_min": 0,
-				"climate_max": 0.24,
+				"climate_max": 0.21,
 				"priority": 4
 			},
 			"relief": {
@@ -346,12 +346,12 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.20,
-				"climate_max": 0.36,
+				"climate_min": 0.19,
+				"climate_max": 0.27,
 				"priority": 5
 			},
 			"relief": {
-				"anchor": 0.18,
+				"anchor": 0.20,
 				"base_height": 24,
 				"amplitude": 7,
 				"noise": "terrain",
@@ -385,12 +385,12 @@
 				"rarity": 1,
 				"selection": {
 					"kind": "land",
-				"climate_min": 0.46,
-				"climate_max": 0.70,
-					"priority": 2
+				"climate_min": 0.57,
+				"climate_max": 0.75,
+					"priority": 3
 				},
 				"relief": {
-					"anchor": 0.68,
+					"anchor": 0.66,
 					"base_height": 26,
 					"amplitude": 10,
 					"noise": "terrain",
@@ -444,7 +444,7 @@
 				"kind": "ocean",
 				"height_max_offset": -4,
 				"min_influence": 0,
-				"climate_max": 0.36,
+				"climate_max": 0.25,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -466,7 +466,7 @@
 				"kind": "river",
 				"height_max_offset": 2,
 				"min_influence": 0.5,
-				"climate_max": 0.36,
+				"climate_max": 0.25,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -488,7 +488,7 @@
 				"kind": "beach",
 				"height_max_offset": 2,
 				"min_influence": 0.05,
-				"climate_max": 0.36,
+				"climate_max": 0.25,
 				"priority": 10
 			},
 			"rarity": 1,
@@ -509,12 +509,12 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.32,
-				"climate_max": 0.56,
-				"priority": 1
+				"climate_min": 0.41,
+				"climate_max": 0.61,
+				"priority": 2
 			},
 			"relief": {
-				"anchor": 0.48,
+				"anchor": 0.50,
 				"base_height": 24,
 				"amplitude": 8,
 				"noise": "terrain",
@@ -533,7 +533,7 @@
 			"deep_rock_below_y": -32,
 			"surface_overrides": [
 				{
-					"climate_min": 0.62,
+					"climate_min": 0.72,
 					"climate_max": 1,
 					"surface": "dirt",
 					"soil_depth": 4
@@ -545,7 +545,7 @@
 				"min_height": 4,
 				"max_height": 6,
 				"crown_radius": 2,
-				"climate_max": 0.58,
+				"climate_max": 0.62,
 				"trunk": "oak_log",
 				"leaves": "oak_leaves"
 			},

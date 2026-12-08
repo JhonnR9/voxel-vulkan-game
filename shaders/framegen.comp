@@ -1,0 +1,103 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D prev_color;
+layout(set = 0, binding = 1) uniform sampler2D curr_color;
+layout(set = 0, binding = 2) uniform sampler2D motion_vectors;
+layout(set = 0, binding = 3) uniform sampler2D scene_depth;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D out_interp;
+
+layout(push_constant) uniform FgPush {
+    vec2 inv_size;
+    vec2 mv_scale;
+    int width;
+    int height;
+    int reset;
+} pc;
+
+vec2 to_scene_uv(vec2 uv) {
+    vec2 max_uv = max(vec2(0.0), pc.mv_scale - pc.inv_size * 0.5);
+    return clamp(uv * pc.mv_scale, vec2(0.0), max_uv);
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= pc.width || gid.y >= pc.height) return;
+
+    vec2 uv = (vec2(gid) + 0.5) * pc.inv_size;
+
+    if (pc.reset != 0) {
+        vec3 c = texture(curr_color, uv).rgb;
+        imageStore(out_interp, gid, vec4(c, 1.0));
+        return;
+    }
+
+    // Dilate motion vector using closest depth in a 3x3 neighborhood so
+    // foreground edges (blocks, trees, hand) move cleanly over background.
+    vec2 best_suv = to_scene_uv(uv);
+    float best_depth = texture(scene_depth, best_suv).r;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            if (x == 0 && y == 0) continue;
+            vec2 suv = to_scene_uv(uv + vec2(float(x), float(y)) * pc.inv_size);
+            float d = texture(scene_depth, suv).r;
+            if (d < best_depth) {
+                best_depth = d;
+                best_suv = suv;
+            }
+        }
+    }
+
+    // mv = prev_uv - curr_uv
+    vec2 mv = texture(motion_vectors, best_suv).xy;
+    float mv_len = length(mv);
+    if (mv_len > 0.25 || any(isnan(mv))) {
+        vec3 c = texture(curr_color, uv).rgb;
+        imageStore(out_interp, gid, vec4(c, 1.0));
+        return;
+    }
+
+    vec2 uv_prev = uv + 0.5 * mv;
+    vec2 uv_curr = uv - 0.5 * mv;
+
+    bool prev_valid = all(greaterThanEqual(uv_prev, vec2(0.0))) && all(lessThanEqual(uv_prev, vec2(1.0)));
+    bool curr_valid = all(greaterThanEqual(uv_curr, vec2(0.0))) && all(lessThanEqual(uv_curr, vec2(1.0)));
+
+    vec3 col_prev = texture(prev_color, clamp(uv_prev, 0.0, 1.0)).rgb;
+    vec3 col_curr = texture(curr_color, clamp(uv_curr, 0.0, 1.0)).rgb;
+
+    if (!prev_valid && curr_valid) {
+        imageStore(out_interp, gid, vec4(col_curr, 1.0));
+        return;
+    }
+    if (!curr_valid && prev_valid) {
+        imageStore(out_interp, gid, vec4(col_prev, 1.0));
+        return;
+    }
+    if (!prev_valid && !curr_valid) {
+        vec3 c = texture(curr_color, uv).rgb;
+        imageStore(out_interp, gid, vec4(c, 1.0));
+        return;
+    }
+
+    // Local neighborhood bounds around uv_curr to suppress disocclusion ghosting
+    vec3 c_n = texture(curr_color, clamp(uv_curr + vec2(0.0, -pc.inv_size.y), 0.0, 1.0)).rgb;
+    vec3 c_s = texture(curr_color, clamp(uv_curr + vec2(0.0,  pc.inv_size.y), 0.0, 1.0)).rgb;
+    vec3 c_w = texture(curr_color, clamp(uv_curr + vec2(-pc.inv_size.x, 0.0), 0.0, 1.0)).rgb;
+    vec3 c_e = texture(curr_color, clamp(uv_curr + vec2( pc.inv_size.x, 0.0), 0.0, 1.0)).rgb;
+
+    vec3 nb_min = min(col_curr, min(min(c_n, c_s), min(c_w, c_e)));
+    vec3 nb_max = max(col_curr, max(max(c_n, c_s), max(c_w, c_e)));
+    float local_contrast = length(nb_max - nb_min);
+
+    vec3 clamped_prev = clamp(col_prev, nb_min, nb_max);
+    float diff = length(col_prev - col_curr);
+    float disocc = smoothstep(local_contrast + 0.08, local_contrast + 0.35, diff);
+
+    vec3 interp = mix(col_prev, col_curr, 0.5);
+    vec3 safe_interp = mix(clamped_prev, col_curr, 0.55);
+    vec3 result = mix(interp, safe_interp, disocc);
+
+    imageStore(out_interp, gid, vec4(result, 1.0));
+}

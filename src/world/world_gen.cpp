@@ -121,7 +121,7 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float mountain = s.mountain_noise.get_noise_2d(fx, fz);
     const float dune = s.dune_noise.get_noise_2d(fx, fz);
 
-    c.climate_weight = smooth01((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / w.climate_span);
+    c.climate_weight = std::clamp((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / w.climate_span, 0.0f, 1.0f);
     c.ocean_weight = s.ocean_noise.get_noise_2d(fx, fz) + terrain * 0.16f;
     c.river_weight = s.river_noise.get_noise_2d(fx, fz);
 
@@ -238,7 +238,7 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     c.surface_fill = chosen->surface_fill;
     c.solid_fill_height = c.surface_fill == voxel::block_ids::water ? c.surface_height : c.water_level - 1;
 
-    constexpr float freezing_band = 0.14f;
+    constexpr float freezing_band = 0.08f;
     auto fill_profile = [&](float climate) -> const BiomeDefinition* {
         climate = std::clamp(climate, 0.0f, 1.0f);
         return chosen->kind == BiomeKind::LAND ? &registry.land_at(climate, s.world_seed, x, z)

@@ -279,9 +279,10 @@ int main(int argc, char** argv) {
     bool distance_fog_enabled = settings.distance_fog_enabled;
     float fog_start_ratio = settings.fog_start_ratio;
     bool vsync = settings.vsync;
-    bool shadows_enabled = settings.shadows_enabled;
+    bool shadows_enabled = settings.shadows_enabled && !(settings.rt_shadows && renderer.rt_supported());
     vox::FSRMode fsr_mode = static_cast<vox::FSRMode>(settings.fsr_mode);
     bool use_fsr4 = settings.use_fsr4 && renderer.fsr4_available();
+    bool frame_gen = settings.frame_gen;
     bool rt_shadows = settings.rt_shadows && renderer.rt_supported();
     bool rt_reflections = settings.rt_reflections && renderer.rt_supported();
     bool rt_ao = settings.rt_ao && renderer.rt_supported();
@@ -302,6 +303,7 @@ int main(int argc, char** argv) {
         settings.shadows_enabled = shadows_enabled;
         settings.fsr_mode = int(fsr_mode);
         settings.use_fsr4 = use_fsr4;
+        settings.frame_gen = frame_gen;
         settings.rt_shadows = rt_shadows;
         settings.rt_reflections = rt_reflections;
         settings.rt_ao = rt_ao;
@@ -849,13 +851,24 @@ int main(int argc, char** argv) {
                     use_fsr4 = !use_fsr4;
                     settings_changed = true;
                 }
-                if (draw_check("Sun shadows", shadows_enabled)) {
-                    shadows_enabled = !shadows_enabled;
+                if (draw_check("Frame Generation (2x)", frame_gen, true, "Off")) {
+                    frame_gen = !frame_gen;
                     settings_changed = true;
                 }
                 const bool has_rt = renderer.rt_supported();
-                if (draw_check("Ray Tracing Shadows", rt_shadows, has_rt, has_rt ? "Disabled" : "Unavailable")) {
-                    rt_shadows = !rt_shadows;
+                const int shadow_mode = rt_shadows ? 2 : (shadows_enabled ? 1 : 0);
+                const char* shadow_mode_name = shadow_mode == 2 ? "Ray Tracing (near) + LOD distant"
+                                            : shadow_mode == 1 ? "Standard + LOD distant"
+                                                               : "Off";
+                if (draw_option("Shadow mode", has_rt ? shadow_mode_name : (shadow_mode == 1 ? "Standard + LOD distant" : "Off"), true)) {
+                    if (has_rt) {
+                        const int next_mode = (shadow_mode + 1) % 3;
+                        shadows_enabled = next_mode == 1;
+                        rt_shadows = next_mode == 2;
+                    } else {
+                        shadows_enabled = !shadows_enabled;
+                        rt_shadows = false;
+                    }
                     settings_changed = true;
                 }
                 if (draw_check("Ray Tracing Reflections", rt_reflections, has_rt, has_rt ? "Disabled" : "Unavailable")) {
@@ -953,10 +966,16 @@ int main(int argc, char** argv) {
                         int32_t(std::floor(player.position.x)),
                         int32_t(std::floor(player.position.y)),
                         int32_t(std::floor(player.position.z)));
+                    char fps_buf[48];
+                    if (frame_gen) {
+                        std::snprintf(fps_buf, sizeof(fps_buf), "%d (%dx2 FG)", current_fps * 2, current_fps);
+                    } else {
+                        std::snprintf(fps_buf, sizeof(fps_buf), "%d", current_fps);
+                    }
                     char buf[256];
                     std::snprintf(buf, sizeof(buf),
-                                  "FPS: %d  |  XYZ: %.1f, %.1f, %.1f  |  Chunk: %d, %d, %d  |  Mode: %s  |  Hour: %.1f",
-                                  current_fps, player.position.x, player.position.y, player.position.z,
+                                  "FPS: %s  |  XYZ: %.1f, %.1f, %.1f  |  Chunk: %d, %d, %d  |  Mode: %s  |  Hour: %.1f",
+                                  fps_buf, player.position.x, player.position.y, player.position.z,
                                   cur_cp.x, cur_cp.y, cur_cp.z, mode_str, day_night.hour);
                     char buf2[160];
                     std::snprintf(buf2, sizeof(buf2),
@@ -1132,6 +1151,7 @@ int main(int argc, char** argv) {
         fp.shadows_enabled = shadows_enabled;
         fp.fsr_mode = fsr_mode;
         fp.use_fsr4 = use_fsr4;
+        fp.frame_gen = frame_gen;
         fp.delta_time = dt;
         fp.near_z = 0.1f;
         fp.far_z = max_dist_m + 64.0f;

@@ -28,6 +28,7 @@ bool GameSettings::load() {
     shadows_enabled = j.value("shadows_enabled", shadows_enabled);
     fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 5);
     use_fsr4 = j.value("use_fsr4", use_fsr4);
+    frame_gen = j.value("frame_gen", frame_gen);
     rt_shadows = j.value("rt_shadows", rt_shadows);
     rt_reflections = j.value("rt_reflections", rt_reflections);
     rt_ao = j.value("rt_ao", rt_ao);
@@ -49,6 +50,7 @@ bool GameSettings::save() const {
         {"shadows_enabled", shadows_enabled},
         {"fsr_mode", fsr_mode},
         {"use_fsr4", use_fsr4},
+        {"frame_gen", frame_gen},
         {"rt_shadows", rt_shadows},
         {"rt_reflections", rt_reflections},
         {"rt_ao", rt_ao},

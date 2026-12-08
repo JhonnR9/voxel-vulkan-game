@@ -19,6 +19,7 @@ find_program(GLSLC glslc REQUIRED)
 file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
     "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag"
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp"
 )
 
 set(SHADER_SPV_OUTPUTS)

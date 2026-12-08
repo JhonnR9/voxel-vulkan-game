@@ -83,6 +83,8 @@ public:
     VkImageAlloc scene_depth;
     VkImageAlloc history_color;
     VkImageAlloc upscaled_color;
+    VkImageAlloc fg_prev_color;
+    VkImageAlloc fg_interp_color;
     VkSampler scene_sampler = VK_NULL_HANDLE;
     VkFramebuffer scene_framebuffer = VK_NULL_HANDLE;
     VkFramebuffer upscaled_framebuffer = VK_NULL_HANDLE;
@@ -98,8 +100,12 @@ public:
     VkRenderPass swapchain_render_pass = VK_NULL_HANDLE;
 
     std::vector<VkCommandBuffer> command_buffers;
+    std::vector<VkCommandBuffer> fg_command_buffers;
+    std::vector<VkCommandBuffer> present_command_buffers;
     std::vector<VkSemaphore> image_available_sems;
     std::vector<VkSemaphore> render_finished_sems;
+    std::vector<VkSemaphore> fg_image_available_sems;
+    std::vector<VkSemaphore> fg_render_finished_sems;
     std::vector<VkFence> in_flight_fences;
 
     bool framebuffer_resized = false;

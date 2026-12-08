@@ -14,6 +14,7 @@ struct GameSettings {
     bool shadows_enabled = true;
     int fsr_mode = static_cast<int>(FSRMode::NativeAA);
     bool use_fsr4 = true;
+    bool frame_gen = false;
     bool rt_shadows = false;
     bool rt_reflections = false;
     bool rt_ao = false;

@@ -6,6 +6,8 @@
 #include <queue>
 #include <thread>
 #include <vector>
+#include <algorithm>
+#include <cstddef>
 
 namespace vox {
 

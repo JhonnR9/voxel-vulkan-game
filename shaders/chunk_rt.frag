@@ -36,7 +36,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
 } ubo;
 
 layout(set = 0, binding = 1) uniform sampler2DArray albedo_array;
-layout(set = 0, binding = 2) uniform sampler2D shadow_map;
+layout(set = 0, binding = 2) uniform sampler2DShadow shadow_map;
 layout(set = 0, binding = 3) uniform accelerationStructureEXT top_level_as;
 
 struct RTVertex {
@@ -59,26 +59,36 @@ layout(set = 0, binding = 4, std430) readonly buffer ChunkRTBuffer {
     ChunkRTAddr chunks[];
 } rt_chunks;
 
-float compute_shadow_map(vec3 world_pos, float ndotl) {
+float compute_shadow_map(vec3 world_pos, vec3 normal, float ndotl) {
     if (ubo.shadow_params.y < 0.5) return 1.0;
-    vec4 light_clip = ubo.light_view_proj * vec4(world_pos, 1.0);
+    float normal_offset = mix(0.18, 0.04, ndotl);
+    vec4 light_clip = ubo.light_view_proj * vec4(world_pos + normal * normal_offset, 1.0);
     vec3 proj = light_clip.xyz / light_clip.w;
     proj.xy = proj.xy * 0.5 + 0.5;
     if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) {
         return 1.0;
     }
-    float bias = max(0.0018 * (1.0 - ndotl), 0.0005);
+    float bias = max(0.00045 * (1.0 - ndotl), 0.00012);
+    float ref_depth = proj.z - bias;
     float texel = ubo.shadow_params.x;
     float shadow = 0.0;
     for (int x = -1; x <= 1; ++x) {
         for (int y = -1; y <= 1; ++y) {
-            float d = texture(shadow_map, proj.xy + vec2(x, y) * texel).r;
-            shadow += (proj.z - bias <= d) ? 1.0 : 0.0;
+            shadow += texture(shadow_map, vec3(proj.xy + vec2(x, y) * texel, ref_depth));
         }
     }
-    shadow /= 9.0;
     float dist_cam = length(world_pos - ubo.camera_pos.xyz);
-    float fade = smoothstep(ubo.shadow_params.z * 0.78, ubo.shadow_params.z, dist_cam);
+    shadow /= 9.0;
+    float far_texel = texel * 1.75;
+    float far_shadow = 0.0;
+    far_shadow += texture(shadow_map, vec3(proj.xy + vec2(-far_texel, -far_texel), ref_depth));
+    far_shadow += texture(shadow_map, vec3(proj.xy + vec2( far_texel, -far_texel), ref_depth));
+    far_shadow += texture(shadow_map, vec3(proj.xy + vec2(-far_texel,  far_texel), ref_depth));
+    far_shadow += texture(shadow_map, vec3(proj.xy + vec2( far_texel,  far_texel), ref_depth));
+    far_shadow *= 0.25;
+    float lod_blend = smoothstep(ubo.shadow_params.z * 0.45, ubo.shadow_params.z * 0.72, dist_cam);
+    shadow = mix(shadow, far_shadow, lod_blend);
+    float fade = smoothstep(ubo.shadow_params.z * 0.90, ubo.shadow_params.z, dist_cam);
     return mix(shadow, 1.0, fade);
 }
 
@@ -211,13 +221,18 @@ void main() {
     float moon_diffuse = mix(moon_wrap, moon_ndotl, 0.82);
 
     float sun_shadow = 1.0;
-    if (sun_ndotl > 0.0 && ubo.sun_color.w > 0.01) {
-        if (ubo.rt_params.x > 0.5) {
-            if (dist < min(110.0, fog_end)) {
+    if (ubo.shadow_params.y > 0.5 && ubo.sun_color.w > 0.01) {
+        if (sun_ndotl <= 0.0) {
+            sun_shadow = 0.0;
+        } else if (ubo.rt_params.x > 0.5) {
+            if (dist < min(72.0, fog_end)) {
                 sun_shadow = trace_rt_shadow(v_world_pos + N * 0.03, sun_d);
+            } else if (dist < fog_end) {
+                // Keep distant coverage inexpensive with the filtered shadow map.
+                sun_shadow = compute_shadow_map(v_world_pos, N, sun_ndotl);
             }
         } else {
-            sun_shadow = compute_shadow_map(v_world_pos, sun_ndotl);
+            sun_shadow = compute_shadow_map(v_world_pos, N, sun_ndotl);
         }
     }
 

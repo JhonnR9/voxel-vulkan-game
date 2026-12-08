@@ -31,6 +31,8 @@ void VkContext::shutdown() {
     for (size_t i = 0; i < image_available_sems.size(); ++i) {
         vkDestroySemaphore(device, image_available_sems[i], nullptr);
         vkDestroySemaphore(device, render_finished_sems[i], nullptr);
+        vkDestroySemaphore(device, fg_image_available_sems[i], nullptr);
+        vkDestroySemaphore(device, fg_render_finished_sems[i], nullptr);
         vkDestroyFence(device, in_flight_fences[i], nullptr);
     }
     if (scene_sampler != VK_NULL_HANDLE) vkDestroySampler(device, scene_sampler, nullptr);
@@ -253,12 +255,16 @@ bool VkContext::create_command_pool() {
     if (vkCreateCommandPool(device, &cpci, nullptr, &command_pool) != VK_SUCCESS) return false;
 
     command_buffers.resize(MAX_FRAMES_IN_FLIGHT);
+    fg_command_buffers.resize(MAX_FRAMES_IN_FLIGHT);
+    present_command_buffers.resize(MAX_FRAMES_IN_FLIGHT);
     VkCommandBufferAllocateInfo cbai{};
     cbai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     cbai.commandPool = command_pool;
     cbai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     cbai.commandBufferCount = MAX_FRAMES_IN_FLIGHT;
-    return vkAllocateCommandBuffers(device, &cbai, command_buffers.data()) == VK_SUCCESS;
+    if (vkAllocateCommandBuffers(device, &cbai, command_buffers.data()) != VK_SUCCESS) return false;
+    if (vkAllocateCommandBuffers(device, &cbai, fg_command_buffers.data()) != VK_SUCCESS) return false;
+    return vkAllocateCommandBuffers(device, &cbai, present_command_buffers.data()) == VK_SUCCESS;
 }
 
 bool VkContext::create_render_passes() {
@@ -508,12 +514,14 @@ bool VkContext::create_render_passes() {
         if (vkCreateFramebuffer(device, &fbci, nullptr, &shadow_framebuffer) != VK_SUCCESS) return false;
 
         VkSamplerCreateInfo ssci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        ssci.magFilter = VK_FILTER_NEAREST;
-        ssci.minFilter = VK_FILTER_NEAREST;
+        ssci.magFilter = VK_FILTER_LINEAR;
+        ssci.minFilter = VK_FILTER_LINEAR;
         ssci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
         ssci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
         ssci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
         ssci.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
+        ssci.compareEnable = VK_TRUE;
+        ssci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
         if (vkCreateSampler(device, &ssci, nullptr, &shadow_sampler) != VK_SUCCESS) return false;
     }
     return true;
@@ -652,16 +660,26 @@ bool VkContext::create_swapchain_resources() {
     if (!make_img(VK_FORMAT_R16G16B16A16_SFLOAT,
                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                   VK_IMAGE_ASPECT_COLOR_BIT, upscaled_color)) return false;
+    if (!make_img(VK_FORMAT_R16G16B16A16_SFLOAT,
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                  VK_IMAGE_ASPECT_COLOR_BIT, fg_prev_color)) return false;
+    if (!make_img(VK_FORMAT_R16G16B16A16_SFLOAT,
+                  VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                  VK_IMAGE_ASPECT_COLOR_BIT, fg_interp_color)) return false;
 
     transition_image_layout(history_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
+    transition_image_layout(fg_prev_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
     {
         VkCommandBuffer cmd = begin_single_time_commands();
         VkClearColorValue zero_col{{0.0f, 0.0f, 0.0f, 1.0f}};
         VkImageSubresourceRange rng{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdClearColorImage(cmd, history_color.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_col, 1, &rng);
+        vkCmdClearColorImage(cmd, fg_prev_color.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero_col, 1, &rng);
         end_single_time_commands(cmd);
     }
     transition_image_layout(history_color.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
+    transition_image_layout(fg_prev_color.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
+    transition_image_layout(fg_interp_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
 
     VkImageView atts[3] = {scene_color.view, motion_vectors.view, scene_depth.view};
     VkFramebufferCreateInfo fbci{};
@@ -705,6 +723,8 @@ void VkContext::destroy_swapchain_resources() {
     destroy_img(scene_depth);
     destroy_img(history_color);
     destroy_img(upscaled_color);
+    destroy_img(fg_prev_color);
+    destroy_img(fg_interp_color);
 
     for (auto fb : swapchain_framebuffers) vkDestroyFramebuffer(device, fb, nullptr);
     for (auto iv : swapchain_views) vkDestroyImageView(device, iv, nullptr);
@@ -733,6 +753,8 @@ void VkContext::set_vsync(bool vsync) {
 bool VkContext::create_sync_objects() {
     image_available_sems.resize(MAX_FRAMES_IN_FLIGHT);
     render_finished_sems.resize(MAX_FRAMES_IN_FLIGHT);
+    fg_image_available_sems.resize(MAX_FRAMES_IN_FLIGHT);
+    fg_render_finished_sems.resize(MAX_FRAMES_IN_FLIGHT);
     in_flight_fences.resize(MAX_FRAMES_IN_FLIGHT);
 
     VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -742,6 +764,8 @@ bool VkContext::create_sync_objects() {
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
         if (vkCreateSemaphore(device, &sci, nullptr, &image_available_sems[i]) != VK_SUCCESS ||
             vkCreateSemaphore(device, &sci, nullptr, &render_finished_sems[i]) != VK_SUCCESS ||
+            vkCreateSemaphore(device, &sci, nullptr, &fg_image_available_sems[i]) != VK_SUCCESS ||
+            vkCreateSemaphore(device, &sci, nullptr, &fg_render_finished_sems[i]) != VK_SUCCESS ||
             vkCreateFence(device, &fci, nullptr, &in_flight_fences[i]) != VK_SUCCESS) {
             return false;
         }
