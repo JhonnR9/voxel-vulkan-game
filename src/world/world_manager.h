@@ -138,6 +138,7 @@ private:
     void schedule_fluid_locked(int32_t wx, int32_t wy, int32_t wz);
     void schedule_fluid_neighbors_locked(int32_t wx, int32_t wy, int32_t wz);
     void tick_fluids_locked();
+    void schedule_chunk_fluids_locked(const IVec3& chunk_pos, const Chunk& chunk);
     void step_fluid_locked(const IVec3& pos, uint16_t fluid_id);
 };
 

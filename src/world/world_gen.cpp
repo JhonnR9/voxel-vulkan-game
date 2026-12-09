@@ -380,9 +380,9 @@ WorldGenerator::CandidateListPtr WorldGenerator::get_tree_candidates(int32_t cx,
 }
 
 WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz) const {
-    constexpr int REGION = 512;
+    constexpr int REGION = 768;
     constexpr int SEARCH_STEP = 96;
-    constexpr int MAX_LENGTH = 1600;
+    constexpr int MAX_LENGTH = 3200;
     const int32_t origin_x = rx * REGION;
     const int32_t origin_z = rz * REGION;
 
@@ -405,7 +405,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
             }
         }
     }
-    if (source_y < settings_.water_level + 14) return std::make_shared<const std::vector<RiverPoint>>();
+    if (source_y < settings_.water_level + 10) return std::make_shared<const std::vector<RiverPoint>>();
 
     auto path = std::make_shared<std::vector<RiverPoint>>();
     path->reserve(MAX_LENGTH);
@@ -419,9 +419,9 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
         const int32_t terrain_y = current.surface_height;
         if (step > 120 && terrain_y <= settings_.water_level + 1) break;
 
-        const float progress = std::clamp(float(step) / 1050.0f, 0.0f, 1.0f);
+        const float progress = std::clamp(float(step) / 2400.0f, 0.0f, 1.0f);
         const float flow = std::pow(progress, 0.58f);
-        path->push_back({x, z, terrain_y, 1.8f + 7.0f * flow, 1.0f + 4.0f * flow});
+        path->push_back({x, z, terrain_y, 1.5f + 4.0f * flow, 0.35f + 1.15f * flow});
 
         int best = -1;
         float best_score = std::numeric_limits<float>::max();
@@ -486,7 +486,7 @@ WorldGenerator::RiverPath WorldGenerator::get_river_path(int32_t rx, int32_t rz)
 void WorldGenerator::gather_river_stamps(
     int32_t ox, int32_t oz,
     std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const {
-    constexpr int REGION = 512;
+    constexpr int REGION = 768;
     auto floor_region = [](int32_t v) {
         int32_t q = v / REGION;
         if (v < 0 && v % REGION != 0) --q;

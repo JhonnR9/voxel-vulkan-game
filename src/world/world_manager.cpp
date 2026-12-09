@@ -178,6 +178,7 @@ void WorldManager::update(const Vec3& focus_pos,
             it->second.chunk = std::move(g.chunk);
             it->second.gen_in_flight = false;
             it->second.mesh_dirty = true;
+            schedule_chunk_fluids_locked(g.pos, *it->second.chunk);
             gen_scan_needed_ = true;
             mesh_scan_needed_ = true;
         }
@@ -634,6 +635,21 @@ void WorldManager::schedule_fluid_locked(int32_t wx, int32_t wy, int32_t wz) {
     } else if (id == voxel::block_ids::lava) {
         if (lava_queued_.insert(p).second) {
             lava_queue_.push_back(p);
+        }
+    }
+}
+
+void WorldManager::schedule_chunk_fluids_locked(const IVec3& cp, const Chunk& chunk) {
+    const int32_t ox = cp.x * Chunk::SIZE_X;
+    const int32_t oy = cp.y * Chunk::SIZE_Y;
+    const int32_t oz = cp.z * Chunk::SIZE_Z;
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+            for (int x = 0; x < Chunk::SIZE_X; ++x) {
+                if (voxel::type(chunk.get_block(x, y, z)) == voxel::block_ids::water) {
+                    schedule_fluid_locked(ox + x, oy + y, oz + z);
+                }
+            }
         }
     }
 }
