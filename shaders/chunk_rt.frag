@@ -60,14 +60,14 @@ layout(set = 0, binding = 4, std430) readonly buffer ChunkRTBuffer {
 
 float compute_shadow_map(vec3 world_pos, vec3 normal, float ndotl) {
     if (ubo.shadow_params.y < 0.5) return 1.0;
-    float normal_offset = mix(0.18, 0.04, ndotl);
+    float normal_offset = mix(0.22, 0.08, ndotl);
     vec4 light_clip = ubo.light_view_proj * vec4(world_pos + normal * normal_offset, 1.0);
     vec3 proj = light_clip.xyz / light_clip.w;
     proj.xy = proj.xy * 0.5 + 0.5;
     if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) {
         return 1.0;
     }
-    float bias = max(0.00045 * (1.0 - ndotl), 0.00012);
+    float bias = max(0.00065 * (1.0 - ndotl), 0.00028);
     float ref_depth = proj.z - bias;
     float texel = ubo.shadow_params.x;
     float shadow = 0.0;
