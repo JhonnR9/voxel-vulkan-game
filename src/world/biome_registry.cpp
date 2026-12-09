@@ -112,7 +112,11 @@ void BiomeRegistry::relief_pair(float climate, const BiomeDefinition*& a, const 
             float span = b->height_anchor - a->height_anchor;
             float t = span > 0.0f ? (climate - a->height_anchor) / span : 0.0f;
             t = std::clamp(t, 0.0f, 1.0f);
+            // Use a second smooth interpolation layer before the final
+            // parameter lerps. This keeps the biome identity transition and
+            // the terrain-height transition from changing at the same rate.
             blend = t * t * (3.0f - 2.0f * t);
+            blend = blend * blend * (3.0f - 2.0f * blend);
             return;
         }
     }
