@@ -597,13 +597,12 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         const auto deposits = voxel::underground_deposits(
             settings_.world_seed, ox, oy, oz, ox + Chunk::SIZE_X, oy + Chunk::SIZE_Y, oz + Chunk::SIZE_Z);
         for (const auto& deposit : deposits) {
-            const uint16_t type = deposit.kind == voxel::DepositKind::IRON     ? voxel::block_ids::iron_ore
-                                : deposit.kind == voxel::DepositKind::COAL     ? voxel::block_ids::coal_ore
-                                : deposit.kind == voxel::DepositKind::DIAMOND  ? voxel::block_ids::diamond_ore
-                                : deposit.kind == voxel::DepositKind::GOLD     ? voxel::block_ids::gold_ore
-                                : deposit.kind == voxel::DepositKind::COPPER   ? voxel::block_ids::copper_ore
-                                : deposit.kind == voxel::DepositKind::REDSTONE ? voxel::block_ids::redstone_ore
-                                                                               : voxel::block_ids::dirt;
+            const uint16_t type = deposit.kind == voxel::DepositKind::IRON    ? voxel::block_ids::iron_ore
+                                : deposit.kind == voxel::DepositKind::COAL    ? voxel::block_ids::coal_ore
+                                : deposit.kind == voxel::DepositKind::DIAMOND ? voxel::block_ids::diamond_ore
+                                : deposit.kind == voxel::DepositKind::GOLD    ? voxel::block_ids::gold_ore
+                                : deposit.kind == voxel::DepositKind::COPPER  ? voxel::block_ids::copper_ore
+                                                                              : voxel::block_ids::dirt;
             const int min_x = std::max(0, int(std::floor(deposit.x - deposit.rx - ox)));
             const int max_x = std::min(Chunk::MAX_X, int(std::ceil(deposit.x + deposit.rx - ox)));
             const int min_y = std::max(0, int(std::floor(deposit.y - deposit.ry - oy)));

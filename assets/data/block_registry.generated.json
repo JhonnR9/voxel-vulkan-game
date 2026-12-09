@@ -1438,19 +1438,19 @@
 			]
 		},
 		{
-			"category": "ore",
-			"display_name": "Redstone Ore",
+			"category": "terrain",
+			"display_name": "Obsidian",
 			"flag_mask": 1024,
 			"flags": [
 				"solid"
 			],
 			"id": 61,
-			"name": "redstone_ore",
+			"name": "obsidian",
 			"texture_layers": {
 				"side": 72
 			},
 			"textures": {
-				"side": "redstone_ore"
+				"side": "obsidian"
 			},
 			"tint": [
 				1.0,
@@ -1502,7 +1502,7 @@
 		"torch": 38
 	},
 	"version": 1,
-	"water_texture_layer": 73,
+	"water_texture_layer": 74,
 	"texture_mapping": {
 		"cactus_side": 0,
 		"coal_ore": 1,
@@ -1576,6 +1576,7 @@
 		"lava": 69,
 		"gold_ore": 70,
 		"copper_ore": 71,
-		"redstone_ore": 72
+		"obsidian": 72,
+		"water_still": 73
 	}
 }

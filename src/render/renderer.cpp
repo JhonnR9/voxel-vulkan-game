@@ -1242,7 +1242,9 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                           float(block_reg_->diamond_ore_layer),
                           float(block_reg_->torch_layer),
                           float(std::min<size_t>(params.torches.size(), 16)));
-    ubo.extra_layers = Vec4(float(block_reg_->lava_layer), 0.0f, 0.0f, 0.0f);
+    ubo.extra_layers = Vec4(float(block_reg_->lava_layer),
+                            float(block_reg_->water_still_layer),
+                            0.0f, 0.0f);
     ubo.shadow_params = Vec4(1.0f / float(VkContext::SHADOW_MAP_SIZE),
                              ((params.shadows_enabled || use_rt_shadows) && params.lighting.sun_energy > 0.01f) ? 1.0f : 0.0f,
                              SHADOW_RADIUS, use_rt_ao ? 1.0f : 0.0f);

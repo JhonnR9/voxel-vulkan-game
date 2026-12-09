@@ -169,6 +169,7 @@ private:
         if (b & voxel::BLOCK_FLAG_OCEAN) p |= PACKED_FLAG_OCEAN;
         if (b & voxel::BLOCK_FLAG_WATERLOG) p |= PACKED_FLAG_WATERLOG;
         if (b & voxel::BLOCK_FLAG_TRANSPARENT) p |= PACKED_FLAG_TRANSPARENT;
+        p |= static_cast<uint16_t>(voxel::fluid_level(b)) << 13;
         return p;
     }
 
@@ -179,6 +180,7 @@ private:
         if (p & PACKED_FLAG_OCEAN) b |= voxel::BLOCK_FLAG_OCEAN;
         if (p & PACKED_FLAG_WATERLOG) b |= voxel::BLOCK_FLAG_WATERLOG;
         if (p & PACKED_FLAG_TRANSPARENT) b |= voxel::BLOCK_FLAG_TRANSPARENT;
+        b |= static_cast<voxel::Block>((p >> 13) & 7u) << voxel::FLUID_LEVEL_SHIFT;
         return b;
     }
 

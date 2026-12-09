@@ -15,6 +15,8 @@ constexpr Block BLOCK_FLAG_WATERLOG    = Block{1u} << 13;
 constexpr Block BLOCK_FLAG_CUTOUT      = Block{1u} << 14;
 constexpr Block BLOCK_FLAG_OCEAN       = Block{1u} << 15;
 constexpr Block BLOCK_FLAG_CROSSED     = Block{1u} << 16;
+constexpr uint32_t FLUID_LEVEL_SHIFT   = 17;
+constexpr Block FLUID_LEVEL_MASK       = Block{7u} << FLUID_LEVEL_SHIFT;
 
 constexpr uint16_t block_id(Block b) {
     return b & BLOCK_ID_MASK;
@@ -43,8 +45,21 @@ constexpr bool is_cutout(Block b) {
 }
 
 constexpr bool is_collidable(Block b) {
-    return !is_air(b) && !is_transparent(b) &&
+    return !is_air(b) && !is_transparent(b) && block_id(b) != block_ids::lava &&
            has_flag(default_block_flags(block_id(b)), BLOCK_FLAG_SOLID);
+}
+
+constexpr uint8_t fluid_level(Block b) {
+    return static_cast<uint8_t>((b & FLUID_LEVEL_MASK) >> FLUID_LEVEL_SHIFT);
+}
+
+constexpr Block with_fluid_level(Block b, uint8_t level) {
+    return (b & ~FLUID_LEVEL_MASK) | (static_cast<Block>(level & 7u) << FLUID_LEVEL_SHIFT);
+}
+
+constexpr bool is_fluid(Block b) {
+    const uint16_t id = block_id(b);
+    return id == block_ids::water || id == block_ids::lava;
 }
 
 constexpr bool is_crossed(Block b) {

@@ -42,6 +42,10 @@ void WorldManager::stop_world() {
     {
         std::lock_guard lock(map_mutex_);
         chunks_.clear();
+        water_queue_.clear();
+        lava_queue_.clear();
+        water_queued_.clear();
+        lava_queued_.clear();
     }
     {
         std::lock_guard lock(gen_done_mutex_);
@@ -378,6 +382,9 @@ void WorldManager::update(const Vec3& focus_pos,
         if (initial_loading_ && initial_rendered_count_ >= initial_target_count_) {
             initial_loading_ = false;
         }
+        if (!initial_loading_) {
+            tick_fluids_locked();
+        }
     }
 }
 
@@ -437,6 +444,8 @@ bool WorldManager::set_block(int32_t wx, int32_t wy, int32_t wz, voxel::Block bl
         if (it == chunks_.end() || !it->second.chunk) return false;
         it->second.chunk->set_block(lx, ly, lz, block);
         mark_neighbors_dirty_locked(cp, lx, ly, lz);
+        schedule_fluid_locked(wx, wy, wz);
+        schedule_fluid_neighbors_locked(wx, wy, wz);
     }
 
     if (save_service_) {
@@ -586,6 +595,235 @@ std::vector<Vec3> WorldManager::gather_nearby_torches(const Vec3& center, float 
         out.push_back(found[i].second);
     }
     return out;
+}
+
+voxel::Block WorldManager::get_block_locked(int32_t wx, int32_t wy, int32_t wz) const {
+    const IVec3 cp = world_to_chunk(wx, wy, wz);
+    if (cp.y < WORLD_MIN_CHUNK_Y || cp.y > WORLD_MAX_CHUNK_Y) return 0;
+    auto it = chunks_.find(cp);
+    if (it == chunks_.end() || !it->second.chunk) return 0;
+    return it->second.chunk->get_block(
+        wx - cp.x * Chunk::SIZE_X, wy - cp.y * Chunk::SIZE_Y, wz - cp.z * Chunk::SIZE_Z);
+}
+
+bool WorldManager::set_block_locked(int32_t wx, int32_t wy, int32_t wz, voxel::Block block) {
+    const IVec3 cp = world_to_chunk(wx, wy, wz);
+    if (cp.y < WORLD_MIN_CHUNK_Y || cp.y > WORLD_MAX_CHUNK_Y) return false;
+    if (wy <= WORLD_BEDROCK_Y) return false;
+    auto it = chunks_.find(cp);
+    if (it == chunks_.end() || !it->second.chunk) return false;
+    const int lx = wx - cp.x * Chunk::SIZE_X;
+    const int ly = wy - cp.y * Chunk::SIZE_Y;
+    const int lz = wz - cp.z * Chunk::SIZE_Z;
+    it->second.chunk->set_block(lx, ly, lz, block);
+    mark_neighbors_dirty_locked(cp, lx, ly, lz);
+    if (save_service_) {
+        save_service_->record_edit(cp, lx, ly, lz, block);
+    }
+    return true;
+}
+
+void WorldManager::schedule_fluid_locked(int32_t wx, int32_t wy, int32_t wz) {
+    const voxel::Block b = get_block_locked(wx, wy, wz);
+    const uint16_t id = voxel::type(b);
+    const IVec3 p{wx, wy, wz};
+    if (id == voxel::block_ids::water) {
+        if (water_queued_.insert(p).second) {
+            water_queue_.push_back(p);
+        }
+    } else if (id == voxel::block_ids::lava) {
+        if (lava_queued_.insert(p).second) {
+            lava_queue_.push_back(p);
+        }
+    }
+}
+
+void WorldManager::schedule_fluid_neighbors_locked(int32_t wx, int32_t wy, int32_t wz) {
+    static constexpr int dirs[6][3] = {
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
+    for (const auto& d : dirs) {
+        schedule_fluid_locked(wx + d[0], wy + d[1], wz + d[2]);
+    }
+}
+
+void WorldManager::tick_fluids_locked() {
+    const auto now = std::chrono::steady_clock::now();
+
+    if (!water_queue_.empty()) {
+        if (last_water_tick_.time_since_epoch().count() == 0 ||
+            std::chrono::duration<double>(now - last_water_tick_).count() >= 0.20) {
+            last_water_tick_ = now;
+            const size_t count = std::min<size_t>(water_queue_.size(), 256);
+            for (size_t i = 0; i < count; ++i) {
+                const IVec3 pos = water_queue_.front();
+                water_queue_.pop_front();
+                water_queued_.erase(pos);
+                step_fluid_locked(pos, voxel::block_ids::water);
+            }
+        }
+    }
+
+    if (!lava_queue_.empty()) {
+        if (last_lava_tick_.time_since_epoch().count() == 0 ||
+            std::chrono::duration<double>(now - last_lava_tick_).count() >= 1.00) {
+            last_lava_tick_ = now;
+            const size_t count = std::min<size_t>(lava_queue_.size(), 128);
+            for (size_t i = 0; i < count; ++i) {
+                const IVec3 pos = lava_queue_.front();
+                lava_queue_.pop_front();
+                lava_queued_.erase(pos);
+                step_fluid_locked(pos, voxel::block_ids::lava);
+            }
+        }
+    }
+}
+
+void WorldManager::step_fluid_locked(const IVec3& pos, uint16_t fluid_id) {
+    const voxel::Block cur = get_block_locked(pos.x, pos.y, pos.z);
+    if (voxel::type(cur) != fluid_id) return;
+
+    const int max_level = (fluid_id == voxel::block_ids::water) ? 7 : 3;
+    const uint8_t level = voxel::fluid_level(cur);
+    const voxel::Block above = get_block_locked(pos.x, pos.y + 1, pos.z);
+    const voxel::Block below = get_block_locked(pos.x, pos.y - 1, pos.z);
+
+    auto is_replaceable = [](voxel::Block b) {
+        return voxel::is_air(b) || voxel::is_crossed(b);
+    };
+
+    auto make_fluid_block = [&](uint8_t lvl) -> voxel::Block {
+        voxel::Block b = voxel::make_block(fluid_id);
+        if (fluid_id == voxel::block_ids::water) b |= voxel::BLOCK_FLAG_TRANSPARENT;
+        return voxel::with_fluid_level(b, lvl);
+    };
+
+    static constexpr int hdirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    // 1. Water + Lava interaction -> Obsidian (lava source) / Stone (flowing lava)
+    if (fluid_id == voxel::block_ids::lava) {
+        bool touches_water = (voxel::type(above) == voxel::block_ids::water);
+        for (const auto& d : hdirs) {
+            if (voxel::type(get_block_locked(pos.x + d[0], pos.y, pos.z + d[1])) == voxel::block_ids::water) {
+                touches_water = true;
+                break;
+            }
+        }
+        if (touches_water) {
+            const uint16_t solid_id = (level == 0) ? voxel::block_ids::obsidian : voxel::block_ids::stone;
+            set_block_locked(pos.x, pos.y, pos.z, voxel::make_block(solid_id));
+            schedule_fluid_neighbors_locked(pos.x, pos.y, pos.z);
+            return;
+        }
+    } else {
+        auto quench_lava = [&](int32_t lx, int32_t ly, int32_t lz) {
+            const voxel::Block lb = get_block_locked(lx, ly, lz);
+            if (voxel::type(lb) == voxel::block_ids::lava) {
+                const uint16_t solid_id = (voxel::fluid_level(lb) == 0) ? voxel::block_ids::obsidian : voxel::block_ids::stone;
+                set_block_locked(lx, ly, lz, voxel::make_block(solid_id));
+                schedule_fluid_neighbors_locked(lx, ly, lz);
+            }
+        };
+        quench_lava(pos.x, pos.y - 1, pos.z);
+        for (const auto& d : hdirs) quench_lava(pos.x + d[0], pos.y, pos.z + d[1]);
+    }
+
+    // 2. Infinite water source: >= 2 adjacent water sources over solid/source water
+    if (fluid_id == voxel::block_ids::water && level > 0) {
+        int adj_sources = 0;
+        for (const auto& d : hdirs) {
+            const voxel::Block nb = get_block_locked(pos.x + d[0], pos.y, pos.z + d[1]);
+            if (voxel::type(nb) == voxel::block_ids::water && voxel::fluid_level(nb) == 0) {
+                ++adj_sources;
+            }
+        }
+        const bool supported = voxel::is_collidable(below) ||
+            (voxel::type(below) == voxel::block_ids::water && voxel::fluid_level(below) == 0);
+        if (adj_sources >= 2 && supported) {
+            set_block_locked(pos.x, pos.y, pos.z, make_fluid_block(0));
+            schedule_fluid_locked(pos.x, pos.y, pos.z);
+            schedule_fluid_neighbors_locked(pos.x, pos.y, pos.z);
+            return;
+        }
+    }
+
+    // 3. Decay / update level for flowing fluid
+    uint8_t active_level = level;
+    if (level > 0) {
+        int expected = max_level + 1;
+        if (voxel::type(above) == fluid_id) {
+            expected = 1;
+        } else {
+            for (const auto& d : hdirs) {
+                const voxel::Block nb = get_block_locked(pos.x + d[0], pos.y, pos.z + d[1]);
+                if (voxel::type(nb) == fluid_id) {
+                    expected = std::min(expected, int(voxel::fluid_level(nb)) + 1);
+                }
+            }
+        }
+        if (expected > max_level) {
+            set_block_locked(pos.x, pos.y, pos.z, 0);
+            schedule_fluid_neighbors_locked(pos.x, pos.y, pos.z);
+            return;
+        }
+        if (expected != int(level)) {
+            active_level = static_cast<uint8_t>(expected);
+            set_block_locked(pos.x, pos.y, pos.z, make_fluid_block(active_level));
+            schedule_fluid_locked(pos.x, pos.y, pos.z);
+            schedule_fluid_neighbors_locked(pos.x, pos.y, pos.z);
+            return;
+        }
+    }
+
+    // 4. Flow downward if space below is air or replaceable plant
+    if (pos.y > WORLD_BEDROCK_Y + 1 && is_replaceable(below)) {
+        set_block_locked(pos.x, pos.y - 1, pos.z, make_fluid_block(1));
+        schedule_fluid_locked(pos.x, pos.y - 1, pos.z);
+        schedule_fluid_neighbors_locked(pos.x, pos.y - 1, pos.z);
+        return;
+    }
+
+    // 5. Spread horizontally when resting on solid or same fluid
+    const bool can_spread_from_here = (voxel::type(below) == fluid_id)
+        ? (active_level == 0)
+        : !is_replaceable(below);
+    if (!can_spread_from_here || active_level >= max_level) return;
+
+    // Minecraft-style drop-off pathfinding (up to 4 blocks)
+    auto find_drop_dist = [&](int dx, int dz) -> int {
+        for (int step = 1; step <= 4; ++step) {
+            const int32_t sx = pos.x + dx * step;
+            const int32_t sz = pos.z + dz * step;
+            const voxel::Block sb = get_block_locked(sx, pos.y, sz);
+            if (!is_replaceable(sb) && voxel::type(sb) != fluid_id) return 99;
+            const voxel::Block sbelow = get_block_locked(sx, pos.y - 1, sz);
+            if (is_replaceable(sbelow)) return step;
+        }
+        return 99;
+    };
+
+    int dir_dist[4]{99, 99, 99, 99};
+    int best_dist = 99;
+    for (int i = 0; i < 4; ++i) {
+        const voxel::Block nb = get_block_locked(pos.x + hdirs[i][0], pos.y, pos.z + hdirs[i][1]);
+        if (is_replaceable(nb)) {
+            dir_dist[i] = find_drop_dist(hdirs[i][0], hdirs[i][1]);
+            best_dist = std::min(best_dist, dir_dist[i]);
+        }
+    }
+
+    const uint8_t next_lvl = static_cast<uint8_t>(active_level + 1);
+    for (int i = 0; i < 4; ++i) {
+        if (best_dist < 99 && dir_dist[i] > best_dist) continue;
+        const int32_t nx = pos.x + hdirs[i][0];
+        const int32_t nz = pos.z + hdirs[i][1];
+        const voxel::Block nb = get_block_locked(nx, pos.y, nz);
+        if (is_replaceable(nb)) {
+            set_block_locked(nx, pos.y, nz, make_fluid_block(next_lvl));
+            schedule_fluid_locked(nx, pos.y, nz);
+            schedule_fluid_neighbors_locked(nx, pos.y, nz);
+        }
+    }
 }
 
 } // namespace vox

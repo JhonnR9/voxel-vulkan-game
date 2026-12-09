@@ -8,7 +8,7 @@
 
 namespace voxel {
 
-enum class DepositKind { IRON, COAL, DIAMOND, GOLD, COPPER, REDSTONE, DIRT };
+enum class DepositKind { IRON, COAL, DIAMOND, GOLD, COPPER, DIRT };
 
 struct UndergroundDeposit {
     DepositKind kind;
@@ -29,12 +29,11 @@ inline double triangular_ore_weight(double y, double min_y, double peak, double 
     return (max_y > peak) ? (max_y - y) / (max_y - peak) : 1.0;
 }
 
-// Finite seeded deposits form compact veins and earthy pockets with Minecraft-like
-// Y-level distributions. A bounded neighbour halo makes each voxel independent of
-// chunk generation order.
+// Finite seeded deposits form compact, spaced-out veins and earthy pockets with
+// Minecraft-like Y-level distributions.
 inline std::vector<UndergroundDeposit> underground_deposits(int64_t seed,
         double min_x, double min_y, double min_z, double max_x, double max_y, double max_z) {
-    constexpr double halo = 7.0;
+    constexpr double halo = 6.0;
     auto region = [](double p) { return static_cast<int>(std::floor(p / 16.0)); };
     std::vector<UndergroundDeposit> result;
 
@@ -74,47 +73,41 @@ inline std::vector<UndergroundDeposit> underground_deposits(int64_t seed,
                 // 1. Coal: upper/mid rock and mountains (Y: -10 .. 180, peaks at Y: 56)
                 {
                     const double w = triangular_ore_weight(mid_y, -10.0, 56.0, 180.0);
-                    if (w > 0.0) try_emit(DepositKind::COAL, 2.5, 1.5, 0.42 * w + 0.10 * (mid_y > 30.0 ? 1.0 : 0.0));
+                    if (w > 0.0) try_emit(DepositKind::COAL, 1.8, 0.9, 0.24 * w + 0.05 * (mid_y > 30.0 ? 1.0 : 0.0));
                 }
 
                 // 2. Copper: mid/shallow rock (Y: -32 .. 96, peaks at Y: 36)
                 {
                     const double w = triangular_ore_weight(mid_y, -32.0, 36.0, 96.0);
-                    if (w > 0.0) try_emit(DepositKind::COPPER, 2.3, 1.4, 0.34 * w);
+                    if (w > 0.0) try_emit(DepositKind::COPPER, 1.6, 0.85, 0.18 * w);
                 }
 
                 // 3. Iron: dual peak (underground Y: -100..44 peaking at 0, + high mountains Y: 36..180)
                 {
                     const double w_low = triangular_ore_weight(mid_y, -100.0, 0.0, 44.0);
                     const double w_high = triangular_ore_weight(mid_y, 36.0, 96.0, 180.0);
-                    const double w = std::max(w_low, w_high * 0.90);
-                    if (w > 0.0) try_emit(DepositKind::IRON, 2.0, 1.2, 0.38 * w);
+                    const double w = std::max(w_low, w_high * 0.85);
+                    if (w > 0.0) try_emit(DepositKind::IRON, 1.45, 0.75, 0.20 * w);
                 }
 
                 // 4. Gold: deep underground (Y: -124 .. 16, peaks at -48) + Badlands shallow/high (Y: 16 .. 128)
                 {
                     const double w_deep = triangular_ore_weight(mid_y, -124.0, -48.0, 16.0);
-                    if (w_deep > 0.0) try_emit(DepositKind::GOLD, 1.8, 1.0, 0.22 * w_deep);
+                    if (w_deep > 0.0) try_emit(DepositKind::GOLD, 1.30, 0.65, 0.11 * w_deep);
                     if (mid_y >= 16.0 && mid_y <= 128.0) {
-                        try_emit(DepositKind::GOLD, 2.0, 1.1, 0.26, true);
+                        try_emit(DepositKind::GOLD, 1.45, 0.70, 0.14, true);
                     }
                 }
 
-                // 5. Redstone: deep underground (Y: -125 .. -28, denser near bedrock)
-                if (mid_y >= -125.0 && mid_y <= -28.0) {
-                    const double depth_t = std::clamp((-28.0 - mid_y) / 97.0, 0.0, 1.0);
-                    try_emit(DepositKind::REDSTONE, 1.8, 1.0, 0.12 + 0.22 * depth_t);
+                // 5. Diamond: rare deep deepslate (Y: -125 .. -42, strongly peaking near bedrock)
+                if (mid_y >= -125.0 && mid_y <= -42.0) {
+                    const double depth_t = std::clamp((-42.0 - mid_y) / 83.0, 0.0, 1.0);
+                    try_emit(DepositKind::DIAMOND, 1.15, 0.55, 0.015 + 0.10 * (depth_t * depth_t));
                 }
 
-                // 6. Diamond: deep deepslate (Y: -125 .. -36, strongly peaking near bedrock)
-                if (mid_y >= -125.0 && mid_y <= -36.0) {
-                    const double depth_t = std::clamp((-36.0 - mid_y) / 89.0, 0.0, 1.0);
-                    try_emit(DepositKind::DIAMOND, 1.45, 0.85, 0.03 + 0.22 * (depth_t * depth_t));
-                }
-
-                // 7. Earthy dirt pockets in upper/mid stone
+                // 6. Earthy dirt pockets in upper/mid stone
                 if (mid_y >= -48.0 && mid_y <= 52.0) {
-                    try_emit(DepositKind::DIRT, 3.8, 2.0, 0.14);
+                    try_emit(DepositKind::DIRT, 3.2, 1.6, 0.10);
                 }
             }
         }

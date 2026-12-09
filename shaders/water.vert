@@ -8,6 +8,7 @@ layout(location = 3) in uint in_uv_layer;
 layout(location = 0) out vec3 v_world_pos;
 layout(location = 1) out vec4 v_curr_clip;
 layout(location = 2) out vec4 v_prev_clip;
+layout(location = 3) out vec3 v_normal;
 
 layout(set = 0, binding = 0) uniform SceneUBO {
     mat4 view_proj;
@@ -36,6 +37,7 @@ layout(push_constant) uniform ChunkPush {
 void main() {
     vec3 wp = in_pos + pc.chunk_offset.xyz;
     v_world_pos = wp;
+    v_normal = in_normal.xyz;
     vec4 clip = ubo.view_proj * vec4(wp, 1.0);
     v_curr_clip = vec4(clip.xy - ubo.jitter_params.xy * clip.w, clip.zw);
     v_prev_clip = ubo.prev_view_proj * vec4(wp, 1.0);

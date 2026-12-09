@@ -8,11 +8,14 @@
 #include "world_gen.h"
 #include "world_save.h"
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace vox {
@@ -118,10 +121,24 @@ private:
     bool gen_scan_needed_ = true;
     bool mesh_scan_needed_ = true;
 
+    std::deque<IVec3> water_queue_;
+    std::deque<IVec3> lava_queue_;
+    std::unordered_set<IVec3, IVec3Hash> water_queued_;
+    std::unordered_set<IVec3, IVec3Hash> lava_queued_;
+    std::chrono::steady_clock::time_point last_water_tick_{};
+    std::chrono::steady_clock::time_point last_lava_tick_{};
+
     void enqueue_generation(const IVec3& cpos, uint64_t epoch);
     void enqueue_meshing(const IVec3& cpos, uint64_t epoch, uint64_t rev, const ChunkNeighbors& neighbors);
     bool build_neighbors_locked(const IVec3& cpos, ChunkNeighbors& out) const;
     void mark_neighbors_dirty_locked(const IVec3& cpos, int lx, int ly, int lz);
+
+    voxel::Block get_block_locked(int32_t wx, int32_t wy, int32_t wz) const;
+    bool set_block_locked(int32_t wx, int32_t wy, int32_t wz, voxel::Block block);
+    void schedule_fluid_locked(int32_t wx, int32_t wy, int32_t wz);
+    void schedule_fluid_neighbors_locked(int32_t wx, int32_t wy, int32_t wz);
+    void tick_fluids_locked();
+    void step_fluid_locked(const IVec3& pos, uint16_t fluid_id);
 };
 
 } // namespace vox

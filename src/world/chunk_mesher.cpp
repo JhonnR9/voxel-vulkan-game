@@ -84,8 +84,18 @@ voxel::Block ChunkMeshBuilder::get_block(const ChunkNeighbors& n, int x, int y, 
 
 bool ChunkMeshBuilder::is_face_visible(const ChunkNeighbors& n, int x, int y, int z, voxel::Block current) {
     const voxel::Block neighbor = get_block(n, x, y, z);
-    return voxel::is_air(neighbor) ||
-           (voxel::is_collidable(current) && (voxel::is_transparent(neighbor) || voxel::is_cutout(neighbor)));
+    if (voxel::is_air(neighbor)) return true;
+    const uint16_t cur_id = voxel::type(current);
+    const uint16_t nb_id = voxel::type(neighbor);
+    if (cur_id == voxel::block_ids::water) {
+        return nb_id != voxel::block_ids::water &&
+               (voxel::is_transparent(neighbor) || voxel::is_cutout(neighbor));
+    }
+    if (cur_id == voxel::block_ids::lava) {
+        return nb_id != voxel::block_ids::lava &&
+               (voxel::is_transparent(neighbor) || voxel::is_cutout(neighbor));
+    }
+    return voxel::is_collidable(current) && (voxel::is_transparent(neighbor) || voxel::is_cutout(neighbor));
 }
 
 void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFace face, int y0, int y1) {
@@ -154,8 +164,7 @@ void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFa
         for (int v = 0; v < height; ++v) {
             for (int u = 0; u < width; ++u) {
                 const voxel::Block block = block_at(depth, u, v);
-                if (voxel::is_air(block) || voxel::is_crossed(block) ||
-                    (face != CubeFace::U && voxel::type(block) == voxel::block_ids::water)) {
+                if (voxel::is_air(block) || voxel::is_crossed(block)) {
                     continue;
                 }
                 const size_t cell = idx(u, v);
@@ -170,11 +179,14 @@ void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFa
                 if (!mask_[cell] || visited_[cell]) continue;
                 const voxel::Block block = block_at(depth, u, v);
                 const uint16_t type = voxel::type(block);
+                const uint8_t flvl = voxel::is_fluid(block) ? voxel::fluid_level(block) : 0;
                 int quad_w = 1, quad_h = 1;
 
                 while (uniform_ao(ao_[cell]) && u + quad_w < width) {
                     const size_t next = idx(u + quad_w, v);
-                    if (!mask_[next] || visited_[next] || voxel::type(block_at(depth, u + quad_w, v)) != type ||
+                    const voxel::Block nb = block_at(depth, u + quad_w, v);
+                    const uint8_t nflvl = voxel::is_fluid(nb) ? voxel::fluid_level(nb) : 0;
+                    if (!mask_[next] || visited_[next] || voxel::type(nb) != type || nflvl != flvl ||
                         ao_[next] != ao_[cell]) {
                         break;
                     }
@@ -185,7 +197,9 @@ void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFa
                 while (v + quad_h < height && can_expand) {
                     for (int k = 0; k < quad_w; ++k) {
                         const size_t next = idx(u + k, v + quad_h);
-                        if (!mask_[next] || visited_[next] || voxel::type(block_at(depth, u + k, v + quad_h)) != type ||
+                        const voxel::Block nb = block_at(depth, u + k, v + quad_h);
+                        const uint8_t nflvl = voxel::is_fluid(nb) ? voxel::fluid_level(nb) : 0;
+                        if (!mask_[next] || visited_[next] || voxel::type(nb) != type || nflvl != flvl ||
                             ao_[next] != ao_[cell]) {
                             can_expand = false;
                             break;
@@ -217,10 +231,14 @@ void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFa
                     normal = {-1, 0, 0};
                     uv_scale = {quad_w, quad_h};
                 } else if (face == CubeFace::U) {
-                    v0 = {v, depth + 1, u + quad_w};
-                    v1 = {v + quad_h, depth + 1, u + quad_w};
-                    v2 = {v + quad_h, depth + 1, u};
-                    v3 = {v, depth + 1, u};
+                    float top_y = float(depth + 1);
+                    if (flvl > 0) {
+                        top_y -= float(flvl) * (type == voxel::block_ids::water ? 0.10f : 0.20f);
+                    }
+                    v0 = {v, top_y, u + quad_w};
+                    v1 = {v + quad_h, top_y, u + quad_w};
+                    v2 = {v + quad_h, top_y, u};
+                    v3 = {v, top_y, u};
                     normal = {0, 1, 0};
                     uv_scale = {quad_h, quad_w};
                 } else if (face == CubeFace::D) {

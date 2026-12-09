@@ -152,8 +152,11 @@ void main() {
         float inclusion = smoothstep(0.025, 0.15, min(tex.g, tex.b) - tex.r);
         emission = tex.rgb * inclusion * 1.25;
     } else if (v_layer == int(ubo.extra_layers.x) && int(ubo.extra_layers.x) >= 0) {
-        float pulse = 0.85 + 0.15 * sin(ubo.fog_params.y * 2.4 + v_world_pos.x * 0.7 + v_world_pos.z * 0.7);
-        emission = tex.rgb * (1.35 * pulse);
+        float pulse = 0.85 + 0.15 * sin(ubo.fog_params.y * 2.2 + v_world_pos.x * 0.65 + v_world_pos.z * 0.65);
+        vec3 lava_lit = tex.rgb * (0.68 * pulse);
+        vec3 lava_final = mix(lava_lit, ubo.fog_color.rgb, fog_factor);
+        out_color = vec4(lava_final, 1.0);
+        return;
     }
 
     vec3 lit = albedo * (ambient * ao + direct_light * mix(1.0, ao, 0.25) + torch_light) + emission;

@@ -1151,15 +1151,15 @@
 			]
 		},
 		{
-			"category": "ore",
-			"display_name": "Redstone Ore",
+			"category": "terrain",
+			"display_name": "Obsidian",
 			"flags": [
 				"solid"
 			],
 			"id": 61,
-			"name": "redstone_ore",
+			"name": "obsidian",
 			"textures": {
-				"side": "redstone_ore"
+				"side": "obsidian"
 			},
 			"tint": [
 				1.0,

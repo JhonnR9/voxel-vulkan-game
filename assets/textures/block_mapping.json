@@ -71,5 +71,6 @@
 	"lava": 69,
 	"gold_ore": 70,
 	"copper_ore": 71,
-	"redstone_ore": 72
+	"obsidian": 72,
+	"water_still": 73
 }
