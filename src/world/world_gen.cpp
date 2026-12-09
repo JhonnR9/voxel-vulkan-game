@@ -411,6 +411,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
     path->reserve(MAX_LENGTH);
     int32_t x = source_x, z = source_z;
     int32_t previous_x = x, previous_z = z;
+    int32_t river_water_y = source_y - 1;
     float dir_x = 0.0f, dir_z = 0.0f;
     constexpr int dirs[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
 
@@ -421,7 +422,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
 
         const float progress = std::clamp(float(step) / 1050.0f, 0.0f, 1.0f);
         const float flow = std::pow(progress, 0.58f);
-        path->push_back({x, z, terrain_y, 1.8f + 7.0f * flow, 1.0f + 4.0f * flow});
+        path->push_back({x, z, terrain_y, river_water_y, 1.8f + 7.0f * flow, 1.0f + 4.0f * flow});
 
         int best = -1;
         float best_score = std::numeric_limits<float>::max();
@@ -435,9 +436,10 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
                                            nx, 0, nz);
             const float lateral = float(nh & 0xffffu) / 65535.0f;
             const float uphill = std::max(0.0f, float(next.surface_height - terrain_y));
+            const float cliff_drop = std::max(0.0f, float(terrain_y - next.surface_height - 2));
             // Downhill dominates, while heading inertia and a tiny lateral
             // perturbation create long, curved channels instead of zigzags.
-            const float score = float(next.surface_height) + uphill * 7.0f - forward * 2.0f + lateral * 0.35f;
+            const float score = float(next.surface_height) + uphill * 7.0f + cliff_drop * 9.0f - forward * 2.0f + lateral * 0.35f;
             if (score < best_score) {
                 best_score = score;
                 best = i;
@@ -452,6 +454,13 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
         previous_z = z;
         x = nx;
         z = nz;
+        // Follow the terrain profile, but limit vertical change to avoid
+        // turning a steep terrain step into a many-block vertical water wall.
+        const int32_t target_water_y = next.surface_height - 1;
+        const int32_t max_rise = river_water_y + 1;
+        const int32_t max_drop = river_water_y - 2;
+        river_water_y = std::max(settings_.water_level,
+                                 std::clamp(target_water_y, max_drop, max_rise));
         const float len = std::sqrt(float(dirs[best][0] * dirs[best][0] + dirs[best][1] * dirs[best][1]));
         dir_x = (dir_x * 0.78f) + (float(dirs[best][0]) / len) * 0.22f;
         dir_z = (dir_z * 0.78f) + (float(dirs[best][1]) / len) * 0.22f;
@@ -513,8 +522,8 @@ void WorldGenerator::gather_river_stamps(
                         if (!stamp.active || point.width > stamp.width) {
                             stamp.active = true;
                             stamp.width = point.width;
-                            stamp.bed_y = point.terrain_y - int32_t(std::round(point.depth));
-                            stamp.water_y = std::max(settings_.water_level, stamp.bed_y + 1);
+                            stamp.water_y = std::max(settings_.water_level, point.water_y);
+                            stamp.bed_y = stamp.water_y - int32_t(std::round(point.depth));
                         }
                     }
                 }

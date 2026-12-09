@@ -120,7 +120,7 @@ private:
     };
 
     struct RiverPoint {
-        int32_t x = 0, z = 0, terrain_y = 0;
+        int32_t x = 0, z = 0, terrain_y = 0, water_y = 0;
         float width = 2.0f, depth = 1.0f;
     };
     using RiverPath = std::shared_ptr<const std::vector<RiverPoint>>;
