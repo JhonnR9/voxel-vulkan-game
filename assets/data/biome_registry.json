@@ -363,7 +363,7 @@
 			"selection": {
 				"kind": "beach",
 				"height_max_offset": 2,
-				"min_influence": 0.05
+				"min_influence": 0.12
 			},
 			"rarity": 1,
 			"trees": {
@@ -654,7 +654,7 @@
 			"selection": {
 				"kind": "beach",
 				"height_max_offset": 2,
-				"min_influence": 0.05,
+				"min_influence": 0.12,
 				"climate_max": 0.27,
 				"priority": 10
 			},
