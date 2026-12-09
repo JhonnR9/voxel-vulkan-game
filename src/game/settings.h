@@ -11,6 +11,7 @@ struct GameSettings {
     bool distance_fog_enabled = true;
     float fog_start_ratio = 0.55f;
     bool vsync = true;
+    int max_fps = 0; // 0 = Unlimited
     bool shadows_enabled = true;
     int fsr_mode = static_cast<int>(FSRMode::NativeAA);
     bool use_fsr4 = true;

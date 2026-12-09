@@ -25,6 +25,7 @@ bool GameSettings::load() {
     distance_fog_enabled = j.value("distance_fog_enabled", distance_fog_enabled);
     fog_start_ratio = std::clamp(j.value("fog_start_ratio", fog_start_ratio), 0.45f, 0.75f);
     vsync = j.value("vsync", vsync);
+    max_fps = std::clamp(j.value("max_fps", max_fps), 0, 240);
     shadows_enabled = j.value("shadows_enabled", shadows_enabled);
     fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 5);
     use_fsr4 = j.value("use_fsr4", use_fsr4);
@@ -47,6 +48,7 @@ bool GameSettings::save() const {
         {"distance_fog_enabled", distance_fog_enabled},
         {"fog_start_ratio", fog_start_ratio},
         {"vsync", vsync},
+        {"max_fps", max_fps},
         {"shadows_enabled", shadows_enabled},
         {"fsr_mode", fsr_mode},
         {"use_fsr4", use_fsr4},

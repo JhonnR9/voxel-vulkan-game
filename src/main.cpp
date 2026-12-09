@@ -632,6 +632,7 @@ int main(int argc, char** argv) {
     bool distance_fog_enabled = settings.distance_fog_enabled;
     float fog_start_ratio = settings.fog_start_ratio;
     bool vsync = settings.vsync;
+    int max_fps = settings.max_fps;
     bool shadows_enabled = settings.shadows_enabled && !(settings.rt_shadows && renderer.rt_supported());
     vox::FSRMode fsr_mode = static_cast<vox::FSRMode>(settings.fsr_mode);
     bool use_fsr4 = settings.use_fsr4 && renderer.fsr4_available();
@@ -654,6 +655,7 @@ int main(int argc, char** argv) {
         settings.distance_fog_enabled = distance_fog_enabled;
         settings.fog_start_ratio = fog_start_ratio;
         settings.vsync = vsync;
+        settings.max_fps = max_fps;
         settings.shadows_enabled = shadows_enabled;
         settings.fsr_mode = int(fsr_mode);
         settings.use_fsr4 = use_fsr4;
@@ -1188,6 +1190,21 @@ int main(int argc, char** argv) {
                     renderer.set_vsync(vsync);
                     settings_changed = true;
                 }
+                static constexpr int kFpsSteps[10] = {30, 45, 60, 75, 90, 120, 144, 165, 240, 0};
+                int fps_idx = 9;
+                for (int i = 0; i < 10; ++i) {
+                    if (kFpsSteps[i] == max_fps) {
+                        fps_idx = i;
+                        break;
+                    }
+                }
+                const std::string fps_label = (max_fps <= 0) ? "Unlimited" : (std::to_string(max_fps) + " FPS");
+                const int new_fps_idx = int(std::lround(draw_slider(
+                    10, "Max FPS", float(fps_idx), 0.0f, 9.0f, 1.0f, fps_label)));
+                if (new_fps_idx != fps_idx) {
+                    max_fps = kFpsSteps[std::clamp(new_fps_idx, 0, 9)];
+                    settings_changed = true;
+                }
             } else if (settings_tab == 1) {
                 const char* fsr_names[6] = {
                     "Off (Native 100%)",
@@ -1542,6 +1559,18 @@ int main(int argc, char** argv) {
         fp.debug_chunk_borders = debug_chunk_borders;
 
         renderer.render_frame(fp);
+
+        if (max_fps > 0) {
+            const Uint64 target_ns = 1'000'000'000ull / Uint64(max_fps);
+            const Uint64 deadline = now_ticks + target_ns;
+            Uint64 cur = SDL_GetTicksNS();
+            if (cur + 1'500'000ull < deadline) {
+                SDL_DelayNS(deadline - cur - 1'500'000ull);
+            }
+            while (SDL_GetTicksNS() < deadline) {
+                // Short spin-wait for accurate frame pacing
+            }
+        }
     }
 
     if (active_save) {
