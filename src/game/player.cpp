@@ -17,6 +17,36 @@ Mat4 Player::view_matrix() const {
     return glm::lookAt(eye, eye + forward_dir(), Vec3(0.0f, 1.0f, 0.0f));
 }
 
+void Player::cycle_camera_mode() {
+    switch (camera_mode) {
+        case CameraMode::FIRST_PERSON: camera_mode = CameraMode::THIRD_PERSON_BACK; break;
+        case CameraMode::THIRD_PERSON_BACK: camera_mode = CameraMode::THIRD_PERSON_FRONT; break;
+        case CameraMode::THIRD_PERSON_FRONT: camera_mode = CameraMode::FIRST_PERSON; break;
+    }
+}
+
+Vec3 Player::camera_position(const WorldManager& world) const {
+    Vec3 eye = eye_position();
+    if (camera_mode == CameraMode::FIRST_PERSON) return eye;
+    constexpr float CAM_DIST = 4.0f;
+    Vec3 dir = (camera_mode == CameraMode::THIRD_PERSON_BACK) ? -forward_dir() : forward_dir();
+    RaycastHit hit = world.raycast(eye, dir, CAM_DIST);
+    float dist = CAM_DIST;
+    if (hit.hit) {
+        dist = std::max(0.35f, hit.distance - 0.25f);
+    }
+    return eye + dir * dist;
+}
+
+Mat4 Player::camera_view_matrix(const WorldManager& world) const {
+    Vec3 eye = eye_position();
+    if (camera_mode == CameraMode::FIRST_PERSON) {
+        return glm::lookAt(eye, eye + forward_dir(), Vec3(0.0f, 1.0f, 0.0f));
+    }
+    Vec3 cam = camera_position(world);
+    return glm::lookAt(cam, eye, Vec3(0.0f, 1.0f, 0.0f));
+}
+
 bool Player::collides_at(const Vec3& feet, const WorldManager& world) const {
     constexpr float EPS = 1e-4f;
     const int min_x = int(std::floor(feet.x - RADIUS + EPS));
@@ -118,8 +148,9 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     pitch = std::clamp(pitch - input.mouse_dy * SENS, -1.55f, 1.55f);
 
     if (double_tap_timer_ > 0.0f) double_tap_timer_ -= dt;
+    if (sprint_tap_timer_ > 0.0f) sprint_tap_timer_ -= dt;
 
-    if (input.jump_pressed) {
+    if (input.jump_pressed && input.creative_mode) {
         if (double_tap_timer_ > 0.0f) {
             mode = (mode == PlayerMode::WALK) ? PlayerMode::FLY : PlayerMode::WALK;
             double_tap_timer_ = 0.0f;
@@ -127,9 +158,28 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             double_tap_timer_ = 0.30f;
         }
     }
+    if (!input.creative_mode && mode == PlayerMode::FLY) {
+        mode = PlayerMode::WALK;
+    }
 
     if (input.toggle_noclip) {
         mode = (mode == PlayerMode::NOCLIP) ? PlayerMode::WALK : PlayerMode::NOCLIP;
+    }
+
+    // Minecraft sprint: hold Ctrl while moving forward, or double-tap W
+    if (input.forward_pressed) {
+        if (sprint_tap_timer_ > 0.0f) {
+            sprinting_ = true;
+            sprint_tap_timer_ = 0.0f;
+        } else {
+            sprint_tap_timer_ = 0.30f;
+        }
+    }
+    if (input.sprint && input.forward && !input.sneak) {
+        sprinting_ = true;
+    }
+    if (!input.forward || input.sneak) {
+        sprinting_ = false;
     }
 
     Vec3 fwd(-std::sin(yaw), 0.0f, -std::cos(yaw));
@@ -152,36 +202,83 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     if (underwater_amount < target_uw) underwater_amount = std::min(target_uw, underwater_amount + dt * 2.5f);
     else if (underwater_amount > target_uw) underwater_amount = std::max(target_uw, underwater_amount - dt * 2.5f);
 
+    sneaking = (mode == PlayerMode::WALK && input.sneak && !in_water_body);
+
     if (mode == PlayerMode::WALK) {
-        float spd = 6.0f * (input.sprint ? 2.0f : 1.0f);
-        if (in_water_body) spd *= 0.6f;
-        velocity.x = move_dir.x * spd;
-        velocity.z = move_dir.z * spd;
+        float spd = 4.317f * (sprinting_ ? 1.35f : 1.0f); // Minecraft walk ~4.3 m/s, sprint ~5.6 m/s
+        if (sneaking) spd *= 0.35f;
+        if (in_water_body) spd *= 0.65f;
+
+        float vx = move_dir.x * spd;
+        float vz = move_dir.z * spd;
+
+        // Minecraft sneak edge-guard: don't walk off ledges when sneaking on ground
+        if (sneaking && on_ground) {
+            if (std::abs(vx) > 1e-5f) {
+                Vec3 test_x = position + Vec3(vx * dt, -0.05f, 0.0f);
+                if (!collides_at(test_x, world)) vx = 0.0f;
+            }
+            if (std::abs(vz) > 1e-5f) {
+                Vec3 test_z = position + Vec3(0.0f, -0.05f, vz * dt);
+                if (!collides_at(test_z, world)) vz = 0.0f;
+            }
+        }
+
+        velocity.x = vx;
+        velocity.z = vz;
 
         if (in_water_body) {
             velocity.y -= 8.0f * dt;
             if (input.jump_held) velocity.y = 4.5f;
             velocity.y = std::max(velocity.y, -4.0f);
         } else {
-            velocity.y -= 24.0f * dt;
+            velocity.y -= 28.0f * dt;
             if (on_ground && input.jump_held) {
-                velocity.y = 8.4f;
+                velocity.y = 8.9f;
                 on_ground = false;
             }
             velocity.y = std::max(velocity.y, -50.0f);
         }
     } else {
-        float base = (mode == PlayerMode::FLY) ? 8.0f : 12.0f;
-        float spd = base * (input.sprint ? 2.5f : 1.0f);
-        velocity.x = move_dir.x * spd;
-        velocity.z = move_dir.z * spd;
+        // Minecraft-style Creative flight: Space = up, Shift = down, Ctrl/double-W = sprint
+        float base = (mode == PlayerMode::FLY) ? 10.9f : 14.0f;
+        float spd = base * (sprinting_ ? 2.0f : 1.0f);
+        float blend = std::min(1.0f, dt * 14.0f);
+        velocity.x += (move_dir.x * spd - velocity.x) * blend;
+        velocity.z += (move_dir.z * spd - velocity.z) * blend;
         float vy = 0.0f;
-        if (input.ascend || input.jump_held) vy += 1.0f;
-        if (input.descend) vy -= 1.0f;
-        velocity.y = vy * spd;
+        if (input.jump_held) vy += 1.0f;
+        if (input.sneak) vy -= 1.0f;
+        float target_vy = vy * (mode == PlayerMode::FLY ? 7.5f : spd);
+        velocity.y += (target_vy - velocity.y) * blend;
     }
 
     move_and_collide(dt, world);
+
+    // Update articulated animation state for 3rd-person Steve model
+    const float horiz_speed = glm::length(Vec2(velocity.x, velocity.z));
+    const float target_norm = std::clamp(horiz_speed / 4.317f, 0.0f, 1.4f);
+    move_speed_norm += (target_norm - move_speed_norm) * std::min(1.0f, dt * 12.0f);
+    if (horiz_speed > 0.1f) {
+        walk_phase += dt * horiz_speed * 2.2f;
+        body_yaw = yaw;
+    } else {
+        // Clamp body yaw within 45 deg of head yaw (Minecraft style)
+        float diff = std::remainder(yaw - body_yaw, 6.2831853f);
+        if (diff > 0.78f) body_yaw = yaw - 0.78f;
+        if (diff < -0.78f) body_yaw = yaw + 0.78f;
+    }
+    if (input.break_block || input.place_block) {
+        arm_swing = 1.0f;
+    } else if (arm_swing > 0.0f) {
+        arm_swing = std::max(0.0f, arm_swing - dt * 4.5f);
+    }
+
+    // Landing on ground while descending in FLY switches back to WALK (like Minecraft)
+    if (mode == PlayerMode::FLY && input.sneak && collides_at(position - Vec3(0.0f, 0.05f, 0.0f), world)) {
+        mode = PlayerMode::WALK;
+        velocity.y = 0.0f;
+    }
 
     // Footsteps
     if (mode == PlayerMode::WALK && on_ground && glm::length(Vec2(velocity.x, velocity.z)) > 0.5f && !in_water_body) {
@@ -212,24 +309,28 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     if (target_hit.hit) {
         if (input.break_block) {
             uint16_t bid = voxel::type(target_hit.block);
-            if (bid != voxel::block_ids::bedrock) {
-                if (voxel::is_crossed(target_hit.block)) {
-                    if (inv.add_item(bid, 1)) {
-                        world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
-                    }
-                } else {
-                    world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
+            if (input.creative_mode || bid != voxel::block_ids::bedrock) {
+                if (!input.creative_mode && bid != voxel::block_ids::air) {
+                    inv.add_item(bid, 1);
                 }
+                world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
             }
         } else if (input.place_block) {
             uint16_t sel = inv.selected_block_id();
             if (sel != 0) {
                 IVec3 place_pos = target_hit.block_pos + target_hit.normal;
                 voxel::Block existing = world.get_block(place_pos.x, place_pos.y, place_pos.z);
-                if (voxel::is_air(existing) || voxel::type(existing) == voxel::block_ids::water) {
+                if (voxel::is_air(existing) || voxel::is_fluid(existing)) {
                     voxel::Block nb = voxel::make_block(sel);
                     if (!voxel::is_collidable(nb) || !overlaps_player(place_pos)) {
                         world.set_block(place_pos.x, place_pos.y, place_pos.z, nb);
+                        if (!input.creative_mode) {
+                            auto& slot = inv.slot_mut(true, inv.selected_hotbar);
+                            if (slot.count > 0) {
+                                --slot.count;
+                                if (slot.count <= 0) slot.clear();
+                            }
+                        }
                     }
                 }
             }

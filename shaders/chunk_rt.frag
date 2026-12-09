@@ -243,19 +243,23 @@ void main() {
                         ubo.moon_color.rgb * (moon_diffuse * ubo.moon_color.w);
     vec3 ambient = ubo.ambient_color.rgb * ubo.ambient_color.w;
 
-    // Torch point lights
+    // Torch & lava point lights
     vec3 torch_light = vec3(0.0);
     int tcount = int(ubo.ore_layers.w);
     for (int i = 0; i < tcount; ++i) {
         vec3 to_light = ubo.torch_positions[i].xyz - v_world_pos;
         float tdist = length(to_light);
-        float radius = 18.0;
+        float radius = ubo.torch_positions[i].w > 0.0 ? ubo.torch_positions[i].w : 14.0;
         if (tdist < radius) {
-            float att = 1.0 - tdist / radius;
-            att = att * (0.55 + 0.45 * att);
+            float att = clamp(1.0 - tdist / radius, 0.0, 1.0);
+            att = att * att;
             float ndotl = max(dot(N, to_light / max(tdist, 0.001)), 0.30);
-            torch_light += vec3(1.0, 0.74, 0.40) * (att * ndotl * 2.4);
+            torch_light += vec3(1.0, 0.74, 0.40) * (att * ndotl * 1.25);
         }
+    }
+    float max_tl = max(torch_light.r, max(torch_light.g, torch_light.b));
+    if (max_tl > 0.0001) {
+        torch_light /= (1.0 + max_tl * 0.65);
     }
 
     vec3 emission = vec3(0.0);

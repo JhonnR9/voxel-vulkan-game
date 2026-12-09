@@ -32,6 +32,7 @@ bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std
     if (!font_.load(ctx_, assets_dir + "/fonts/rainyhearts.ttf", 24.0f)) return false;
     if (!create_descriptors()) return false;
     if (!create_pipelines(shaders_dir)) return false;
+    init_entity_models(assets_dir);
     create_outline_mesh();
 
     for (int i = 0; i < VkContext::MAX_FRAMES_IN_FLIGHT; ++i) {
@@ -74,6 +75,7 @@ void Renderer::shutdown() {
     ctx_.destroy_buffer(tlas_addr_buf_);
     ctx_.destroy_buffer(blas_scratch_buf_);
 
+    destroy_entity_models();
     ctx_.destroy_buffer(outline_vb_);
     ctx_.destroy_buffer(outline_ib_);
     ctx_.destroy_buffer(chunk_border_vb_);
@@ -115,6 +117,7 @@ void Renderer::shutdown() {
     destroy_pipe(fg_pipeline_);
     destroy_pipe(hiz_pipeline_);
     destroy_pipe(ui_pipeline_);
+    destroy_pipe(entity_pipeline_);
 
     auto destroy_pl = [&](VkPipelineLayout& l) {
         if (l != VK_NULL_HANDLE) vkDestroyPipelineLayout(ctx_.device, l, nullptr);
@@ -127,6 +130,7 @@ void Renderer::shutdown() {
     destroy_pl(fg_pipe_layout_);
     destroy_pl(hiz_pipe_layout_);
     destroy_pl(ui_pipe_layout_);
+    destroy_pl(entity_pipe_layout_);
 
     if (desc_pool_ != VK_NULL_HANDLE) vkDestroyDescriptorPool(ctx_.device, desc_pool_, nullptr);
     if (scene_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, scene_set_layout_, nullptr);
@@ -135,6 +139,7 @@ void Renderer::shutdown() {
     if (fg_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, fg_set_layout_, nullptr);
     if (hiz_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, hiz_set_layout_, nullptr);
     if (ui_set_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, ui_set_layout_, nullptr);
+    if (entity_tex_layout_ != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(ctx_.device, entity_tex_layout_, nullptr);
 
     font_.destroy(ctx_);
     block_icons_.destroy(ctx_);
@@ -197,15 +202,20 @@ bool Renderer::create_descriptors() {
         VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 2, b};
         if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &ui_set_layout_) != VK_SUCCESS) return false;
     }
+    {
+        VkDescriptorSetLayoutBinding b{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, 1, &b};
+        if (vkCreateDescriptorSetLayout(ctx_.device, &ci, nullptr, &entity_tex_layout_) != VK_SUCCESS) return false;
+    }
 
     VkDescriptorPoolSize sizes[5]{
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8},
-        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 40},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 8},
         {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 4}
     };
-    VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 16,
+    VkDescriptorPoolCreateInfo pci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, 32,
                                    ctx_.rt_supported ? 5u : 4u, sizes};
     if (vkCreateDescriptorPool(ctx_.device, &pci, nullptr, &desc_pool_) != VK_SUCCESS) return false;
 
@@ -359,6 +369,12 @@ bool Renderer::create_pipelines(const std::string& shaders_dir) {
         VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &ui_set_layout_, 1, &pcr};
         vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &ui_pipe_layout_);
     }
+    {
+        VkDescriptorSetLayout layouts[2] = {scene_set_layout_, entity_tex_layout_};
+        VkPushConstantRange pcr{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Mat4) + sizeof(Vec4)};
+        VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 2, layouts, 1, &pcr};
+        vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &entity_pipe_layout_);
+    }
 
     VkDynamicState dyn_states[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dyn{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dyn_states};
@@ -506,6 +522,19 @@ bool Renderer::create_pipelines(const std::string& shaders_dir) {
                               ui_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
                               false, false, VK_COMPARE_OP_ALWAYS, true, 1);
 
+    VkVertexInputBindingDescription ent_bind{0, sizeof(EntityVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription ent_attrs[3] = {
+        {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(EntityVertex, pos)},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(EntityVertex, normal)},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(EntityVertex, uv)}
+    };
+    VkPipelineVertexInputStateCreateInfo ent_vi{
+        VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nullptr, 0, 1, &ent_bind, 3, ent_attrs};
+    entity_pipeline_ = build_pipe("entity.vert.spv", "entity.frag.spv",
+                                  entity_pipe_layout_, ctx_.scene_render_pass,
+                                  ent_vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                                  true, true, VK_COMPARE_OP_LESS, false, 2);
+
     {
         auto cs_code = read_spv(shaders_dir + "/framegen.comp.spv");
         if (!cs_code.empty()) {
@@ -529,7 +558,48 @@ bool Renderer::create_pipelines(const std::string& shaders_dir) {
         }
     }
 
-    return shadow_pipeline_ && sky_pipeline_ && chunk_pipeline_ && water_pipeline_ && outline_pipeline_ && taau_pipeline_ && post_pipeline_ && fg_pipeline_ && ui_pipeline_;
+    return shadow_pipeline_ && sky_pipeline_ && chunk_pipeline_ && water_pipeline_ && outline_pipeline_ && taau_pipeline_ && post_pipeline_ && fg_pipeline_ && ui_pipeline_ && entity_pipeline_;
+}
+
+void Renderer::init_entity_models(const std::string& assets_dir) {
+    const char* tex_files[size_t(EntityModelType::COUNT)] = {
+        "/textures/entities/steve.png",
+        "/textures/entities/pig.png",
+        "/textures/entities/cow.png",
+        "/textures/entities/sheep.png",
+        "/textures/entities/spider.png",
+        "/textures/entities/skeleton.png"
+    };
+
+    for (size_t i = 0; i < size_t(EntityModelType::COUNT); ++i) {
+        auto& em = entity_models_[i];
+        em.mesh = build_entity_model(EntityModelType(i));
+        em.tex.load(ctx_, assets_dir + tex_files[i]);
+        if (!em.mesh.vertices.empty() && !em.mesh.indices.empty()) {
+            em.vb = upload_device_buffer(em.mesh.vertices.data(),
+                                         em.mesh.vertices.size() * sizeof(EntityVertex),
+                                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+            em.ib = upload_device_buffer(em.mesh.indices.data(),
+                                         em.mesh.indices.size() * sizeof(uint32_t),
+                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        }
+
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, desc_pool_, 1, &entity_tex_layout_};
+        vkAllocateDescriptorSets(ctx_.device, &ai, &em.tex_set);
+        VkDescriptorImageInfo ii{em.tex.sampler, em.tex.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, em.tex_set, 0, 0, 1,
+                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 1, &w, 0, nullptr);
+    }
+}
+
+void Renderer::destroy_entity_models() {
+    for (auto& em : entity_models_) {
+        ctx_.destroy_buffer(em.vb);
+        ctx_.destroy_buffer(em.ib);
+        em.tex.destroy(ctx_);
+        em.tex_set = VK_NULL_HANDLE;
+    }
 }
 
 void Renderer::create_outline_mesh() {
@@ -1626,6 +1696,41 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                 } else {
                     vkCmdDrawIndexed(cmd, sec.opaque_index_count, 1, sec.opaque_first_index, 0, 0);
                     culling_stats_.drawn_tris += sec_tris;
+                }
+            }
+
+            // Articulated Entities & Mobs
+            if (!params.entities.empty() && entity_pipeline_ != VK_NULL_HANDLE) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, entity_pipeline_);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, entity_pipe_layout_,
+                                        0, 1, &scene_sets_[current_frame_], 0, nullptr);
+                std::vector<Mat4> part_mats;
+                std::vector<Vec3> rots;
+                int bound_type = -1;
+                for (const auto& ep : params.entities) {
+                    const int ti = int(ep.type);
+                    if (ti < 0 || ti >= int(EntityModelType::COUNT)) continue;
+                    const auto& em = entity_models_[ti];
+                    if (em.vb.buffer == VK_NULL_HANDLE || em.ib.buffer == VK_NULL_HANDLE) continue;
+                    if (ti != bound_type) {
+                        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, entity_pipe_layout_,
+                                                1, 1, &em.tex_set, 0, nullptr);
+                        vkCmdBindVertexBuffers(cmd, 0, 1, &em.vb.buffer, &zero);
+                        vkCmdBindIndexBuffer(cmd, em.ib.buffer, 0, VK_INDEX_TYPE_UINT32);
+                        bound_type = ti;
+                    }
+                    rots.assign(ep.part_rotations.begin(), ep.part_rotations.begin() + std::min(ep.part_rotations.size(), em.mesh.parts.size()));
+                    em.mesh.compute_part_matrices(ep.world, rots, part_mats);
+                    for (size_t pi = 0; pi < em.mesh.parts.size(); ++pi) {
+                        const auto& part = em.mesh.parts[pi];
+                        if (part.index_count == 0) continue;
+                        struct EntityPush {
+                            Mat4 model;
+                            Vec4 tint;
+                        } epc{part_mats[pi], ep.tint};
+                        vkCmdPushConstants(cmd, entity_pipe_layout_, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(epc), &epc);
+                        vkCmdDrawIndexed(cmd, part.index_count, 1, part.first_index, 0, 0);
+                    }
                 }
             }
 

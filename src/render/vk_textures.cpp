@@ -524,4 +524,90 @@ float FontAtlas::measure_width(const std::string& text, float scale) const {
     return w;
 }
 
+bool EntityTexture::load(const VkContext& ctx, const std::string& png_path) {
+    std::vector<uint8_t> pixels;
+    if (!load_png_rgba(png_path, width, height, pixels)) {
+        width = 2;
+        height = 2;
+        pixels = {255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 0, 255, 255};
+    }
+
+    const VkDeviceSize byte_size = VkDeviceSize(width) * height * 4;
+    VkBufferAlloc staging = ctx.create_buffer(
+        byte_size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    void* mapped = nullptr;
+    vkMapMemory(ctx.device, staging.memory, 0, byte_size, 0, &mapped);
+    std::memcpy(mapped, pixels.data(), size_t(byte_size));
+    vkUnmapMemory(ctx.device, staging.memory);
+
+    VkImageCreateInfo ici{};
+    ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ici.imageType = VK_IMAGE_TYPE_2D;
+    ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ici.extent = {width, height, 1};
+    ici.mipLevels = 1;
+    ici.arrayLayers = 1;
+    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(ctx.device, &ici, nullptr, &image) != VK_SUCCESS) {
+        ctx.destroy_buffer(staging);
+        return false;
+    }
+
+    VkMemoryRequirements mr{};
+    vkGetImageMemoryRequirements(ctx.device, image, &mr);
+    VkMemoryAllocateInfo mai{};
+    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    mai.allocationSize = mr.size;
+    mai.memoryTypeIndex = ctx.find_memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (vkAllocateMemory(ctx.device, &mai, nullptr, &memory) != VK_SUCCESS) {
+        ctx.destroy_buffer(staging);
+        return false;
+    }
+    vkBindImageMemory(ctx.device, image, memory, 0);
+
+    ctx.transition_image_layout(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
+    {
+        VkCommandBuffer cmd = ctx.begin_single_time_commands();
+        VkBufferImageCopy reg{};
+        reg.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        reg.imageExtent = {width, height, 1};
+        vkCmdCopyBufferToImage(cmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &reg);
+        ctx.end_single_time_commands(cmd);
+    }
+    ctx.transition_image_layout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
+    ctx.destroy_buffer(staging);
+
+    VkImageViewCreateInfo ivci{};
+    ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    ivci.image = image;
+    ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    ivci.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    if (vkCreateImageView(ctx.device, &ivci, nullptr, &view) != VK_SUCCESS) return false;
+
+    VkSamplerCreateInfo sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sci.magFilter = VK_FILTER_NEAREST;
+    sci.minFilter = VK_FILTER_NEAREST;
+    sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    return vkCreateSampler(ctx.device, &sci, nullptr, &sampler) == VK_SUCCESS;
+}
+
+void EntityTexture::destroy(const VkContext& ctx) {
+    if (sampler != VK_NULL_HANDLE) vkDestroySampler(ctx.device, sampler, nullptr);
+    if (view != VK_NULL_HANDLE) vkDestroyImageView(ctx.device, view, nullptr);
+    if (image != VK_NULL_HANDLE) vkDestroyImage(ctx.device, image, nullptr);
+    if (memory != VK_NULL_HANDLE) vkFreeMemory(ctx.device, memory, nullptr);
+    sampler = VK_NULL_HANDLE;
+    view = VK_NULL_HANDLE;
+    image = VK_NULL_HANDLE;
+    memory = VK_NULL_HANDLE;
+}
+
 } // namespace vox

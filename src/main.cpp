@@ -1,5 +1,6 @@
 #include "game/audio.h"
 #include "game/day_night.h"
+#include "game/entities.h"
 #include "game/inventory.h"
 #include "game/player.h"
 #include "game/settings.h"
@@ -677,10 +678,15 @@ int main(int argc, char** argv) {
     int settings_tab = 1; // 0=Display, 1=Graphics, 2=Audio (matches settings_panel.tscn)
     int active_slider = -1;
     bool mouse_unlocked = false;
-    bool show_backpack = true;
-    bool show_creative = true;
+    bool creative_mode = true;
+    vox::CreativeTab creative_tab = vox::CreativeTab::BUILDING;
+    int creative_scroll = 0;
+    std::string creative_search;
+    bool search_focused = false;
+    std::array<vox::InventorySlot, 4> craft_grid{};
     uint16_t held_item_id = 0;
     int held_item_count = 0;
+    float hotbar_label_timer = 0.0f;
 
     std::string new_world_name = "My World";
     std::string new_world_seed = "";
@@ -691,6 +697,8 @@ int main(int argc, char** argv) {
     world.set_render_distance(6, 2);
     world.start_world(4242, nullptr);
     float menu_angle = 0.0f;
+    vox::EntityManager entities;
+    bool mobs_spawned = false;
 
     auto set_relative_mouse = [&](bool captured) {
         SDL_SetWindowRelativeMouseMode(window, captured);
@@ -718,12 +726,39 @@ int main(int argc, char** argv) {
         }
         player.velocity = {0, 0, 0};
         player.mode = vox::PlayerMode::WALK;
+        player.body_yaw = player.yaw;
+        entities.clear();
+        mobs_spawned = false;
         inventory.load_from_save(*active_save);
 
         state = AppState::PLAYING;
         mouse_unlocked = false;
         held_item_id = 0;
         held_item_count = 0;
+        for (auto& cs : craft_grid) cs.clear();
+        creative_search.clear();
+        search_focused = false;
+        creative_scroll = 0;
+        set_relative_mouse(true);
+    };
+
+    auto close_inventory = [&]() {
+        if (held_item_id != 0 && held_item_count > 0) {
+            if (!creative_mode) inventory.add_item(held_item_id, held_item_count);
+            held_item_id = 0;
+            held_item_count = 0;
+        }
+        for (auto& cs : craft_grid) {
+            if (!cs.empty()) {
+                inventory.add_item(cs.item_id, cs.count);
+                cs.clear();
+            }
+        }
+        if (search_focused) {
+            search_focused = false;
+            SDL_StopTextInput(window);
+        }
+        mouse_unlocked = false;
         set_relative_mouse(true);
     };
 
@@ -780,6 +815,11 @@ int main(int argc, char** argv) {
                 if (state == AppState::PLAYING && !mouse_unlocked) {
                     int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
                     inventory.selected_hotbar = (inventory.selected_hotbar + delta + 9) % 9;
+                    hotbar_label_timer = 2.0f;
+                } else if (state == AppState::PLAYING && mouse_unlocked && creative_mode &&
+                           creative_tab != vox::CreativeTab::SURVIVAL_INV) {
+                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
+                    creative_scroll = std::max(0, creative_scroll + delta);
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 if (ev.button.button == SDL_BUTTON_LEFT) {
@@ -788,10 +828,33 @@ int main(int argc, char** argv) {
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     rmb_clicked = true;
                     if (state == AppState::PLAYING && !mouse_unlocked) pinput.place_block = true;
+                } else if (ev.button.button == SDL_BUTTON_MIDDLE && state == AppState::PLAYING && !mouse_unlocked) {
+                    auto hit = world.raycast(player.eye_position(), player.forward_dir(), 8.0f);
+                    if (hit.hit) {
+                        const uint16_t hid = voxel::type(hit.block);
+                        int found_hb = -1;
+                        for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
+                            if (inventory.hotbar()[i].item_id == hid) { found_hb = i; break; }
+                        }
+                        if (found_hb >= 0) {
+                            inventory.selected_hotbar = found_hb;
+                            hotbar_label_timer = 2.0f;
+                        } else if (creative_mode && hid != 0) {
+                            inventory.set_slot(true, inventory.selected_hotbar, hid, 64);
+                            hotbar_label_timer = 2.0f;
+                        }
+                    }
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     active_slider = -1;
+                }
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::PLAYING && mouse_unlocked && search_focused) {
+                for (const char* p = ev.text.text; *p; ++p) {
+                    if (*p >= 32 && *p < 127 && creative_search.size() < 24) {
+                        creative_search += *p;
+                        creative_scroll = 0;
+                    }
                 }
             } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::CREATE_WORLD && editing_field != 0) {
                 if (editing_field == 1 && new_world_name.size() < 24) {
@@ -831,25 +894,46 @@ int main(int argc, char** argv) {
                     occlusion_culling = !occlusion_culling;
                     f3_combo_used = true;
                 } else if (state == AppState::PLAYING) {
-                    if (key == SDLK_F1) {
-                        mouse_unlocked = !mouse_unlocked;
-                        set_relative_mouse(!mouse_unlocked);
+                    if (mouse_unlocked && search_focused) {
+                        if (key == SDLK_BACKSPACE && !creative_search.empty()) {
+                            creative_search.pop_back();
+                            creative_scroll = 0;
+                            continue;
+                        } else if (key == SDLK_ESCAPE || key == SDLK_RETURN) {
+                            search_focused = false;
+                            SDL_StopTextInput(window);
+                            continue;
+                        }
+                        continue;
+                    }
+                    if (key == SDLK_E || key == SDLK_F1) {
+                        if (mouse_unlocked) {
+                            close_inventory();
+                        } else {
+                            mouse_unlocked = true;
+                            if (!creative_mode) creative_tab = vox::CreativeTab::SURVIVAL_INV;
+                            set_relative_mouse(false);
+                        }
                     } else if (key == SDLK_ESCAPE) {
                         if (mouse_unlocked) {
-                            mouse_unlocked = false;
-                            set_relative_mouse(true);
+                            close_inventory();
                         } else {
                             state = AppState::PAUSED;
                             set_relative_mouse(false);
                         }
                     } else if (key == SDLK_F5) {
+                        player.cycle_camera_mode();
+                    } else if (key == SDLK_F6) {
                         save_current_world();
                     } else if (key == SDLK_SPACE) {
                         pinput.jump_pressed = true;
+                    } else if (key == SDLK_W && !mouse_unlocked) {
+                        pinput.forward_pressed = true;
                     } else if (key == SDLK_F || key == SDLK_TAB) {
                         pinput.toggle_noclip = true;
                     } else if (key >= SDLK_1 && key <= SDLK_9) {
                         inventory.selected_hotbar = int(key - SDLK_1);
+                        hotbar_label_timer = 2.0f;
                     }
                 } else if (state == AppState::PAUSED && key == SDLK_ESCAPE) {
                     state = AppState::PLAYING;
@@ -870,9 +954,8 @@ int main(int argc, char** argv) {
             pinput.left = keys[SDL_SCANCODE_A];
             pinput.right = keys[SDL_SCANCODE_D];
             pinput.jump_held = keys[SDL_SCANCODE_SPACE];
-            pinput.sprint = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-            pinput.ascend = keys[SDL_SCANCODE_E];
-            pinput.descend = keys[SDL_SCANCODE_Q];
+            pinput.sprint = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+            pinput.sneak = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
         }
 
         // Update simulation & streaming
@@ -892,11 +975,18 @@ int main(int argc, char** argv) {
             if (state == AppState::PLAYING) {
                 day_night.update(dt);
                 if (!world.is_initial_loading()) {
+                    const bool is_night = day_night.state().daylight < 0.35f;
+                    if (!mobs_spawned) {
+                        entities.spawn_initial_mobs(player.position, world, active_world_info.seed, is_night);
+                        mobs_spawned = true;
+                    }
+                    pinput.creative_mode = creative_mode;
                     player.update(dt, pinput, world, inventory, audio);
+                    entities.update(dt, elapsed_time, player.position, world, is_night);
                 }
             }
-            cam_pos = player.eye_position();
-            view_mat = player.view_matrix();
+            cam_pos = player.camera_position(world);
+            view_mat = player.camera_view_matrix(world);
             world.update(player.position,
                          [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
                          [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
@@ -1384,111 +1474,362 @@ int main(int argc, char** argv) {
                 }
 
                 // Hotbar (9 slots)
+                if (hotbar_label_timer > 0.0f) hotbar_label_timer = std::max(0.0f, hotbar_label_timer - dt);
                 const float slot_sz = 48.0f, gap = 6.0f;
                 const float hb_w = 9 * slot_sz + 8 * gap + 16.0f;
                 const float hb_x = (sw - hb_w) * 0.5f;
                 const float hb_y = sh - slot_sz - 22.0f;
-                renderer.draw_rect(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, {0.07f, 0.09f, 0.13f, 0.82f});
-                renderer.draw_rect_outline(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, 2.0f, {0.30f, 0.36f, 0.48f, 0.9f});
+                if (!mouse_unlocked) {
+                    renderer.draw_rect(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, {0.07f, 0.09f, 0.13f, 0.82f});
+                    renderer.draw_rect_outline(hb_x, hb_y - 8.0f, hb_w, slot_sz + 16.0f, 2.0f, {0.30f, 0.36f, 0.48f, 0.9f});
 
-                for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
-                    float sx = hb_x + 8.0f + i * (slot_sz + gap);
-                    bool sel = (i == inventory.selected_hotbar);
-                    renderer.draw_rect(sx, hb_y, slot_sz, slot_sz,
-                                       sel ? vox::Vec4(0.25f, 0.33f, 0.46f, 0.95f) : vox::Vec4(0.14f, 0.17f, 0.22f, 0.88f));
-                    renderer.draw_rect_outline(sx, hb_y, slot_sz, slot_sz, sel ? 3.0f : 1.0f,
-                                               sel ? vox::Vec4(0.95f, 0.85f, 0.35f, 1.0f) : vox::Vec4(0.35f, 0.40f, 0.50f, 0.8f));
-                    const auto& slot = inventory.hotbar()[i];
-                    if (!slot.empty()) {
-                        renderer.draw_block_icon(sx + 6.0f, hb_y + 6.0f, slot_sz - 12.0f, slot.item_id);
-                        renderer.draw_text(sx + 4.0f, hb_y + slot_sz - 18.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
-                    }
-                    if (mouse_unlocked && lmb_clicked && mx >= sx && mx <= sx + slot_sz && my >= hb_y && my <= hb_y + slot_sz) {
-                        if (held_item_id == 0) {
-                            if (!slot.empty()) {
-                                held_item_id = slot.item_id;
-                                held_item_count = slot.count;
-                                inventory.set_slot(true, i, 0, 0);
+                    for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
+                        float sx = hb_x + 8.0f + i * (slot_sz + gap);
+                        bool sel = (i == inventory.selected_hotbar);
+                        renderer.draw_rect(sx, hb_y, slot_sz, slot_sz,
+                                           sel ? vox::Vec4(0.25f, 0.33f, 0.46f, 0.95f) : vox::Vec4(0.14f, 0.17f, 0.22f, 0.88f));
+                        renderer.draw_rect_outline(sx, hb_y, slot_sz, slot_sz, sel ? 3.0f : 1.0f,
+                                                   sel ? vox::Vec4(0.95f, 0.85f, 0.35f, 1.0f) : vox::Vec4(0.35f, 0.40f, 0.50f, 0.8f));
+                        const auto& slot = inventory.hotbar()[i];
+                        if (!slot.empty()) {
+                            renderer.draw_block_icon(sx + 6.0f, hb_y + 6.0f, slot_sz - 12.0f, slot.item_id);
+                            if (slot.count > 1) {
+                                renderer.draw_text(sx + 4.0f, hb_y + slot_sz - 18.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
                             }
-                        } else {
-                            auto prev = slot;
-                            inventory.set_slot(true, i, held_item_id, held_item_count);
-                            held_item_id = prev.item_id;
-                            held_item_count = prev.count;
+                        }
+                    }
+
+                    if (hotbar_label_timer > 0.0f) {
+                        uint16_t sel_id = inventory.selected_block_id();
+                        if (sel_id != 0) {
+                            const std::string& dname = block_reg->get(sel_id).display_name;
+                            float alpha = std::min(1.0f, hotbar_label_timer * 1.5f);
+                            float tw = renderer.measure_text(dname, 0.9f);
+                            renderer.draw_text((sw - tw) * 0.5f, hb_y - 34.0f, dname, {1.0f, 1.0f, 0.88f, alpha}, 0.9f);
                         }
                     }
                 }
 
-                // Inventory & Creative Catalog when F1 unlocked
+                // Minecraft-style Inventory & Creative Menu (E or F1)
                 if (mouse_unlocked && state == AppState::PLAYING) {
-                    if (show_backpack) {
-                        float bw = 9 * 48.0f + 8 * 6.0f + 24.0f;
-                        float bh = 3 * 48.0f + 2 * 6.0f + 46.0f;
-                        float bx = (sw - bw) * 0.5f - (show_creative ? bw * 0.55f : 0.0f);
-                        float by = sh * 0.24f;
-                        renderer.draw_rect(bx, by, bw, bh, {0.08f, 0.10f, 0.15f, 0.92f});
-                        renderer.draw_rect_outline(bx, by, bw, bh, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
-                        renderer.draw_text(bx + 12.0f, by + 8.0f, "Inventory (F1 to close)", {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
-                        for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
-                            int col = idx % 9, row = idx / 9;
-                            float sx = bx + 12.0f + col * 54.0f;
-                            float sy = by + 34.0f + row * 54.0f;
-                            renderer.draw_rect(sx, sy, 48.0f, 48.0f, {0.14f, 0.17f, 0.22f, 0.9f});
-                            renderer.draw_rect_outline(sx, sy, 48.0f, 48.0f, 1.0f, {0.35f, 0.40f, 0.50f, 0.8f});
-                            const auto& slot = inventory.backpack()[idx];
-                            if (!slot.empty()) {
-                                renderer.draw_block_icon(sx + 6.0f, sy + 6.0f, 36.0f, slot.item_id);
-                                renderer.draw_text(sx + 4.0f, sy + 30.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
+                    const bool shift_held = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_LSHIFT] ||
+                                            SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_RSHIFT];
+                    std::string hovered_tip;
+
+                    auto draw_slot_box = [&](float sx, float sy, uint16_t id, int count, bool highlight = false) {
+                        bool hov = (mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f);
+                        renderer.draw_rect(sx, sy, 48.0f, 48.0f,
+                                           highlight ? vox::Vec4(0.24f, 0.30f, 0.40f, 0.96f)
+                                                     : (hov ? vox::Vec4(0.22f, 0.27f, 0.36f, 0.95f) : vox::Vec4(0.13f, 0.16f, 0.21f, 0.95f)));
+                        renderer.draw_rect_outline(sx, sy, 48.0f, 48.0f, highlight ? 2.0f : 1.0f,
+                                                   highlight ? vox::Vec4(0.95f, 0.85f, 0.35f, 1.0f)
+                                                             : (hov ? vox::Vec4(0.65f, 0.72f, 0.85f, 0.95f) : vox::Vec4(0.32f, 0.37f, 0.46f, 0.85f)));
+                        if (id != 0 && count > 0) {
+                            renderer.draw_block_icon(sx + 6.0f, sy + 6.0f, 36.0f, id);
+                            if (count > 1) {
+                                renderer.draw_text(sx + 4.0f, sy + 30.0f, std::to_string(count), {1, 1, 1, 1}, 0.75f);
                             }
-                            if (lmb_clicked && mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f) {
-                                if (held_item_id == 0) {
-                                    if (!slot.empty()) {
-                                        held_item_id = slot.item_id;
-                                        held_item_count = slot.count;
-                                        inventory.set_slot(false, idx, 0, 0);
-                                    }
-                                } else {
-                                    auto prev = slot;
-                                    inventory.set_slot(false, idx, held_item_id, held_item_count);
-                                    held_item_id = prev.item_id;
-                                    held_item_count = prev.count;
+                            if (hov) hovered_tip = block_reg->get(id).display_name;
+                        }
+                        return hov;
+                    };
+
+                    auto handle_slot_interact = [&](vox::InventorySlot& slot, bool is_hotbar, int idx, bool allow_quick_move) {
+                        if (lmb_clicked) {
+                            if (allow_quick_move && shift_held) {
+                                inventory.quick_move(is_hotbar, idx);
+                            } else if (held_item_id == 0) {
+                                if (!slot.empty()) {
+                                    held_item_id = slot.item_id;
+                                    held_item_count = slot.count;
+                                    slot.clear();
+                                }
+                            } else if (slot.empty()) {
+                                slot.item_id = held_item_id;
+                                slot.count = held_item_count;
+                                held_item_id = 0;
+                                held_item_count = 0;
+                            } else if (slot.item_id == held_item_id) {
+                                int add = std::min(held_item_count, vox::Inventory::MAX_STACK - slot.count);
+                                slot.count += add;
+                                held_item_count -= add;
+                                if (held_item_count <= 0) held_item_id = 0;
+                            } else {
+                                std::swap(held_item_id, slot.item_id);
+                                std::swap(held_item_count, slot.count);
+                            }
+                        } else if (rmb_clicked) {
+                            if (held_item_id == 0) {
+                                if (!slot.empty()) {
+                                    int take = (slot.count + 1) / 2;
+                                    held_item_id = slot.item_id;
+                                    held_item_count = take;
+                                    slot.count -= take;
+                                    if (slot.count <= 0) slot.clear();
+                                }
+                            } else if (slot.empty()) {
+                                slot.item_id = held_item_id;
+                                slot.count = 1;
+                                --held_item_count;
+                                if (held_item_count <= 0) held_item_id = 0;
+                            } else if (slot.item_id == held_item_id && slot.count < vox::Inventory::MAX_STACK) {
+                                ++slot.count;
+                                --held_item_count;
+                                if (held_item_count <= 0) held_item_id = 0;
+                            } else {
+                                std::swap(held_item_id, slot.item_id);
+                                std::swap(held_item_count, slot.count);
+                            }
+                        }
+                    };
+
+                    // Darkened backdrop like Minecraft
+                    renderer.draw_rect(0, 0, sw, sh, {0.02f, 0.03f, 0.05f, 0.55f});
+
+                    const float win_w = 9 * 48.0f + 8 * 6.0f + 56.0f; // 536px
+                    const float win_h = 416.0f;
+                    const float wx = (sw - win_w) * 0.5f;
+                    const float wy = (sh - win_h) * 0.5f + 10.0f;
+
+                    // Top Creative Tabs (when creative_mode is active)
+                    if (creative_mode) {
+                        struct TabInfo { vox::CreativeTab tab; const char* label; uint16_t icon; };
+                        const TabInfo tabs[5] = {
+                            {vox::CreativeTab::BUILDING,     "Building",  voxel::block_ids::oak_planks},
+                            {vox::CreativeTab::NATURAL,      "Nature",    voxel::block_ids::grass},
+                            {vox::CreativeTab::FUNCTIONAL,   "Misc",      voxel::block_ids::torch},
+                            {vox::CreativeTab::SEARCH,       "Search",    voxel::block_ids::diamond_ore},
+                            {vox::CreativeTab::SURVIVAL_INV, "Inventory", voxel::block_ids::oak_log},
+                        };
+                        const float tab_w = 98.0f, tab_h = 38.0f;
+                        for (int t = 0; t < 5; ++t) {
+                            float tx = wx + 8.0f + t * (tab_w + 6.0f);
+                            float ty = wy - tab_h + 2.0f;
+                            bool active = (creative_tab == tabs[t].tab);
+                            bool hov = (mx >= tx && mx <= tx + tab_w && my >= ty && my <= ty + tab_h);
+                            renderer.draw_rect(tx, active ? ty - 4.0f : ty, tab_w, active ? tab_h + 4.0f : tab_h,
+                                               active ? vox::Vec4(0.11f, 0.14f, 0.20f, 0.98f)
+                                                      : (hov ? vox::Vec4(0.15f, 0.19f, 0.26f, 0.92f) : vox::Vec4(0.08f, 0.10f, 0.14f, 0.88f)));
+                            renderer.draw_rect_outline(tx, active ? ty - 4.0f : ty, tab_w, active ? tab_h + 4.0f : tab_h, 2.0f,
+                                                       active ? vox::Vec4(0.45f, 0.62f, 0.88f, 1.0f) : vox::Vec4(0.28f, 0.34f, 0.44f, 0.85f));
+                            renderer.draw_block_icon(tx + 6.0f, (active ? ty - 4.0f : ty) + 7.0f, 22.0f, tabs[t].icon);
+                            renderer.draw_text(tx + 32.0f, (active ? ty - 4.0f : ty) + 11.0f, tabs[t].label,
+                                               active ? vox::Vec4(1, 1, 1, 1) : vox::Vec4(0.76f, 0.82f, 0.90f, 0.9f), 0.72f);
+                            if (lmb_clicked && hov) {
+                                creative_tab = tabs[t].tab;
+                                creative_scroll = 0;
+                                if (creative_tab == vox::CreativeTab::SEARCH) {
+                                    search_focused = true;
+                                    SDL_StartTextInput(window);
+                                } else if (search_focused) {
+                                    search_focused = false;
+                                    SDL_StopTextInput(window);
                                 }
                             }
                         }
                     }
 
-                    if (show_creative) {
-                        const auto& catalog = inventory.creative_catalog();
-                        int cols = 8;
-                        int rows = int((catalog.size() + cols - 1) / cols);
-                        float cw = cols * 48.0f + (cols - 1) * 6.0f + 24.0f;
-                        float ch = rows * 48.0f + (rows - 1) * 6.0f + 46.0f;
-                        float cx = sw * 0.5f + 20.0f;
-                        float cy = sh * 0.24f;
-                        renderer.draw_rect(cx, cy, cw, ch, {0.08f, 0.10f, 0.15f, 0.92f});
-                        renderer.draw_rect_outline(cx, cy, cw, ch, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
-                        renderer.draw_text(cx + 12.0f, cy + 8.0f, "Creative Catalog", {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
-                        for (size_t i = 0; i < catalog.size(); ++i) {
-                            int col = int(i) % cols, row = int(i) / cols;
-                            float sx = cx + 12.0f + col * 54.0f;
-                            float sy = cy + 34.0f + row * 54.0f;
-                            renderer.draw_rect(sx, sy, 48.0f, 48.0f, {0.14f, 0.17f, 0.22f, 0.9f});
-                            renderer.draw_rect_outline(sx, sy, 48.0f, 48.0f, 1.0f, {0.35f, 0.40f, 0.50f, 0.8f});
-                            renderer.draw_block_icon(sx + 6.0f, sy + 6.0f, 36.0f, catalog[i]);
-                            if (lmb_clicked && mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f) {
-                                held_item_id = catalog[i];
-                                held_item_count = 64;
+                    // Main Inventory Window
+                    renderer.draw_rect(wx, wy, win_w, win_h, {0.10f, 0.13f, 0.18f, 0.96f});
+                    renderer.draw_rect_outline(wx, wy, win_w, win_h, 2.0f, {0.38f, 0.48f, 0.64f, 0.95f});
+
+                    // Mode toggle button (Creative / Survival) at top-right
+                    Button mode_btn{wx + win_w - 138.0f, wy + 8.0f, 124.0f, 24.0f,
+                                   creative_mode ? "Mode: Creative" : "Mode: Survival"};
+                    draw_button(renderer, mode_btn, mx, my);
+                    if (lmb_clicked && mode_btn.contains(mx, my)) {
+                        creative_mode = !creative_mode;
+                        creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
+                        creative_scroll = 0;
+                        if (search_focused) {
+                            search_focused = false;
+                            SDL_StopTextInput(window);
+                        }
+                    }
+
+                    const float grid_x = wx + 16.0f;
+                    const float hb_row_y = wy + win_h - 60.0f;
+
+                    if (creative_mode && creative_tab != vox::CreativeTab::SURVIVAL_INV) {
+                        // Creative Catalog View (9x5 scrollable grid)
+                        if (creative_tab == vox::CreativeTab::SEARCH) {
+                            renderer.draw_text(grid_x, wy + 12.0f, "Search Items", {0.92f, 0.95f, 1.0f, 1.0f}, 0.9f);
+                            float sbx = grid_x + 112.0f, sby = wy + 8.0f, sbw = 240.0f, sbh = 24.0f;
+                            renderer.draw_rect(sbx, sby, sbw, sbh, {0.06f, 0.08f, 0.12f, 0.98f});
+                            renderer.draw_rect_outline(sbx, sby, sbw, sbh, 1.5f,
+                                                       search_focused ? vox::Vec4(0.45f, 0.72f, 1.0f, 1.0f) : vox::Vec4(0.32f, 0.38f, 0.48f, 0.9f));
+                            std::string sdisp = creative_search.empty() ? (search_focused ? "_" : "Type to search...")
+                                                                        : (creative_search + (search_focused ? "_" : ""));
+                            renderer.draw_text(sbx + 8.0f, sby + 4.0f, sdisp,
+                                               creative_search.empty() && !search_focused ? vox::Vec4(0.5f, 0.56f, 0.65f, 0.9f)
+                                                                                          : vox::Vec4(1, 1, 1, 1), 0.78f);
+                            if (lmb_clicked) {
+                                bool hit_sb = (mx >= sbx && mx <= sbx + sbw && my >= sby && my <= sby + sbh);
+                                if (hit_sb && !search_focused) {
+                                    search_focused = true;
+                                    SDL_StartTextInput(window);
+                                } else if (!hit_sb && search_focused) {
+                                    search_focused = false;
+                                    SDL_StopTextInput(window);
+                                }
+                            }
+                        } else {
+                            const char* title = creative_tab == vox::CreativeTab::BUILDING ? "Building Blocks"
+                                              : creative_tab == vox::CreativeTab::NATURAL  ? "Natural Blocks"
+                                                                                           : "Functional & Misc";
+                            renderer.draw_text(grid_x, wy + 12.0f, title, {0.92f, 0.95f, 1.0f, 1.0f}, 0.95f);
+                        }
+
+                        const auto items = inventory.creative_items_for_tab(creative_tab, creative_search);
+                        constexpr int COLS = 9;
+                        constexpr int VIS_ROWS = 5;
+                        const int total_rows = std::max(VIS_ROWS, int((items.size() + COLS - 1) / COLS));
+                        const int max_scroll = std::max(0, total_rows - VIS_ROWS);
+                        creative_scroll = std::clamp(creative_scroll, 0, max_scroll);
+
+                        for (int r = 0; r < VIS_ROWS; ++r) {
+                            for (int c = 0; c < COLS; ++c) {
+                                const size_t item_idx = size_t(creative_scroll + r) * COLS + size_t(c);
+                                float sx = grid_x + c * 54.0f;
+                                float sy = wy + 44.0f + r * 54.0f;
+                                uint16_t bid = (item_idx < items.size()) ? items[item_idx] : 0;
+                                bool hov = draw_slot_box(sx, sy, bid, bid ? 1 : 0);
+                                if (hov && bid != 0 && lmb_clicked) {
+                                    if (shift_held) {
+                                        inventory.add_item(bid, 64);
+                                    } else if (held_item_id == bid) {
+                                        held_item_count = 64;
+                                    } else if (held_item_id == 0) {
+                                        held_item_id = bid;
+                                        held_item_count = 64;
+                                    } else {
+                                        held_item_id = 0;
+                                        held_item_count = 0;
+                                    }
+                                } else if (hov && bid != 0 && rmb_clicked) {
+                                    if (held_item_id == 0) {
+                                        held_item_id = bid;
+                                        held_item_count = 1;
+                                    } else if (held_item_id == bid && held_item_count < vox::Inventory::MAX_STACK) {
+                                        ++held_item_count;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Scrollbar on the right
+                        float sb_x = grid_x + 9 * 54.0f + 4.0f;
+                        float sb_y = wy + 44.0f;
+                        float sb_h = VIS_ROWS * 54.0f - 6.0f;
+                        renderer.draw_rect(sb_x, sb_y, 12.0f, sb_h, {0.06f, 0.08f, 0.12f, 0.9f});
+                        float knob_h = max_scroll > 0 ? std::max(28.0f, sb_h * float(VIS_ROWS) / float(total_rows)) : sb_h;
+                        float knob_y = max_scroll > 0 ? sb_y + (sb_h - knob_h) * (float(creative_scroll) / float(max_scroll)) : sb_y;
+                        renderer.draw_rect(sb_x + 1.0f, knob_y, 10.0f, knob_h, {0.42f, 0.52f, 0.68f, 0.95f});
+
+                        // Trash / Destroy Item slot (bottom-right next to hotbar)
+                        float tr_x = grid_x + 9 * 54.0f - 10.0f;
+                        float tr_y = hb_row_y;
+                        bool tr_hov = (mx >= tr_x && mx <= tr_x + 32.0f && my >= tr_y + 8.0f && my <= tr_y + 40.0f);
+                        renderer.draw_rect(tr_x, tr_y + 8.0f, 32.0f, 32.0f,
+                                           tr_hov ? vox::Vec4(0.65f, 0.18f, 0.18f, 0.95f) : vox::Vec4(0.38f, 0.14f, 0.14f, 0.9f));
+                        renderer.draw_rect_outline(tr_x, tr_y + 8.0f, 32.0f, 32.0f, 1.5f, {0.85f, 0.35f, 0.35f, 0.95f});
+                        renderer.draw_text(tr_x + 10.0f, tr_y + 15.0f, "X", {1, 1, 1, 1}, 0.85f);
+                        if (tr_hov) {
+                            hovered_tip = shift_held ? "Clear Inventory" : "Destroy Item";
+                            if (lmb_clicked) {
+                                if (shift_held) inventory.clear_all();
+                                held_item_id = 0;
+                                held_item_count = 0;
+                            }
+                        }
+                    } else {
+                        // Survival Inventory View (2x2 Crafting + 27 Backpack)
+                        renderer.draw_text(grid_x, wy + 12.0f, "Crafting & Inventory (E to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.9f);
+
+                        // 2x2 Crafting Grid
+                        const float cr_x = grid_x + 162.0f;
+                        const float cr_y = wy + 44.0f;
+                        renderer.draw_text(cr_x, cr_y - 4.0f + 108.0f, "2x2 Craft", {0.72f, 0.80f, 0.92f, 0.9f}, 0.72f);
+                        for (int i = 0; i < 4; ++i) {
+                            float sx = cr_x + (i % 2) * 54.0f;
+                            float sy = cr_y + (i / 2) * 54.0f;
+                            if (draw_slot_box(sx, sy, craft_grid[i].item_id, craft_grid[i].count)) {
+                                handle_slot_interact(craft_grid[i], false, 0, false);
+                            }
+                        }
+                        renderer.draw_text(cr_x + 114.0f, cr_y + 42.0f, "->", {0.85f, 0.90f, 1.0f, 1.0f}, 1.1f);
+
+                        const auto craft_out = inventory.evaluate_crafting(craft_grid);
+                        float out_x = cr_x + 148.0f, out_y = cr_y + 27.0f;
+                        if (draw_slot_box(out_x, out_y, craft_out.item_id, craft_out.count) && craft_out.item_id != 0 && lmb_clicked) {
+                            auto consume_one = [&]() {
+                                for (auto& cs : craft_grid) {
+                                    if (!cs.empty()) {
+                                        --cs.count;
+                                        if (cs.count <= 0) cs.clear();
+                                    }
+                                }
+                            };
+                            if (shift_held) {
+                                while (true) {
+                                    auto res = inventory.evaluate_crafting(craft_grid);
+                                    if (res.item_id == 0) break;
+                                    if (!inventory.add_item(res.item_id, res.count)) break;
+                                    consume_one();
+                                }
+                            } else if (held_item_id == 0) {
+                                held_item_id = craft_out.item_id;
+                                held_item_count = craft_out.count;
+                                consume_one();
+                            } else if (held_item_id == craft_out.item_id &&
+                                       held_item_count + craft_out.count <= vox::Inventory::MAX_STACK) {
+                                held_item_count += craft_out.count;
+                                consume_one();
+                            }
+                        }
+
+                        // 27-slot Backpack (9x3)
+                        for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
+                            int col = idx % 9, row = idx / 9;
+                            float sx = grid_x + col * 54.0f;
+                            float sy = wy + 174.0f + row * 54.0f;
+                            auto& slot = inventory.slot_mut(false, idx);
+                            if (draw_slot_box(sx, sy, slot.item_id, slot.count)) {
+                                handle_slot_interact(slot, false, idx, true);
                             }
                         }
                     }
 
-                    if (held_item_id != 0) {
-                        renderer.draw_block_icon(mx - 18.0f, my - 18.0f, 36.0f, held_item_id, 0.92f);
-                        renderer.draw_text(mx + 6.0f, my + 6.0f, std::to_string(held_item_count), {1, 1, 1, 1}, 0.8f);
-                        if (rmb_clicked) {
-                            held_item_id = 0;
-                            held_item_count = 0;
+                    // Hotbar row inside Inventory Window (shared by both Creative & Survival views)
+                    for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
+                        float sx = grid_x + i * 54.0f;
+                        auto& slot = inventory.slot_mut(true, i);
+                        if (draw_slot_box(sx, hb_row_y, slot.item_id, slot.count, i == inventory.selected_hotbar)) {
+                            handle_slot_interact(slot, true, i, true);
                         }
+                    }
+
+                    // Clicking outside the window drops/clears held item
+                    const bool inside_win = (mx >= wx && mx <= wx + win_w && my >= wy - 42.0f && my <= wy + win_h);
+                    if (!inside_win && (lmb_clicked || rmb_clicked) && held_item_id != 0) {
+                        held_item_id = 0;
+                        held_item_count = 0;
+                    }
+
+                    // Draw held item at cursor
+                    if (held_item_id != 0) {
+                        renderer.draw_block_icon(mx - 18.0f, my - 18.0f, 36.0f, held_item_id, 0.95f);
+                        if (held_item_count > 1) {
+                            renderer.draw_text(mx + 6.0f, my + 6.0f, std::to_string(held_item_count), {1, 1, 1, 1}, 0.8f);
+                        }
+                    } else if (!hovered_tip.empty()) {
+                        // Minecraft-style hover tooltip
+                        float tw = renderer.measure_text(hovered_tip, 0.78f) + 16.0f;
+                        float tx = std::min(sw - tw - 8.0f, mx + 14.0f);
+                        float ty = std::max(8.0f, my - 26.0f);
+                        renderer.draw_rect(tx, ty, tw, 24.0f, {0.06f, 0.04f, 0.10f, 0.94f});
+                        renderer.draw_rect_outline(tx, ty, tw, 24.0f, 1.5f, {0.42f, 0.20f, 0.72f, 0.95f});
+                        renderer.draw_text(tx + 8.0f, ty + 4.0f, hovered_tip, {1, 1, 1, 1}, 0.78f);
                     }
                 }
             }
@@ -1519,6 +1860,8 @@ int main(int argc, char** argv) {
                     } else if (menu_btn.contains(mx, my)) {
                         save_current_world();
                         active_save.reset();
+                        entities.clear();
+                        mobs_spawned = false;
                         renderer.clear_all_chunks();
                         world.set_render_distance(6, 2);
                         world.start_world(4242, nullptr);
@@ -1557,6 +1900,12 @@ int main(int argc, char** argv) {
         fp.occlusion_culling = occlusion_culling;
         fp.debug_wireframe = debug_wireframe;
         fp.debug_chunk_borders = debug_chunk_borders;
+        if (state == AppState::PLAYING || state == AppState::PAUSED) {
+            entities.build_render_poses(
+                player, elapsed_time,
+                player.camera_mode != vox::CameraMode::FIRST_PERSON,
+                fp.entities);
+        }
 
         renderer.render_frame(fp);
 

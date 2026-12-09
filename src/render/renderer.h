@@ -2,6 +2,7 @@
 
 #include "../core/types.h"
 #include "../game/day_night.h"
+#include "../game/entities.h"
 #include "../world/block_registry.h"
 #include "../world/chunk_mesher.h"
 #include "vk_context.h"
@@ -91,6 +92,7 @@ struct FrameRenderParams {
     bool occlusion_culling = true;
     bool debug_wireframe = false;
     bool debug_chunk_borders = false;
+    std::vector<EntityPose> entities;
 };
 
 class Renderer {
@@ -185,6 +187,7 @@ private:
     VkDescriptorSetLayout fg_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout hiz_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout entity_tex_layout_ = VK_NULL_HANDLE;
 
     std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> ubo_buffers_{};
     std::array<void*, VkContext::MAX_FRAMES_IN_FLIGHT> ubo_mapped_{};
@@ -210,6 +213,7 @@ private:
     VkPipelineLayout fg_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout hiz_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipe_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout entity_pipe_layout_ = VK_NULL_HANDLE;
 
     VkPipeline shadow_pipeline_ = VK_NULL_HANDLE;
     VkPipeline sky_pipeline_ = VK_NULL_HANDLE;
@@ -224,6 +228,16 @@ private:
     VkPipeline fg_pipeline_ = VK_NULL_HANDLE;
     VkPipeline hiz_pipeline_ = VK_NULL_HANDLE;
     VkPipeline ui_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline entity_pipeline_ = VK_NULL_HANDLE;
+
+    struct EntityGPUMesh {
+        EntityModelMesh mesh;
+        VkBufferAlloc vb;
+        VkBufferAlloc ib;
+        EntityTexture tex;
+        VkDescriptorSet tex_set = VK_NULL_HANDLE;
+    };
+    std::array<EntityGPUMesh, size_t(EntityModelType::COUNT)> entity_models_{};
 
     VkBufferAlloc outline_vb_;
     VkBufferAlloc outline_ib_;
@@ -278,6 +292,8 @@ private:
 
     bool create_descriptors();
     bool create_pipelines(const std::string& shaders_dir);
+    void init_entity_models(const std::string& assets_dir);
+    void destroy_entity_models();
     void create_outline_mesh();
     void update_post_descriptor();
     void defer_destroy(VkBufferAlloc& buf);

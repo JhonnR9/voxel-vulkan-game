@@ -54,7 +54,7 @@ void main() {
         : vec2(v_world_pos.x + v_world_pos.z, -v_world_pos.y);
     vec2 flow_dir = abs(v_normal.y) > 0.5 ? vec2(0.08, 0.06) : vec2(0.0, 0.45);
     float distortion_noise = value_noise(base_uv * 1.7 + flow_dir * time);
-    vec2 water_uv = fract(base_uv + flow_dir * time + (distortion_noise - 0.5) * 0.03);
+    vec2 water_uv = base_uv + flow_dir * time + (distortion_noise - 0.5) * 0.03;
 
     float wave_noise = value_noise((base_uv + flow_dir * time) * 2.0);
     float wave_intensity = smoothstep(0.6, 0.9, wave_noise);
