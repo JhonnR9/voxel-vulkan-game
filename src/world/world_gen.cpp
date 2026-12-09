@@ -189,7 +189,14 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float cb = pb == 1.0f ? b->plateau_cap : lerpf(fallback.plateau_cap, b->plateau_cap, pb);
     const float cap = lerpf(ca, cb, blend);
     const float ridge_amp = lerpf(a->ridge_amplitude, b->ridge_amplitude, blend);
-    float raw_height = biome_base_height + float(c.height_offset) + terrain * biome_amplitude * c.height_scale;
+    // Keep transitional terrain from turning a lowland into a narrow trench
+    // when the neighboring mountain/plateau relief contributes a larger
+    // amplitude. The unclamped noise is still used for biome-independent
+    // shaping; only its final height contribution is bounded.
+    constexpr float terrain_height_clamp = 0.72f;
+    const float bounded_terrain = std::clamp(terrain, -terrain_height_clamp, terrain_height_clamp);
+    float raw_height = biome_base_height + float(c.height_offset) +
+                       bounded_terrain * biome_amplitude * c.height_scale;
     if (cap < 0.999f) {
         const float summit_limit = biome_base_height + ridge_amp * cap;
         if (raw_height > summit_limit) {
