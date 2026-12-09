@@ -848,6 +848,28 @@ void Renderer::rebuild_tlas(const Vec3& center) {
 
 void Renderer::ensure_nearby_blas(const Vec3& center) {
     if (!ctx_.rt_supported || !pending_uploads_.empty()) return;
+    // Pass 1: Always build urgent (newly edited/replaced) chunks within RT range on the same frame
+    // so breaking/placing a block never leaves a hole in the TLAS.
+    for (auto& [cp, gm] : chunk_meshes_) {
+        if (!gm.blas_urgent || gm.blas != VK_NULL_HANDLE) continue;
+        if (gm.opaque_index_count == 0 || gm.opaque_vertex_count == 0) {
+            gm.blas_urgent = false;
+            continue;
+        }
+        Vec3 c_center(cp.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
+                      cp.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
+                      cp.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
+        if (glm::length(c_center - center) > 124.0f) {
+            gm.blas_urgent = false;
+            continue;
+        }
+        build_chunk_blas(gm);
+        gm.blas_urgent = false;
+        tlas_dirty_ = true;
+        tlas_urgent_ = true;
+    }
+
+    // Pass 2: Incrementally build up to 8 remaining nearby chunks when enabling RT or moving
     int built = 0;
     constexpr int MAX_BLAS_PER_FRAME = 8;
     for (auto& [cp, gm] : chunk_meshes_) {
@@ -957,12 +979,14 @@ void Renderer::upload_chunk_mesh(const IVec3& cpos, const ChunkMeshData& mesh) {
         gm.water_index_count = uint32_t(mesh.water_indices.size());
     }
 
-    chunk_meshes_[cpos] = std::move(gm);
-    chunk_grid_dirty_ = true;
     Vec3 c_center(cpos.x * Chunk::SIZE_X + Chunk::SIZE_X * 0.5f,
                   cpos.y * Chunk::SIZE_Y + Chunk::SIZE_Y * 0.5f,
                   cpos.z * Chunk::SIZE_Z + Chunk::SIZE_Z * 0.5f);
-    if (!has_tlas_center_ || glm::length(c_center - last_tlas_center_) <= 128.0f) {
+    const bool in_rt_range = !has_tlas_center_ || glm::length(c_center - last_tlas_center_) <= 128.0f;
+    gm.blas_urgent = ctx_.rt_supported && in_rt_range;
+    chunk_meshes_[cpos] = std::move(gm);
+    chunk_grid_dirty_ = true;
+    if (in_rt_range) {
         tlas_dirty_ = true;
         tlas_urgent_ = true;
     }
@@ -1115,6 +1139,18 @@ void Renderer::render_frame(const FrameRenderParams& params) {
     if (tlas_cooldown_ > 0) --tlas_cooldown_;
     const bool any_rt_requested = params.rt_shadows || params.rt_reflections || params.rt_ao;
     if (ctx_.rt_supported && any_rt_requested) {
+        // Flush pending chunk uploads before building BLAS/TLAS so edited chunks are
+        // immediately present in the TLAS on the very same frame (prevents 1-frame flash).
+        if (!pending_uploads_.empty()) {
+            VkCommandBuffer up_cmd = ctx_.begin_single_time_commands();
+            for (auto& pu : pending_uploads_) {
+                VkBufferCopy copy{0, 0, pu.size};
+                vkCmdCopyBuffer(up_cmd, pu.staging.buffer, pu.dst_buffer, 1, &copy);
+                defer_destroy(pu.staging);
+            }
+            pending_uploads_.clear();
+            ctx_.end_single_time_commands(up_cmd);
+        }
         ensure_nearby_blas(params.camera_pos);
         const bool tlas_due = tlas_urgent_ || (tlas_dirty_ && tlas_cooldown_ == 0);
         if (tlas_ == VK_NULL_HANDLE || tlas_due || !has_tlas_center_ ||

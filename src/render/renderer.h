@@ -135,6 +135,7 @@ private:
         VkDeviceAddress blas_addr = 0;
         VkDeviceAddress vb_addr = 0;
         VkDeviceAddress ib_addr = 0;
+        bool blas_urgent = false;
 
         VkBufferAlloc water_vb;
         VkBufferAlloc water_ib;
