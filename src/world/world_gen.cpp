@@ -380,7 +380,7 @@ WorldGenerator::CandidateListPtr WorldGenerator::get_tree_candidates(int32_t cx,
 }
 
 WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz) const {
-    constexpr int REGION = 768;
+    constexpr int REGION = 512;
     constexpr int SEARCH_STEP = 96;
     constexpr int MAX_LENGTH = 3200;
     const int32_t origin_x = rx * REGION;
@@ -421,7 +421,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
 
         const float progress = std::clamp(float(step) / 2400.0f, 0.0f, 1.0f);
         const float flow = std::pow(progress, 0.58f);
-        path->push_back({x, z, terrain_y, 1.5f + 4.0f * flow, 0.35f + 1.15f * flow});
+        path->push_back({x, z, terrain_y, 3.0f + 5.0f * flow, 0.35f + 1.15f * flow});
 
         int best = -1;
         float best_score = std::numeric_limits<float>::max();
@@ -486,7 +486,7 @@ WorldGenerator::RiverPath WorldGenerator::get_river_path(int32_t rx, int32_t rz)
 void WorldGenerator::gather_river_stamps(
     int32_t ox, int32_t oz,
     std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const {
-    constexpr int REGION = 768;
+    constexpr int REGION = 512;
     auto floor_region = [](int32_t v) {
         int32_t q = v / REGION;
         if (v < 0 && v % REGION != 0) --q;
@@ -514,7 +514,7 @@ void WorldGenerator::gather_river_stamps(
                             stamp.active = true;
                             stamp.width = point.width;
                             const auto local_terrain = TerrainSampler::sample(settings_, ox + lx, oz + lz);
-                            stamp.water_y = local_terrain.surface_height;
+                            stamp.water_y = local_terrain.surface_height - 1;
                             stamp.bed_y = stamp.water_y - int32_t(std::round(point.depth));
                         }
                     }
