@@ -6,6 +6,7 @@
 #include "underground_deposits.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace vox {
 namespace {
@@ -378,6 +379,150 @@ WorldGenerator::CandidateListPtr WorldGenerator::get_tree_candidates(int32_t cx,
     return calculated;
 }
 
+WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz) const {
+    constexpr int REGION = 512;
+    constexpr int SEARCH_STEP = 96;
+    constexpr int MAX_LENGTH = 1600;
+    const int32_t origin_x = rx * REGION;
+    const int32_t origin_z = rz * REGION;
+
+    // Choose one high, deterministic source per macro-region. The small
+    // search grid avoids placing every source on the exact region center.
+    int32_t source_x = origin_x + REGION / 2;
+    int32_t source_z = origin_z + REGION / 2;
+    int32_t source_y = WORLD_BEDROCK_Y;
+    for (int gz = 64; gz < REGION - 32; gz += SEARCH_STEP) {
+        for (int gx = 64; gx < REGION - 32; gx += SEARCH_STEP) {
+            const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x524956455253ULL,
+                                          rx * 31 + gx, 0, rz * 37 + gz);
+            const int32_t x = origin_x + gx + int32_t(h % 33) - 16;
+            const int32_t z = origin_z + gz + int32_t((h >> 8) % 33) - 16;
+            const auto sample = TerrainSampler::sample(settings_, x, z);
+            if (sample.surface_height > source_y) {
+                source_x = x;
+                source_z = z;
+                source_y = sample.surface_height;
+            }
+        }
+    }
+    if (source_y < settings_.water_level + 14) return std::make_shared<const std::vector<RiverPoint>>();
+
+    auto path = std::make_shared<std::vector<RiverPoint>>();
+    path->reserve(MAX_LENGTH);
+    int32_t x = source_x, z = source_z;
+    int32_t previous_x = x, previous_z = z;
+    float dir_x = 0.0f, dir_z = 0.0f;
+    constexpr int dirs[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+
+    for (int step = 0; step < MAX_LENGTH; ++step) {
+        const auto current = TerrainSampler::sample(settings_, x, z);
+        const int32_t terrain_y = current.surface_height;
+        if (step > 120 && terrain_y <= settings_.water_level + 1) break;
+
+        const float progress = std::clamp(float(step) / 1050.0f, 0.0f, 1.0f);
+        const float flow = std::pow(progress, 0.58f);
+        path->push_back({x, z, terrain_y, 1.8f + 7.0f * flow, 1.0f + 4.0f * flow});
+
+        int best = -1;
+        float best_score = std::numeric_limits<float>::max();
+        for (int i = 0; i < 8; ++i) {
+            const int32_t nx = x + dirs[i][0];
+            const int32_t nz = z + dirs[i][1];
+            if (nx == previous_x && nz == previous_z) continue;
+            const auto next = TerrainSampler::sample(settings_, nx, nz);
+            const float forward = float(dirs[i][0]) * dir_x + float(dirs[i][1]) * dir_z;
+            const uint64_t nh = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x52495645524EULL,
+                                           nx, 0, nz);
+            const float lateral = float(nh & 0xffffu) / 65535.0f;
+            const float uphill = std::max(0.0f, float(next.surface_height - terrain_y));
+            // Downhill dominates, while heading inertia and a tiny lateral
+            // perturbation create long, curved channels instead of zigzags.
+            const float score = float(next.surface_height) + uphill * 7.0f - forward * 2.0f + lateral * 0.35f;
+            if (score < best_score) {
+                best_score = score;
+                best = i;
+            }
+        }
+        if (best < 0) break;
+        const int32_t nx = x + dirs[best][0];
+        const int32_t nz = z + dirs[best][1];
+        const auto next = TerrainSampler::sample(settings_, nx, nz);
+        if (step > 120 && next.surface_height > terrain_y + 2) break;
+        previous_x = x;
+        previous_z = z;
+        x = nx;
+        z = nz;
+        const float len = std::sqrt(float(dirs[best][0] * dirs[best][0] + dirs[best][1] * dirs[best][1]));
+        dir_x = (dir_x * 0.78f) + (float(dirs[best][0]) / len) * 0.22f;
+        dir_z = (dir_z * 0.78f) + (float(dirs[best][1]) / len) * 0.22f;
+    }
+
+    if (path->size() < 120) path->clear();
+    return path;
+}
+
+WorldGenerator::RiverPath WorldGenerator::get_river_path(int32_t rx, int32_t rz) const {
+    const ChunkKey key{rx, rz};
+    const size_t si = (size_t(rx * 73856093) ^ size_t(rz * 19349663)) & (RIVER_SHARDS - 1);
+    auto& shard = river_shards_[si];
+    {
+        std::lock_guard lock(shard.mutex);
+        auto found = shard.cache.find(key);
+        if (found != shard.cache.end()) return found->second;
+    }
+    auto calculated = calc_river_path(rx, rz);
+    std::lock_guard lock(shard.mutex);
+    auto raced = shard.cache.find(key);
+    if (raced != shard.cache.end()) return raced->second;
+    while (shard.cache.size() >= MAX_RIVER_PER_SHARD) {
+        shard.cache.erase(shard.order.front());
+        shard.order.pop_front();
+    }
+    shard.order.push_back(key);
+    shard.cache.emplace(key, calculated);
+    return calculated;
+}
+
+void WorldGenerator::gather_river_stamps(
+    int32_t ox, int32_t oz,
+    std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const {
+    constexpr int REGION = 512;
+    auto floor_region = [](int32_t v) {
+        int32_t q = v / REGION;
+        if (v < 0 && v % REGION != 0) --q;
+        return q;
+    };
+    const int32_t center_rx = floor_region(ox + Chunk::SIZE_X / 2);
+    const int32_t center_rz = floor_region(oz + Chunk::SIZE_Z / 2);
+    for (int drx = -1; drx <= 1; ++drx) {
+        for (int drz = -1; drz <= 1; ++drz) {
+            const auto path = get_river_path(center_rx + drx, center_rz + drz);
+            for (const auto& point : *path) {
+                if (point.x < ox - 10 || point.x >= ox + Chunk::SIZE_X + 10 ||
+                    point.z < oz - 10 || point.z >= oz + Chunk::SIZE_Z + 10) continue;
+                const int min_x = std::max(0, int(std::floor(float(point.x - point.width) - ox)));
+                const int max_x = std::min(Chunk::MAX_X, int(std::ceil(float(point.x + point.width) - ox)));
+                const int min_z = std::max(0, int(std::floor(float(point.z - point.width) - oz)));
+                const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(float(point.z + point.width) - oz)));
+                for (int lz = min_z; lz <= max_z; ++lz) {
+                    for (int lx = min_x; lx <= max_x; ++lx) {
+                        const float dx = float(ox + lx - point.x);
+                        const float dz = float(oz + lz - point.z);
+                        if (dx * dx + dz * dz > point.width * point.width) continue;
+                        auto& stamp = out[lz * Chunk::SIZE_X + lx];
+                        if (!stamp.active || point.width > stamp.width) {
+                            stamp.active = true;
+                            stamp.width = point.width;
+                            stamp.bed_y = point.terrain_y - int32_t(std::round(point.depth));
+                            stamp.water_y = std::max(settings_.water_level, stamp.bed_y + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) const {
     auto chunk = std::make_shared<Chunk>();
     const int32_t ox = chunk_pos.x * Chunk::SIZE_X;
@@ -389,6 +534,8 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
     auto col = [&](int x, int z) -> const ColumnGenerationData& {
         return (*columns)[z * Chunk::SIZE_X + x];
     };
+    std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z> river_stamps{};
+    gather_river_stamps(ox, oz, river_stamps);
 
     // 2. Early-out for pure-air sky chunks well above terrain & tree canopies
     int32_t max_surface_y = WORLD_BEDROCK_Y;
@@ -755,6 +902,32 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
                 if (y >= 0 && y < Chunk::SIZE_Y && voxel::is_air(chunk->get_block(x, y, z))) {
                     chunk->set_block(x, y, z, voxel::make_block(plant.block));
                 }
+            }
+        }
+    }
+
+    // 8. Hydrology layer. Rivers are applied after terrain, caves, ores and
+    // vegetation so the channel remains continuous and cannot be reopened by
+    // a later surface pass.
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
+            if (!river.active) continue;
+            const int bed_y = river.bed_y;
+            const int water_y = std::max(river.water_y, bed_y + 1);
+            for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                const int wy = oy + y;
+                if (wy <= bed_y || wy <= WORLD_BEDROCK_Y) continue;
+                if (wy <= water_y) {
+                    chunk->set_block(x, y, z, voxel::make_block(
+                        voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
+                } else {
+                    chunk->set_block(x, y, z, 0);
+                }
+            }
+            const int bed_local = bed_y - oy;
+            if (bed_local >= 0 && bed_local < Chunk::SIZE_Y) {
+                chunk->set_block(x, bed_local, z, voxel::make_block(voxel::block_ids::sand));
             }
         }
     }

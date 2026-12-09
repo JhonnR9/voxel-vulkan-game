@@ -119,10 +119,35 @@ private:
         std::deque<ChunkKey> order;
     };
 
+    struct RiverPoint {
+        int32_t x = 0, z = 0, terrain_y = 0;
+        float width = 2.0f, depth = 1.0f;
+    };
+    using RiverPath = std::shared_ptr<const std::vector<RiverPoint>>;
+    struct RiverShard {
+        std::mutex mutex;
+        std::unordered_map<ChunkKey, RiverPath, ChunkKeyHash> cache;
+        std::deque<ChunkKey> order;
+    };
+
+    struct RiverStamp {
+        bool active = false;
+        int32_t bed_y = 0;
+        int32_t water_y = 0;
+        float width = 0.0f;
+    };
+
     mutable std::array<TreeShard, TREE_SHARDS> tree_shards_;
+    static constexpr size_t RIVER_SHARDS = 16;
+    static constexpr size_t MAX_RIVER_PER_SHARD = 24;
+    mutable std::array<RiverShard, RIVER_SHARDS> river_shards_;
 
     CandidateListPtr get_tree_candidates(int32_t cx, int32_t cz) const;
     CandidateList calc_tree_candidates(int32_t cx, int32_t cz) const;
+    RiverPath get_river_path(int32_t rx, int32_t rz) const;
+    RiverPath calc_river_path(int32_t rx, int32_t rz) const;
+    void gather_river_stamps(int32_t ox, int32_t oz,
+                             std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const;
 };
 
 } // namespace vox
