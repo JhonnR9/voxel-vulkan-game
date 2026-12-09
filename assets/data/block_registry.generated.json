@@ -1369,6 +1369,95 @@
 				1.0,
 				1.0
 			]
+		},
+		{
+			"category": "liquid",
+			"display_name": "Lava",
+			"flag_mask": 5120,
+			"flags": [
+				"solid",
+				"emissive"
+			],
+			"id": 58,
+			"name": "lava",
+			"texture_layers": {
+				"side": 69
+			},
+			"textures": {
+				"side": "lava"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Gold Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 59,
+			"name": "gold_ore",
+			"texture_layers": {
+				"side": 70
+			},
+			"textures": {
+				"side": "gold_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Copper Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 60,
+			"name": "copper_ore",
+			"texture_layers": {
+				"side": 71
+			},
+			"textures": {
+				"side": "copper_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Redstone Ore",
+			"flag_mask": 1024,
+			"flags": [
+				"solid"
+			],
+			"id": 61,
+			"name": "redstone_ore",
+			"texture_layers": {
+				"side": 72
+			},
+			"textures": {
+				"side": "redstone_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
 		}
 	],
 	"texture_layers": {
@@ -1413,7 +1502,7 @@
 		"torch": 38
 	},
 	"version": 1,
-	"water_texture_layer": 69,
+	"water_texture_layer": 73,
 	"texture_mapping": {
 		"cactus_side": 0,
 		"coal_ore": 1,
@@ -1483,6 +1572,10 @@
 		"lily_of_the_valley": 65,
 		"deadbush": 66,
 		"mushroom_red": 67,
-		"mushroom_brown": 68
+		"mushroom_brown": 68,
+		"lava": 69,
+		"gold_ore": 70,
+		"copper_ore": 71,
+		"redstone_ore": 72
 	}
 }

@@ -482,11 +482,16 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
                                 const float ty = float(ly) / float(CaveNoiseGenerator::STEP);
                                 const CaveSample s = CaveNoiseGenerator::trilinear(grid, cx, cy, cz, tx, ty, tz);
                                 const int idx = x + Chunk::SIZE_X * (y + Chunk::SIZE_Y * z);
-                                lush_field[idx] = s.lush;
+                                const CaveProfile& profile = c.definition ? c.definition->caves : CaveProfile{};
+                                lush_field[idx] = s.lush + profile.lush_bias;
 
-                                if (CaveNoiseGenerator::should_carve(s, wy, c.surface_height, c.water_level)) {
-                                    // Shallow underground water pools in the deepest caverns
-                                    if (wy <= WORLD_BEDROCK_Y + 14 && wy > WORLD_BEDROCK_Y + 4 && s.cheese > 0.36f) {
+                                if (CaveNoiseGenerator::should_carve(s, wy, c.surface_height, c.water_level, profile)) {
+                                    // Deep lava aquifers in caverns below the biome's lava level, or occasional water pools
+                                    const float lava_thresh = 0.14f - 0.14f * std::clamp(profile.lava_chance, 0.0f, 2.0f);
+                                    if (profile.lava_chance > 0.0f && wy > WORLD_BEDROCK_Y + 4 && wy <= profile.lava_level &&
+                                        s.aquifer > lava_thresh) {
+                                        chunk->set_block(x, y, z, voxel::make_block(voxel::block_ids::lava));
+                                    } else if (wy <= WORLD_BEDROCK_Y + 14 && wy > WORLD_BEDROCK_Y + 4 && s.cheese > 0.42f) {
                                         chunk->set_block(x, y, z, voxel::make_block(voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
                                     } else {
                                         chunk->set_block(x, y, z, 0);
@@ -578,13 +583,27 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
 
     // 4. Ore generation
     {
+        auto is_air_exposed = [&](int lx, int ly, int lz) {
+            const int dirs[6][3] = {{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+            for (const auto& d : dirs) {
+                const int nx = lx + d[0], ny = ly + d[1], nz = lz + d[2];
+                if (nx < 0 || nx >= Chunk::SIZE_X || ny < 0 || ny >= Chunk::SIZE_Y || nz < 0 || nz >= Chunk::SIZE_Z) continue;
+                const uint16_t nb = voxel::type(chunk->get_block(nx, ny, nz));
+                if (nb == voxel::block_ids::air || nb == voxel::block_ids::water || nb == voxel::block_ids::lava) return true;
+            }
+            return false;
+        };
+
         const auto deposits = voxel::underground_deposits(
             settings_.world_seed, ox, oy, oz, ox + Chunk::SIZE_X, oy + Chunk::SIZE_Y, oz + Chunk::SIZE_Z);
         for (const auto& deposit : deposits) {
-            const uint16_t type = deposit.kind == voxel::DepositKind::IRON ? voxel::block_ids::iron_ore
-                                : deposit.kind == voxel::DepositKind::COAL ? voxel::block_ids::coal_ore
-                                : deposit.kind == voxel::DepositKind::DIAMOND ? voxel::block_ids::diamond_ore
-                                                                              : voxel::block_ids::dirt;
+            const uint16_t type = deposit.kind == voxel::DepositKind::IRON     ? voxel::block_ids::iron_ore
+                                : deposit.kind == voxel::DepositKind::COAL     ? voxel::block_ids::coal_ore
+                                : deposit.kind == voxel::DepositKind::DIAMOND  ? voxel::block_ids::diamond_ore
+                                : deposit.kind == voxel::DepositKind::GOLD     ? voxel::block_ids::gold_ore
+                                : deposit.kind == voxel::DepositKind::COPPER   ? voxel::block_ids::copper_ore
+                                : deposit.kind == voxel::DepositKind::REDSTONE ? voxel::block_ids::redstone_ore
+                                                                               : voxel::block_ids::dirt;
             const int min_x = std::max(0, int(std::floor(deposit.x - deposit.rx - ox)));
             const int max_x = std::min(Chunk::MAX_X, int(std::ceil(deposit.x + deposit.rx - ox)));
             const int min_y = std::max(0, int(std::floor(deposit.y - deposit.ry - oy)));
@@ -593,12 +612,21 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
             const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(deposit.z + deposit.rz - oz)));
             for (int z = min_z; z <= max_z; ++z) {
                 for (int x = min_x; x <= max_x; ++x) {
+                    const auto& c = col(x, z);
+                    if (deposit.badlands_only && (!c.definition || c.definition->name != "badlands")) continue;
+                    const int min_depth = (deposit.kind == voxel::DepositKind::COAL || deposit.kind == voxel::DepositKind::COPPER) ? 4 : 10;
                     for (int y = min_y; y <= max_y; ++y) {
                         const int wy = oy + y;
-                        if (wy <= WORLD_BEDROCK_Y || col(x, z).surface_height - wy < 12) continue;
+                        if (wy <= WORLD_BEDROCK_Y || c.surface_height - wy < min_depth) continue;
                         const uint16_t host = voxel::type(chunk->get_block(x, y, z));
                         if (host != voxel::block_ids::stone && host != voxel::block_ids::deepslate) continue;
                         if (deposit.contains(ox + x + 0.5, wy + 0.5, oz + z + 0.5)) {
+                            // Minecraft-style reduced air exposure for diamonds
+                            if (deposit.kind == voxel::DepositKind::DIAMOND && is_air_exposed(x, y, z)) {
+                                if ((leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0xD1A30DULL, ox + x, wy, oz + z) % 100) < 65) {
+                                    continue;
+                                }
+                            }
                             chunk->set_block(x, y, z, voxel::make_block(type));
                         }
                     }

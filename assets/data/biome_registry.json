@@ -143,7 +143,16 @@
 					}
 				]
 			},
-			"rarity": 1
+			"rarity": 1,
+			"caves": {
+				"cheese_threshold": 0.49,
+				"spaghetti_threshold": 0.014,
+				"noodle_threshold": 0.005,
+				"lush_bias": -0.05,
+				"lava_chance": 1.4,
+				"lava_level": -110,
+				"allow_surface_openings": true
+			}
 		},
 		{
 			"id": 11,
@@ -216,6 +225,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.52,
+				"spaghetti_threshold": 0.012,
+				"noodle_threshold": 0.0045,
+				"lush_bias": 0.0,
+				"lava_chance": 1.1,
+				"lava_level": -114,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -266,7 +284,16 @@
 				]
 			},
 			"trees": {},
-			"rarity": 1
+			"rarity": 1,
+			"caves": {
+				"cheese_threshold": 0.57,
+				"spaghetti_threshold": 0.01,
+				"noodle_threshold": 0.004,
+				"lush_bias": -0.45,
+				"lava_chance": 1.8,
+				"lava_level": -104,
+				"allow_surface_openings": true
+			}
 		},
 		{
 			"materials": {
@@ -284,7 +311,16 @@
 				"height_max_offset": 0,
 				"min_influence": 0
 			},
-			"rarity": 1
+			"rarity": 1,
+			"caves": {
+				"cheese_threshold": 0.62,
+				"spaghetti_threshold": 0.0085,
+				"noodle_threshold": 0.0035,
+				"lush_bias": 0.05,
+				"lava_chance": 0.4,
+				"lava_level": -118,
+				"allow_surface_openings": false
+			}
 		},
 		{
 			"materials": {
@@ -302,7 +338,16 @@
 				"height_max_offset": 2,
 				"min_influence": 0.42
 			},
-			"rarity": 1
+			"rarity": 1,
+			"caves": {
+				"cheese_threshold": 0.58,
+				"spaghetti_threshold": 0.01,
+				"noodle_threshold": 0.004,
+				"lush_bias": 0.15,
+				"lava_chance": 0.6,
+				"lava_level": -116,
+				"allow_surface_openings": false
+			}
 		},
 		{
 			"materials": {
@@ -329,6 +374,15 @@
 				"crown_radius": 4,
 				"trunk": "palm_log",
 				"leaves": "palm_leaves"
+			},
+			"caves": {
+				"cheese_threshold": 0.58,
+				"spaghetti_threshold": 0.01,
+				"noodle_threshold": 0.004,
+				"lush_bias": -0.1,
+				"lava_chance": 0.8,
+				"lava_level": -114,
+				"allow_surface_openings": false
 			}
 		},
 		{
@@ -369,6 +423,15 @@
 				"crown_radius": 3,
 				"trunk": "pine_log",
 				"leaves": "pine_leaves"
+			},
+			"caves": {
+				"cheese_threshold": 0.56,
+				"spaghetti_threshold": 0.011,
+				"noodle_threshold": 0.004,
+				"lush_bias": -0.35,
+				"lava_chance": 0.35,
+				"lava_level": -118,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -408,6 +471,15 @@
 				"crown_radius": 2,
 				"trunk": "pine_log",
 				"leaves": "pine_leaves"
+			},
+			"caves": {
+				"cheese_threshold": 0.56,
+				"spaghetti_threshold": 0.011,
+				"noodle_threshold": 0.004,
+				"lush_bias": -0.35,
+				"lava_chance": 0.35,
+				"lava_level": -118,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -495,6 +567,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.54,
+				"spaghetti_threshold": 0.012,
+				"noodle_threshold": 0.0045,
+				"lush_bias": 0.12,
+				"lava_chance": 0.9,
+				"lava_level": -114,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -517,7 +598,16 @@
 			},
 			"rarity": 1,
 			"surface_fill": "ice",
-			"trees": {}
+			"trees": {},
+			"caves": {
+				"cheese_threshold": 0.63,
+				"spaghetti_threshold": 0.008,
+				"noodle_threshold": 0.003,
+				"lush_bias": -0.35,
+				"lava_chance": 0.25,
+				"lava_level": -120,
+				"allow_surface_openings": false
+			}
 		},
 		{
 			"materials": {
@@ -539,7 +629,16 @@
 			},
 			"rarity": 1,
 			"surface_fill": "ice",
-			"trees": {}
+			"trees": {},
+			"caves": {
+				"cheese_threshold": 0.6,
+				"spaghetti_threshold": 0.009,
+				"noodle_threshold": 0.0035,
+				"lush_bias": -0.3,
+				"lava_chance": 0.3,
+				"lava_level": -118,
+				"allow_surface_openings": false
+			}
 		},
 		{
 			"materials": {
@@ -569,7 +668,16 @@
 				"trunk": "pine_log",
 				"leaves": "pine_leaves"
 			},
-			"surface_fill": "ice"
+			"surface_fill": "ice",
+			"caves": {
+				"cheese_threshold": 0.59,
+				"spaghetti_threshold": 0.0095,
+				"noodle_threshold": 0.0035,
+				"lush_bias": -0.3,
+				"lava_chance": 0.4,
+				"lava_level": -118,
+				"allow_surface_openings": false
+			}
 		},
 		{
 			"id": 9,
@@ -710,6 +818,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.55,
+				"spaghetti_threshold": 0.0115,
+				"noodle_threshold": 0.0045,
+				"lush_bias": 0.02,
+				"lava_chance": 1.0,
+				"lava_level": -114,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -790,6 +907,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.54,
+				"spaghetti_threshold": 0.012,
+				"noodle_threshold": 0.0045,
+				"lush_bias": -0.15,
+				"lava_chance": 0.7,
+				"lava_level": -115,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -882,6 +1008,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.53,
+				"spaghetti_threshold": 0.012,
+				"noodle_threshold": 0.005,
+				"lush_bias": 0.25,
+				"lava_chance": 0.8,
+				"lava_level": -114,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -970,6 +1105,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.55,
+				"spaghetti_threshold": 0.0115,
+				"noodle_threshold": 0.0045,
+				"lush_bias": 0.14,
+				"lava_chance": 0.85,
+				"lava_level": -114,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -1058,6 +1202,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.55,
+				"spaghetti_threshold": 0.011,
+				"noodle_threshold": 0.004,
+				"lush_bias": 0.35,
+				"lava_chance": 0.5,
+				"lava_level": -116,
+				"allow_surface_openings": false
 			}
 		},
 		{
@@ -1138,6 +1291,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.52,
+				"spaghetti_threshold": 0.013,
+				"noodle_threshold": 0.005,
+				"lush_bias": 0.38,
+				"lava_chance": 0.95,
+				"lava_level": -113,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -1210,6 +1372,15 @@
 						"weight": 1
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.56,
+				"spaghetti_threshold": 0.011,
+				"noodle_threshold": 0.0045,
+				"lush_bias": -0.2,
+				"lava_chance": 1.4,
+				"lava_level": -108,
+				"allow_surface_openings": true
 			}
 		},
 		{
@@ -1261,6 +1432,15 @@
 						"max_height": 3
 					}
 				]
+			},
+			"caves": {
+				"cheese_threshold": 0.55,
+				"spaghetti_threshold": 0.011,
+				"noodle_threshold": 0.0045,
+				"lush_bias": -0.4,
+				"lava_chance": 1.9,
+				"lava_level": -102,
+				"allow_surface_openings": true
 			}
 		}
 	]

@@ -52,6 +52,7 @@ struct alignas(16) SceneUBO {
     Vec4 shadow_params{1.0f / 2048.0f, 1.0f, 80.0f, 0.0f};
     Vec4 rt_params{0.0f, 0.0f, 0.0f, 1.0f};
     Vec4 torch_positions[16]{};
+    Vec4 extra_layers{-1.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct UIVertex {

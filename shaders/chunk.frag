@@ -29,6 +29,7 @@ layout(set = 0, binding = 0) uniform SceneUBO {
     vec4 shadow_params; // x = texel_size, y = shadow_enabled, z = shadow_dist
     vec4 rt_params;
     vec4 torch_positions[16];
+    vec4 extra_layers;
 } ubo;
 
 layout(set = 0, binding = 1) uniform sampler2DArray albedo_array;
@@ -150,6 +151,9 @@ void main() {
     } else if (v_layer == int(ubo.ore_layers.y)) {
         float inclusion = smoothstep(0.025, 0.15, min(tex.g, tex.b) - tex.r);
         emission = tex.rgb * inclusion * 1.25;
+    } else if (v_layer == int(ubo.extra_layers.x) && int(ubo.extra_layers.x) >= 0) {
+        float pulse = 0.85 + 0.15 * sin(ubo.fog_params.y * 2.4 + v_world_pos.x * 0.7 + v_world_pos.z * 0.7);
+        emission = tex.rgb * (1.35 * pulse);
     }
 
     vec3 lit = albedo * (ambient * ao + direct_light * mix(1.0, ao, 0.25) + torch_light) + emission;

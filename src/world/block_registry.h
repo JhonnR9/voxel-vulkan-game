@@ -33,6 +33,7 @@ struct BlockRegistry {
     int iron_ore_layer = -1;
     int diamond_ore_layer = -1;
     int torch_layer = -1;
+    int lava_layer = -1;
 
     static std::shared_ptr<const BlockRegistry> load(const std::string& assets_dir);
 

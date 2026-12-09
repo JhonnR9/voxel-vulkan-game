@@ -40,6 +40,8 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
         reg->diamond_ore_layer = it->second;
     if (auto it = reg->texture_mapping.find("torch"); it != reg->texture_mapping.end())
         reg->torch_layer = it->second;
+    if (auto it = reg->texture_mapping.find("lava"); it != reg->texture_mapping.end())
+        reg->lava_layer = it->second;
 
     // Load block_registry.generated.json
     std::ifstream f(assets_dir + "/data/block_registry.generated.json");

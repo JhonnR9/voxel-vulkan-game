@@ -284,6 +284,17 @@ std::shared_ptr<const BiomeRegistry> BiomeRegistry::load(const std::string& json
             b.vegetation.flowers = parse_plants(vg, "flowers");
         }
 
+        if (d.contains("caves") && d["caves"].is_object()) {
+            const auto& cv = d["caves"];
+            b.caves.cheese_threshold = cv.value("cheese_threshold", b.caves.cheese_threshold);
+            b.caves.spaghetti_threshold = cv.value("spaghetti_threshold", b.caves.spaghetti_threshold);
+            b.caves.noodle_threshold = cv.value("noodle_threshold", b.caves.noodle_threshold);
+            b.caves.lush_bias = cv.value("lush_bias", b.caves.lush_bias);
+            b.caves.lava_chance = cv.value("lava_chance", b.caves.lava_chance);
+            b.caves.lava_level = cv.value("lava_level", b.caves.lava_level);
+            b.caves.allow_surface_openings = cv.value("allow_surface_openings", b.caves.allow_surface_openings);
+        }
+
         reg->biomes.push_back(std::move(b));
     }
 

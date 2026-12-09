@@ -260,6 +260,9 @@ void ChunkMeshBuilder::add_faces_section(const ChunkNeighbors& neighbors, CubeFa
                 target.add_quad(v0, v1, v2, v3, normal,
                                 registry_->tex_layer(face, type), uv_scale, swap_uvs,
                                 registry_->tint(type), vertex_ao);
+                if (face == CubeFace::U && type == voxel::block_ids::lava) {
+                    light_positions_.push_back((v0 + v2) * 0.5f + Vec3(0.0f, 0.7f, 0.0f));
+                }
             }
         }
     }

@@ -67,5 +67,9 @@
 	"lily_of_the_valley": 65,
 	"deadbush": 66,
 	"mushroom_red": 67,
-	"mushroom_brown": 68
+	"mushroom_brown": 68,
+	"lava": 69,
+	"gold_ore": 70,
+	"copper_ore": 71,
+	"redstone_ore": 72
 }

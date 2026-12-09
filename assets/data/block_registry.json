@@ -1094,6 +1094,79 @@
 				1.0,
 				1.0
 			]
+		},
+		{
+			"category": "liquid",
+			"display_name": "Lava",
+			"flags": [
+				"solid",
+				"emissive"
+			],
+			"id": 58,
+			"name": "lava",
+			"textures": {
+				"side": "lava"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Gold Ore",
+			"flags": [
+				"solid"
+			],
+			"id": 59,
+			"name": "gold_ore",
+			"textures": {
+				"side": "gold_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Copper Ore",
+			"flags": [
+				"solid"
+			],
+			"id": 60,
+			"name": "copper_ore",
+			"textures": {
+				"side": "copper_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
+		},
+		{
+			"category": "ore",
+			"display_name": "Redstone Ore",
+			"flags": [
+				"solid"
+			],
+			"id": 61,
+			"name": "redstone_ore",
+			"textures": {
+				"side": "redstone_ore"
+			},
+			"tint": [
+				1.0,
+				1.0,
+				1.0,
+				1.0
+			]
 		}
 	],
 	"version": 1

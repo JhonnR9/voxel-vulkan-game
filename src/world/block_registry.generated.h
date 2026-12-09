@@ -64,6 +64,10 @@ inline constexpr std::uint16_t lily_of_the_valley = 54;
 inline constexpr std::uint16_t deadbush = 55;
 inline constexpr std::uint16_t mushroom_red = 56;
 inline constexpr std::uint16_t mushroom_brown = 57;
+inline constexpr std::uint16_t lava = 58;
+inline constexpr std::uint16_t gold_ore = 59;
+inline constexpr std::uint16_t copper_ore = 60;
+inline constexpr std::uint16_t redstone_ore = 61;
 }
 
 inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
@@ -126,6 +130,10 @@ inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
 		case block_ids::deadbush: return 81920u;
 		case block_ids::mushroom_red: return 81920u;
 		case block_ids::mushroom_brown: return 81920u;
+		case block_ids::lava: return 5120u;
+		case block_ids::gold_ore: return 1024u;
+		case block_ids::copper_ore: return 1024u;
+		case block_ids::redstone_ore: return 1024u;
 		default: return 0u;
 	}
 }
@@ -189,6 +197,10 @@ inline constexpr std::uint16_t block_id_from_name(std::string_view name) {
 	if (name == "deadbush") return block_ids::deadbush;
 	if (name == "mushroom_red") return block_ids::mushroom_red;
 	if (name == "mushroom_brown") return block_ids::mushroom_brown;
+	if (name == "lava") return block_ids::lava;
+	if (name == "gold_ore") return block_ids::gold_ore;
+	if (name == "copper_ore") return block_ids::copper_ore;
+	if (name == "redstone_ore") return block_ids::redstone_ore;
 	return 0xffff;
 }
 
@@ -262,10 +274,14 @@ inline constexpr int texture_layer_from_name(std::string_view name) {
 	if (name == "deadbush") return 66;
 	if (name == "mushroom_red") return 67;
 	if (name == "mushroom_brown") return 68;
+	if (name == "lava") return 69;
+	if (name == "gold_ore") return 70;
+	if (name == "copper_ore") return 71;
+	if (name == "redstone_ore") return 72;
 	return -1;
 }
 
-inline constexpr int WATER_TEXTURE_LAYER = 69;
+inline constexpr int WATER_TEXTURE_LAYER = 73;
 }
 
 #endif

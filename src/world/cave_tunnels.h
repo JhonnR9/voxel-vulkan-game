@@ -2,6 +2,7 @@
 #define CAVE_TUNNELS_H
 
 #include "../core/noise.h"
+#include "biome_registry.h"
 #include "chunk.h"
 #include <algorithm>
 #include <array>
@@ -18,6 +19,7 @@ struct CaveSample {
     float noodle_b = 0.0f;
     float pillar = 0.0f;
     float lush = 0.0f;
+    float aquifer = 0.0f;
 };
 
 class CaveNoiseGenerator {
@@ -39,6 +41,7 @@ public:
         setup(noodle_b_,    705, 0.042f, 2, 0.45f);
         setup(pillar_,      706, 0.048f, 2, 0.40f);
         setup(lush_,        707, 0.018f, 2, 0.45f);
+        setup(aquifer_,     708, 0.011f, 2, 0.45f);
     }
 
     CaveSample sample_point(float wx, float wy, float wz) const {
@@ -50,6 +53,7 @@ public:
         s.noodle_b    = noodle_b_.get_noise_3d(wx, wy * 1.10f, wz);
         s.pillar      = pillar_.get_noise_3d(wx, wy * 0.45f, wz);
         s.lush        = lush_.get_noise_3d(wx, wy * 0.85f, wz);
+        s.aquifer     = aquifer_.get_noise_3d(wx, wy * 0.35f, wz);
         return s;
     }
 
@@ -92,10 +96,12 @@ public:
         out.noodle_b    = interp(&CaveSample::noodle_b);
         out.pillar      = interp(&CaveSample::pillar);
         out.lush        = interp(&CaveSample::lush);
+        out.aquifer     = interp(&CaveSample::aquifer);
         return out;
     }
 
-    static bool should_carve(const CaveSample& s, int32_t wy, int32_t surface_height, int32_t water_level) {
+    static bool should_carve(const CaveSample& s, int32_t wy, int32_t surface_height, int32_t water_level,
+                             const CaveProfile& profile) {
         if (wy <= WORLD_BEDROCK_Y + 4) return false;
 
         const int32_t depth = surface_height - wy;
@@ -103,9 +109,8 @@ public:
 
         // Protect oceans, rivers, and wet shorelines from draining into caves.
         const bool near_water = surface_height <= water_level + 2;
-        if (near_water && depth < 6) return false;
+        if ((!profile.allow_surface_openings || near_water) && depth < 6) return false;
         if (depth < 2) {
-            // Only allow occasional natural cave mouths on dry land well above sea level.
             if (near_water || surface_height < water_level + 4) return false;
         }
 
@@ -115,12 +120,11 @@ public:
             bedrock_fade = std::clamp(float(wy - (WORLD_BEDROCK_Y + 4)) / 8.0f, 0.0f, 1.0f);
         }
 
-        // 1. Cheese caves: large caverns deeper underground, fading out near surface.
-        float cheese_thresh = 0.44f;
+        // 1. Cheese caves: spaced-out caverns deeper underground, fading out near surface.
+        float cheese_thresh = profile.cheese_threshold;
         if (wy < -32) {
-            // Deeper caverns become slightly more spacious.
             const float deep_t = std::clamp(float(-32 - wy) / 64.0f, 0.0f, 1.0f);
-            cheese_thresh = 0.44f - deep_t * 0.07f; // 0.44 -> 0.37
+            cheese_thresh -= deep_t * 0.05f;
         }
         if (depth < 16) {
             const float surf_t = std::clamp(float(depth) / 16.0f, 0.0f, 1.0f);
@@ -131,20 +135,20 @@ public:
         const bool in_cheese = (s.cheese > cheese_thresh) && (s.pillar < 0.45f);
         if (in_cheese) return true;
 
-        // 2. Spaghetti caves: winding interconnected tunnels.
-        float spag_thresh = 0.022f;
+        // 2. Spaghetti caves: more spaced-out winding tunnels (not all interconnected).
+        float spag_thresh = profile.spaghetti_threshold;
         if (depth < 10) {
             const float surf_t = std::clamp(float(depth) / 10.0f, 0.0f, 1.0f);
-            spag_thresh *= (0.35f + 0.65f * surf_t);
+            spag_thresh *= (0.30f + 0.70f * surf_t);
         }
         spag_thresh *= bedrock_fade;
 
         const float spag_d2 = s.spaghetti_a * s.spaghetti_a + s.spaghetti_b * s.spaghetti_b;
         if (spag_d2 < spag_thresh) return true;
 
-        // 3. Noodle caves: thin squiggly passages in mid/deep underground.
+        // 3. Noodle caves: sparse thin passages in mid/deep underground.
         if (wy < 12 && depth >= 8) {
-            const float noodle_thresh = 0.0085f * bedrock_fade;
+            const float noodle_thresh = profile.noodle_threshold * bedrock_fade;
             const float noodle_d2 = s.noodle_a * s.noodle_a + s.noodle_b * s.noodle_b;
             if (noodle_d2 < noodle_thresh) return true;
         }
@@ -160,6 +164,7 @@ private:
     FastNoise noodle_b_;
     FastNoise pillar_;
     FastNoise lush_;
+    FastNoise aquifer_;
 };
 
 } // namespace vox

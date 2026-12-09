@@ -46,6 +46,16 @@ struct TerrainStratum {
     int min_y = WORLD_BEDROCK_Y + 1, max_y = WORLD_MAX_CHUNK_Y * Chunk::SIZE_Y + Chunk::MAX_Y;
 };
 
+struct CaveProfile {
+    float cheese_threshold = 0.54f;
+    float spaghetti_threshold = 0.012f;
+    float noodle_threshold = 0.0045f;
+    float lush_bias = 0.0f;
+    float lava_chance = 1.0f;
+    int32_t lava_level = WORLD_BEDROCK_Y + 14;
+    bool allow_surface_openings = true;
+};
+
 struct BiomeDefinition {
     uint16_t id = 0;
     std::string name;
@@ -70,6 +80,7 @@ struct BiomeDefinition {
     std::vector<TerrainStratum> strata;
     TreeProfile trees;
     VegetationProfile vegetation;
+    CaveProfile caves;
 };
 
 struct TerrainNoiseProfile {
