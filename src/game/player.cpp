@@ -1,8 +1,26 @@
 #include "player.h"
+#include "items.h"
 #include <algorithm>
 #include <cmath>
 
 namespace vox {
+
+static SoundEffect dig_sound_for_block(uint16_t bid) {
+    using namespace voxel::block_ids;
+    if (bid == sand || bid == red_sand) return SoundEffect::DigSand;
+    if (bid == snow || bid == ice) return SoundEffect::DigSnow;
+    if (bid == oak_log || bid == palm_log || bid == pine_log || bid == birch_log ||
+        bid == acacia_log || bid == jungle_log || bid == cherry_log ||
+        bid == oak_planks || bid == palm_planks || bid == pine_planks || bid == oak_wood) {
+        return SoundEffect::DigWood;
+    }
+    if (bid == stone || bid == deepslate || bid == sandstone || bid == red_sandstone ||
+        bid == coal_ore || bid == iron_ore || bid == gold_ore || bid == copper_ore ||
+        bid == diamond_ore || bid == obsidian) {
+        return SoundEffect::DigStone;
+    }
+    return SoundEffect::DigGrass;
+}
 
 Vec3 Player::forward_dir() const {
     float cp = std::cos(pitch);
@@ -45,6 +63,39 @@ Mat4 Player::camera_view_matrix(const WorldManager& world) const {
     }
     Vec3 cam = camera_position(world);
     return glm::lookAt(cam, eye, Vec3(0.0f, 1.0f, 0.0f));
+}
+
+void Player::take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio) {
+    if (dmg <= 0 || hurt_timer > 0.0f || hp <= 0) return;
+    hp = std::max(0, hp - dmg);
+    hurt_timer = 0.55f;
+    hurt_flash = 1.0f;
+    velocity.x += knockback_dir.x * 5.2f;
+    velocity.z += knockback_dir.z * 5.2f;
+    velocity.y = std::max(velocity.y, 4.2f);
+    audio.play(SoundEffect::PlayerHurt);
+}
+
+void Player::heal(int amount) {
+    if (amount <= 0 || hp <= 0) return;
+    hp = std::min(max_hp, hp + amount);
+}
+
+void Player::respawn(const Vec3& spawn_pos, AudioSystem& audio) {
+    position = spawn_pos;
+    velocity = {0, 0, 0};
+    hp = max_hp;
+    hurt_timer = 1.0f;
+    hurt_flash = 0.0f;
+    break_progress = 0.0f;
+    was_falling_ = false;
+    audio.play(SoundEffect::LevelUp);
+    set_status("Respawned!", 2.5f);
+}
+
+void Player::set_status(const std::string& msg, float duration) {
+    status_msg = msg;
+    status_msg_timer = duration;
 }
 
 bool Player::collides_at(const Vec3& feet, const WorldManager& world) const {
@@ -143,6 +194,14 @@ void Player::move_and_collide(float dt, const WorldManager& world) {
 }
 
 void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio) {
+    if (hurt_timer > 0.0f) hurt_timer = std::max(0.0f, hurt_timer - dt);
+    if (hurt_flash > 0.0f) hurt_flash = std::max(0.0f, hurt_flash - dt * 2.5f);
+    if (status_msg_timer > 0.0f) status_msg_timer = std::max(0.0f, status_msg_timer - dt);
+
+    if (hp <= 0 && !input.creative_mode) {
+        return;
+    }
+
     constexpr float SENS = 0.0025f;
     yaw -= input.mouse_dx * SENS;
     pitch = std::clamp(pitch - input.mouse_dy * SENS, -1.55f, 1.55f);
@@ -205,14 +264,13 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     sneaking = (mode == PlayerMode::WALK && input.sneak && !in_water_body);
 
     if (mode == PlayerMode::WALK) {
-        float spd = 4.317f * (sprinting_ ? 1.35f : 1.0f); // Minecraft walk ~4.3 m/s, sprint ~5.6 m/s
+        float spd = 4.317f * (sprinting_ ? 1.35f : 1.0f);
         if (sneaking) spd *= 0.35f;
         if (in_water_body) spd *= 0.65f;
 
         float vx = move_dir.x * spd;
         float vz = move_dir.z * spd;
 
-        // Minecraft sneak edge-guard: don't walk off ledges when sneaking on ground
         if (sneaking && on_ground) {
             if (std::abs(vx) > 1e-5f) {
                 Vec3 test_x = position + Vec3(vx * dt, -0.05f, 0.0f);
@@ -224,13 +282,20 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             }
         }
 
-        velocity.x = vx;
-        velocity.z = vz;
+        // Preserve knockback slightly when hurt
+        if (hurt_timer > 0.35f) {
+            velocity.x = velocity.x * 0.85f + vx * 0.15f;
+            velocity.z = velocity.z * 0.85f + vz * 0.15f;
+        } else {
+            velocity.x = vx;
+            velocity.z = vz;
+        }
 
         if (in_water_body) {
             velocity.y -= 8.0f * dt;
             if (input.jump_held) velocity.y = 4.5f;
             velocity.y = std::max(velocity.y, -4.0f);
+            was_falling_ = false;
         } else {
             velocity.y -= 28.0f * dt;
             if (on_ground && input.jump_held) {
@@ -240,7 +305,6 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             velocity.y = std::max(velocity.y, -50.0f);
         }
     } else {
-        // Minecraft-style Creative flight: Space = up, Shift = down, Ctrl/double-W = sprint
         float base = (mode == PlayerMode::FLY) ? 10.9f : 14.0f;
         float spd = base * (sprinting_ ? 2.0f : 1.0f);
         float blend = std::min(1.0f, dt * 14.0f);
@@ -251,9 +315,29 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
         if (input.sneak) vy -= 1.0f;
         float target_vy = vy * (mode == PlayerMode::FLY ? 7.5f : spd);
         velocity.y += (target_vy - velocity.y) * blend;
+        was_falling_ = false;
     }
 
+    const bool prev_ground = on_ground;
     move_and_collide(dt, world);
+
+    // Fall damage tracking in Survival
+    if (mode == PlayerMode::WALK && !in_water_body && !on_ground) {
+        if (!was_falling_ || position.y > fall_start_y_) {
+            fall_start_y_ = position.y;
+            was_falling_ = true;
+        }
+    } else if (on_ground && !prev_ground && was_falling_) {
+        float fall_dist = fall_start_y_ - position.y;
+        was_falling_ = false;
+        if (!input.creative_mode && fall_dist > 3.5f) {
+            int dmg = std::max(1, int(fall_dist - 3.0f));
+            audio.play(fall_dist > 7.0f ? SoundEffect::FallBig : SoundEffect::FallSmall);
+            take_damage(dmg, Vec3(0.0f), audio);
+        }
+    } else if (on_ground) {
+        was_falling_ = false;
+    }
 
     // Update articulated animation state for 3rd-person Steve model
     const float horiz_speed = glm::length(Vec2(velocity.x, velocity.z));
@@ -263,18 +347,16 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
         walk_phase += dt * horiz_speed * 2.2f;
         body_yaw = yaw;
     } else {
-        // Clamp body yaw within 45 deg of head yaw (Minecraft style)
         float diff = std::remainder(yaw - body_yaw, 6.2831853f);
         if (diff > 0.78f) body_yaw = yaw - 0.78f;
         if (diff < -0.78f) body_yaw = yaw + 0.78f;
     }
-    if (input.break_block || input.place_block) {
+    if (input.break_block || input.break_held || input.place_block) {
         arm_swing = 1.0f;
     } else if (arm_swing > 0.0f) {
         arm_swing = std::max(0.0f, arm_swing - dt * 4.5f);
     }
 
-    // Landing on ground while descending in FLY switches back to WALK (like Minecraft)
     if (mode == PlayerMode::FLY && input.sneak && collides_at(position - Vec3(0.0f, 0.05f, 0.0f), world)) {
         mode = PlayerMode::WALK;
         velocity.y = 0.0f;
@@ -289,12 +371,17 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                 int32_t(std::floor(position.x)),
                 int32_t(std::floor(position.y - 0.1f)),
                 int32_t(std::floor(position.z))));
-            if (under == voxel::block_ids::sand) audio.play(SoundEffect::FootstepSand);
-            else if (under == voxel::block_ids::stone || under == voxel::block_ids::deepslate ||
-                     under == voxel::block_ids::sandstone) audio.play(SoundEffect::FootstepStone);
-            else if (under == voxel::block_ids::oak_log || under == voxel::block_ids::oak_planks ||
-                     under == voxel::block_ids::palm_log || under == voxel::block_ids::palm_planks ||
-                     under == voxel::block_ids::pine_log || under == voxel::block_ids::pine_planks) {
+            if (under == voxel::block_ids::sand || under == voxel::block_ids::red_sand) {
+                audio.play(SoundEffect::FootstepSand);
+            } else if (under == voxel::block_ids::snow || under == voxel::block_ids::ice) {
+                audio.play(SoundEffect::FootstepSnow);
+            } else if (under == voxel::block_ids::stone || under == voxel::block_ids::deepslate ||
+                       under == voxel::block_ids::sandstone || under == voxel::block_ids::red_sandstone) {
+                audio.play(SoundEffect::FootstepStone);
+            } else if (under == voxel::block_ids::oak_log || under == voxel::block_ids::oak_planks ||
+                       under == voxel::block_ids::palm_log || under == voxel::block_ids::palm_planks ||
+                       under == voxel::block_ids::pine_log || under == voxel::block_ids::pine_planks ||
+                       under == voxel::block_ids::birch_log) {
                 audio.play(SoundEffect::FootstepWood);
             } else {
                 audio.play(SoundEffect::FootstepGrass);
@@ -304,37 +391,97 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
         footstep_timer_ = 0.05f;
     }
 
-    // Raycast & interaction
+    // Eating food on right-click in Survival
+    if (!input.creative_mode && input.place_block) {
+        uint16_t sel = inv.selected_block_id();
+        if (is_item_id(sel) && get_item_def(sel).category == ItemCategory::FOOD) {
+            const auto& food = get_item_def(sel);
+            if (hp < max_hp) {
+                heal(food.heal_hp);
+                inv.consume_selected_one();
+                audio.play(SoundEffect::Eat);
+                set_status("Ate " + food.display_name + " (+" + std::to_string(food.heal_hp) + " HP)");
+            } else {
+                set_status("Health is already full!");
+            }
+            return;
+        }
+    }
+
+    // Raycast & block interaction
     target_hit = world.raycast(eye_position(), forward_dir(), REACH);
     if (target_hit.hit) {
-        if (input.break_block) {
-            uint16_t bid = voxel::type(target_hit.block);
-            if (input.creative_mode || bid != voxel::block_ids::bedrock) {
-                if (!input.creative_mode && bid != voxel::block_ids::air) {
-                    inv.add_item(bid, 1);
-                }
+        if (input.creative_mode) {
+            break_progress = 0.0f;
+            if (input.break_block) {
+                uint16_t bid = voxel::type(target_hit.block);
+                audio.play(dig_sound_for_block(bid));
                 world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
             }
-        } else if (input.place_block) {
+        } else {
+            // Survival mining: hold LMB to break with progress
+            if (input.break_held) {
+                uint16_t bid = voxel::type(target_hit.block);
+                if (bid != voxel::block_ids::bedrock && bid != voxel::block_ids::air) {
+                    if (target_hit.block_pos != breaking_pos) {
+                        breaking_pos = target_hit.block_pos;
+                        break_progress = 0.0f;
+                        dig_sound_timer_ = 0.0f;
+                    }
+                    float hard = block_hardness(bid);
+                    float spd = tool_mining_speed(inv.selected_block_id(), bid);
+                    break_progress += (dt * spd) / std::max(0.08f, hard);
+
+                    dig_sound_timer_ -= dt;
+                    if (dig_sound_timer_ <= 0.0f) {
+                        dig_sound_timer_ = 0.25f;
+                        audio.play(dig_sound_for_block(bid), 0.7f);
+                    }
+
+                    if (break_progress >= 1.0f) {
+                        rng_ ^= rng_ << 13;
+                        rng_ ^= rng_ >> 17;
+                        rng_ ^= rng_ << 5;
+                        audio.play(dig_sound_for_block(bid), 1.0f);
+                        auto drop = block_survival_drop(bid, inv.selected_block_id(), rng_);
+                        world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
+                        if (drop.first != 0 && drop.second > 0) {
+                            inv.add_item(drop.first, drop.second);
+                            audio.play(SoundEffect::ItemPickup, 0.7f);
+                        }
+                        if (inv.damage_selected_tool()) {
+                            audio.play(SoundEffect::ToolBreak);
+                            set_status("Tool broke!");
+                        }
+                        break_progress = 0.0f;
+                    }
+                } else {
+                    break_progress = 0.0f;
+                }
+            } else {
+                break_progress = 0.0f;
+            }
+        }
+
+        if (input.place_block) {
             uint16_t sel = inv.selected_block_id();
-            if (sel != 0) {
+            if (sel != 0 && !is_item_id(sel)) {
                 IVec3 place_pos = target_hit.block_pos + target_hit.normal;
                 voxel::Block existing = world.get_block(place_pos.x, place_pos.y, place_pos.z);
                 if (voxel::is_air(existing) || voxel::is_fluid(existing)) {
                     voxel::Block nb = voxel::make_block(sel);
                     if (!voxel::is_collidable(nb) || !overlaps_player(place_pos)) {
                         world.set_block(place_pos.x, place_pos.y, place_pos.z, nb);
+                        audio.play(dig_sound_for_block(sel), 0.85f);
                         if (!input.creative_mode) {
-                            auto& slot = inv.slot_mut(true, inv.selected_hotbar);
-                            if (slot.count > 0) {
-                                --slot.count;
-                                if (slot.count <= 0) slot.clear();
-                            }
+                            inv.consume_selected_one();
                         }
                     }
                 }
             }
         }
+    } else {
+        break_progress = 0.0f;
     }
 }
 

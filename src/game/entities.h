@@ -2,10 +2,15 @@
 
 #include "../core/types.h"
 #include "../world/world_manager.h"
+#include "../world/world_save.h"
+#include "audio.h"
 #include "entity_model.h"
+#include "inventory.h"
 #include "player.h"
 #include <array>
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace vox {
@@ -31,13 +36,32 @@ struct MobEntity {
     bool moving = false;
     bool on_ground = false;
     Vec4 tint{1.0f};
+
+    float hp = 10.0f;
+    float max_hp = 10.0f;
+    float hurt_timer = 0.0f;
+    float attack_cooldown = 0.0f;
+    float panic_timer = 0.0f;
+    float sound_timer = 4.0f;
+};
+
+struct Projectile {
+    Vec3 position{0.0f};
+    Vec3 velocity{0.0f};
+    float life = 3.5f;
+    int damage = 3;
 };
 
 class EntityManager {
 public:
     void clear();
     void spawn_initial_mobs(const Vec3& center, const WorldManager& world, uint32_t seed, bool is_night);
-    void update(float dt, float elapsed_time, const Vec3& player_pos, const WorldManager& world, bool is_night);
+    std::vector<SavedEntity> export_saved(const Vec3& center, float max_radius = 96.0f) const;
+    void import_saved(const std::vector<SavedEntity>& saved, const WorldManager& world, uint32_t seed);
+    void update(float dt, float elapsed_time, Player& player, const WorldManager& world,
+                AudioSystem& audio, bool is_night, bool creative_mode);
+    bool attack_mob_ray(const Vec3& ray_origin, const Vec3& ray_dir, float max_dist, float damage,
+                        Inventory& inv, AudioSystem& audio, std::string& out_msg);
     void build_render_poses(const Player& player, float elapsed_time, bool include_player,
                             std::vector<EntityPose>& out_poses) const;
 
@@ -45,10 +69,20 @@ public:
 
 private:
     std::vector<MobEntity> mobs_;
+    std::vector<Projectile> projectiles_;
     uint32_t rng_state_ = 123456789u;
+    float passive_spawn_timer_ = 0.0f;
     float night_spawn_timer_ = 0.0f;
+    std::unordered_map<uint64_t, float> region_cooldowns_;
+
+    static constexpr int MAX_PASSIVE_MOBS = 18;
+    static constexpr int MAX_HOSTILE_MOBS = 12;
+    static constexpr float DESPAWN_RADIUS = 96.0f;
 
     float rand_float();
+    static uint64_t region_key(int wx, int wz);
+    bool find_spawn_pos(const Vec3& center, const WorldManager& world, float min_dist, float max_dist, Vec3& out_pos);
+    bool spawn_mob_at(EntityModelType type, const Vec3& pos, const WorldManager& world);
     void spawn_mob_near(EntityModelType type, const Vec3& center, const WorldManager& world, float min_dist, float max_dist);
     bool collides_at(const Vec3& feet, float radius, float height, const WorldManager& world) const;
     void move_mob(MobEntity& m, float dt, float radius, float height, const WorldManager& world);

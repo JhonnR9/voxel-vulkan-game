@@ -678,18 +678,25 @@ int main(int argc, char** argv) {
     int settings_tab = 1; // 0=Display, 1=Graphics, 2=Audio (matches settings_panel.tscn)
     int active_slider = -1;
     bool mouse_unlocked = false;
-    bool creative_mode = true;
-    vox::CreativeTab creative_tab = vox::CreativeTab::BUILDING;
+    bool creative_mode = false;
+    vox::CreativeTab creative_tab = vox::CreativeTab::SURVIVAL_INV;
     int creative_scroll = 0;
+    int recipe_scroll = 0;
     std::string creative_search;
     bool search_focused = false;
-    std::array<vox::InventorySlot, 4> craft_grid{};
+    std::array<vox::InventorySlot, 9> craft_grid{};
     uint16_t held_item_id = 0;
     int held_item_count = 0;
+    int held_item_durability = -1;
+    bool dragging_rmb = false;
+    std::vector<vox::InventorySlot*> drag_visited;
+    float last_lmb_time = -10.0f;
+    uint16_t last_lmb_item = 0;
     float hotbar_label_timer = 0.0f;
 
     std::string new_world_name = "My World";
     std::string new_world_seed = "";
+    bool new_world_creative = false;
     int selected_world_idx = 0;
     int editing_field = 0; // 0=none, 1=name, 2=seed
 
@@ -712,7 +719,13 @@ int main(int argc, char** argv) {
         world.start_world(info.seed, active_save);
 
         vox::WorldInfo loaded = info;
-        if (active_save->load_meta(loaded) && loaded.player_pos.y != 60.0f) {
+        const bool loaded_meta = active_save->load_meta(loaded);
+        if (loaded_meta) {
+            active_world_info = loaded;
+        }
+        creative_mode = active_world_info.creative_mode;
+        creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
+        if (loaded_meta && loaded.player_pos.y != 60.0f) {
             player.position = loaded.player_pos;
             player.yaw = loaded.player_yaw;
             player.pitch = loaded.player_pitch;
@@ -727,14 +740,31 @@ int main(int argc, char** argv) {
         player.velocity = {0, 0, 0};
         player.mode = vox::PlayerMode::WALK;
         player.body_yaw = player.yaw;
+        player.hp = player.max_hp;
+        player.hurt_timer = 0.0f;
+        player.hurt_flash = 0.0f;
+        player.break_progress = 0.0f;
+        player.status_msg_timer = 0.0f;
         entities.clear();
         mobs_spawned = false;
-        inventory.load_from_save(*active_save);
+        {
+            std::vector<vox::SavedInventorySlot> hb_chk, bp_chk;
+            if (active_save->load_inventory(hb_chk, bp_chk)) {
+                inventory.load_from_save(*active_save);
+            } else if (creative_mode) {
+                inventory.reset_defaults();
+            } else {
+                inventory.reset_survival_defaults();
+            }
+        }
 
         state = AppState::PLAYING;
         mouse_unlocked = false;
         held_item_id = 0;
         held_item_count = 0;
+        held_item_durability = -1;
+        dragging_rmb = false;
+        drag_visited.clear();
         for (auto& cs : craft_grid) cs.clear();
         creative_search.clear();
         search_focused = false;
@@ -744,13 +774,16 @@ int main(int argc, char** argv) {
 
     auto close_inventory = [&]() {
         if (held_item_id != 0 && held_item_count > 0) {
-            if (!creative_mode) inventory.add_item(held_item_id, held_item_count);
+            if (!creative_mode) inventory.add_item(held_item_id, held_item_count, held_item_durability);
             held_item_id = 0;
             held_item_count = 0;
+            held_item_durability = -1;
         }
+        dragging_rmb = false;
+        drag_visited.clear();
         for (auto& cs : craft_grid) {
             if (!cs.empty()) {
-                inventory.add_item(cs.item_id, cs.count);
+                inventory.add_item(cs.item_id, cs.count, cs.durability);
                 cs.clear();
             }
         }
@@ -771,6 +804,9 @@ int main(int argc, char** argv) {
         active_save->save_meta(active_world_info);
         active_save->flush_edits();
         inventory.save_to(*active_save);
+        if (mobs_spawned) {
+            active_save->save_entities(entities.export_saved(player.position, 96.0f));
+        }
     };
 
     Uint64 last_ticks = SDL_GetTicksNS();
@@ -798,7 +834,7 @@ int main(int argc, char** argv) {
         bool lmb_clicked = false;
         bool rmb_clicked = false;
         float mx = 0.0f, my = 0.0f;
-        SDL_GetMouseState(&mx, &my);
+        uint32_t mouse_buttons = SDL_GetMouseState(&mx, &my);
 
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -820,14 +856,26 @@ int main(int argc, char** argv) {
                            creative_tab != vox::CreativeTab::SURVIVAL_INV) {
                     int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
                     creative_scroll = std::max(0, creative_scroll + delta);
+                } else if (state == AppState::PLAYING && mouse_unlocked &&
+                           (!creative_mode || creative_tab == vox::CreativeTab::SURVIVAL_INV)) {
+                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
+                    recipe_scroll = std::max(0, recipe_scroll + delta);
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     lmb_clicked = true;
-                    if (state == AppState::PLAYING && !mouse_unlocked) pinput.break_block = true;
+                    if (state == AppState::PLAYING && !mouse_unlocked && (creative_mode || player.hp > 0)) {
+                        pinput.break_block = true;
+                    }
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     rmb_clicked = true;
-                    if (state == AppState::PLAYING && !mouse_unlocked) pinput.place_block = true;
+                    if (state == AppState::PLAYING && mouse_unlocked) {
+                        dragging_rmb = true;
+                        drag_visited.clear();
+                    }
+                    if (state == AppState::PLAYING && !mouse_unlocked && (creative_mode || player.hp > 0)) {
+                        pinput.place_block = true;
+                    }
                 } else if (ev.button.button == SDL_BUTTON_MIDDLE && state == AppState::PLAYING && !mouse_unlocked) {
                     auto hit = world.raycast(player.eye_position(), player.forward_dir(), 8.0f);
                     if (hit.hit) {
@@ -848,6 +896,9 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     active_slider = -1;
+                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                    dragging_rmb = false;
+                    drag_visited.clear();
                 }
             } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::PLAYING && mouse_unlocked && search_focused) {
                 for (const char* p = ev.text.text; *p; ++p) {
@@ -946,9 +997,9 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Continuous keyboard state
+        // Continuous keyboard & mouse state
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        if (state == AppState::PLAYING && !mouse_unlocked && !world.is_initial_loading()) {
+        if (state == AppState::PLAYING && !mouse_unlocked && !world.is_initial_loading() && (creative_mode || player.hp > 0)) {
             pinput.forward = keys[SDL_SCANCODE_W];
             pinput.backward = keys[SDL_SCANCODE_S];
             pinput.left = keys[SDL_SCANCODE_A];
@@ -956,6 +1007,7 @@ int main(int argc, char** argv) {
             pinput.jump_held = keys[SDL_SCANCODE_SPACE];
             pinput.sprint = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
             pinput.sneak = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+            pinput.break_held = (mouse_buttons & SDL_BUTTON_LMASK) != 0;
         }
 
         // Update simulation & streaming
@@ -977,12 +1029,35 @@ int main(int argc, char** argv) {
                 if (!world.is_initial_loading()) {
                     const bool is_night = day_night.state().daylight < 0.35f;
                     if (!mobs_spawned) {
-                        entities.spawn_initial_mobs(player.position, world, active_world_info.seed, is_night);
+                        std::vector<vox::SavedEntity> saved_mobs;
+                        if (active_save && active_save->load_entities(saved_mobs) && !saved_mobs.empty()) {
+                            entities.import_saved(saved_mobs, world, active_world_info.seed);
+                        } else {
+                            entities.spawn_initial_mobs(player.position, world, active_world_info.seed, is_night);
+                        }
                         mobs_spawned = true;
                     }
                     pinput.creative_mode = creative_mode;
+                    if (pinput.break_block && (creative_mode || player.hp > 0)) {
+                        std::string kill_msg;
+                        float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
+                        if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg)) {
+                            audio.play(vox::SoundEffect::Swing, 0.65f);
+                            if (!kill_msg.empty()) player.set_status(kill_msg, 2.5f);
+                            if (!creative_mode && inventory.damage_selected_tool()) {
+                                audio.play(vox::SoundEffect::ToolBreak);
+                                player.set_status("Weapon broke!", 2.0f);
+                            }
+                            player.arm_swing = 1.0f;
+                            pinput.break_block = false;
+                            pinput.break_held = false;
+                        }
+                    }
                     player.update(dt, pinput, world, inventory, audio);
-                    entities.update(dt, elapsed_time, player.position, world, is_night);
+                    entities.update(dt, elapsed_time, player, world, audio, is_night, creative_mode);
+                    if (!creative_mode && player.hp <= 0) {
+                        set_relative_mouse(false);
+                    }
                 }
             }
             cam_pos = player.camera_position(world);
@@ -1059,6 +1134,10 @@ int main(int argc, char** argv) {
                     renderer.draw_text(cx + 14.0f, ly + 8.0f, w.name, {0.95f, 0.96f, 0.98f, 1.0f}, 0.95f);
                     renderer.draw_text(cx + 14.0f, ly + 32.0f, "seed: " + std::to_string(w.seed),
                                        {0.62f, 0.65f, 0.70f, 1.0f}, 0.72f);
+                    renderer.draw_text(cx + cw - 112.0f, ly + 20.0f,
+                                       w.creative_mode ? "Creative" : "Survival",
+                                       w.creative_mode ? vox::Vec4(0.72f, 0.95f, 0.68f, 1.0f)
+                                                        : vox::Vec4(0.95f, 0.78f, 0.52f, 1.0f), 0.72f);
                     if (lmb_clicked && hover) {
                         selected_world_idx = int(i);
                     }
@@ -1088,6 +1167,7 @@ int main(int argc, char** argv) {
                 } else if (create_new_btn.contains(mx, my)) {
                     new_world_name = "My World";
                     new_world_seed.clear();
+                    new_world_creative = false;
                     editing_field = 1;
                     SDL_StartTextInput(window);
                     state = AppState::CREATE_WORLD;
@@ -1104,7 +1184,7 @@ int main(int argc, char** argv) {
             }
         } else if (state == AppState::CREATE_WORLD) {
             renderer.draw_rect(0, 0, sw, sh, {0.08f, 0.09f, 0.12f, 0.84f});
-            float pw = 420.0f, ph = 310.0f;
+            float pw = 480.0f, ph = 390.0f;
             float px = (sw - pw) * 0.5f, py = (sh - ph) * 0.5f;
             renderer.draw_rect(px, py, pw, ph, {0.11f, 0.13f, 0.17f, 0.96f});
             renderer.draw_rect_outline(px, py, pw, ph, 2.0f, {0.35f, 0.44f, 0.58f, 0.95f});
@@ -1120,11 +1200,18 @@ int main(int argc, char** argv) {
                                          : ("Seed: " + new_world_seed + (editing_field == 2 ? "_" : ""));
             Button name_box{bx, py + 74.0f, bw, 40.0f, "Name: " + new_world_name + (editing_field == 1 ? "_" : "")};
             Button seed_box{bx, py + 126.0f, bw, 40.0f, seed_label};
-            Button create_btn{bx, py + 186.0f, bw, 42.0f, "Create & Play"};
-            Button cancel_btn{bx, py + 240.0f, bw, 38.0f, "Cancel"};
+            const float mode_y = py + 184.0f;
+            const float mode_gap = 10.0f;
+            const float mode_w = (bw - mode_gap) * 0.5f;
+            Button survival_btn{bx, mode_y, mode_w, 48.0f, "Survival"};
+            Button creative_btn{bx + mode_w + mode_gap, mode_y, mode_w, 48.0f, "Creative"};
+            Button create_btn{bx, py + 250.0f, bw, 42.0f, "Create & Play"};
+            Button cancel_btn{bx, py + 306.0f, bw, 38.0f, "Cancel"};
 
             draw_button(renderer, name_box, mx, my, editing_field == 1);
             draw_button(renderer, seed_box, mx, my, editing_field == 2);
+            draw_button(renderer, survival_btn, mx, my, !new_world_creative);
+            draw_button(renderer, creative_btn, mx, my, new_world_creative);
             draw_button(renderer, create_btn, mx, my);
             draw_button(renderer, cancel_btn, mx, my);
 
@@ -1135,6 +1222,10 @@ int main(int argc, char** argv) {
                 } else if (seed_box.contains(mx, my)) {
                     editing_field = 2;
                     SDL_StartTextInput(window);
+                } else if (survival_btn.contains(mx, my)) {
+                    new_world_creative = false;
+                } else if (creative_btn.contains(mx, my)) {
+                    new_world_creative = true;
                 } else if (create_btn.contains(mx, my)) {
                     editing_field = 0;
                     SDL_StopTextInput(window);
@@ -1146,7 +1237,7 @@ int main(int argc, char** argv) {
                     } else {
                         try { seed = std::stoi(new_world_seed); } catch (...) { seed = 1337; }
                     }
-                    auto info = vox::WorldSaveService::create_world(new_world_name, seed);
+                    auto info = vox::WorldSaveService::create_world(new_world_name, seed, new_world_creative);
                     enter_world(info);
                 } else if (cancel_btn.contains(mx, my)) {
                     editing_field = 0;
@@ -1415,11 +1506,21 @@ int main(int argc, char** argv) {
                 renderer.draw_rect((sw - bar_w) * 0.5f, sh * 0.52f, bar_w, bar_h, {0.15f, 0.18f, 0.24f, 1.0f});
                 renderer.draw_rect((sw - bar_w) * 0.5f, sh * 0.52f, bar_w * p, bar_h, {0.28f, 0.68f, 0.45f, 1.0f});
             } else {
-                // Crosshair
-                if (!mouse_unlocked && state == AppState::PLAYING) {
+                // Hurt flash overlay
+                if (!creative_mode && player.hurt_flash > 0.0f) {
+                    renderer.draw_rect(0, 0, sw, sh, {0.85f, 0.08f, 0.08f, player.hurt_flash * 0.28f});
+                }
+
+                // Crosshair + Survival break progress
+                if (!mouse_unlocked && state == AppState::PLAYING && (creative_mode || player.hp > 0)) {
                     float cx = sw * 0.5f, cy = sh * 0.5f;
                     renderer.draw_rect(cx - 8.0f, cy - 1.5f, 16.0f, 3.0f, {1.0f, 1.0f, 1.0f, 0.85f});
                     renderer.draw_rect(cx - 1.5f, cy - 8.0f, 3.0f, 16.0f, {1.0f, 1.0f, 1.0f, 0.85f});
+                    if (!creative_mode && player.break_progress > 0.01f) {
+                        float bw = 44.0f, bh = 5.0f;
+                        renderer.draw_rect(cx - bw * 0.5f, cy + 16.0f, bw, bh, {0.08f, 0.10f, 0.14f, 0.85f});
+                        renderer.draw_rect(cx - bw * 0.5f, cy + 16.0f, bw * std::min(1.0f, player.break_progress), bh, {0.95f, 0.82f, 0.25f, 0.95f});
+                    }
                 }
 
                 // Debug HUD
@@ -1496,17 +1597,67 @@ int main(int argc, char** argv) {
                             if (slot.count > 1) {
                                 renderer.draw_text(sx + 4.0f, hb_y + slot_sz - 18.0f, std::to_string(slot.count), {1, 1, 1, 1}, 0.75f);
                             }
+                            if (vox::is_item_id(slot.item_id) && slot.durability >= 0) {
+                                int max_d = vox::get_item_def(slot.item_id).max_durability;
+                                if (max_d > 0 && slot.durability < max_d) {
+                                    float frac = std::clamp(float(slot.durability) / float(max_d), 0.0f, 1.0f);
+                                    renderer.draw_rect(sx + 6.0f, hb_y + slot_sz - 7.0f, slot_sz - 12.0f, 4.0f, {0.08f, 0.08f, 0.10f, 0.9f});
+                                    renderer.draw_rect(sx + 6.0f, hb_y + slot_sz - 7.0f, (slot_sz - 12.0f) * frac, 4.0f,
+                                                       {1.0f - frac, frac, 0.15f, 0.95f});
+                                }
+                            }
                         }
+                    }
+
+                    // Survival Health Bar above hotbar
+                    if (!creative_mode) {
+                        float hp_y = hb_y - 26.0f;
+                        for (int h = 0; h < 10; ++h) {
+                            float hx = hb_x + 8.0f + h * 18.0f;
+                            int seg = player.hp - h * 2;
+                            renderer.draw_rect(hx, hp_y, 14.0f, 12.0f, {0.10f, 0.08f, 0.10f, 0.88f});
+                            renderer.draw_rect_outline(hx, hp_y, 14.0f, 12.0f, 1.0f, {0.35f, 0.15f, 0.18f, 0.9f});
+                            if (seg >= 2) {
+                                renderer.draw_rect(hx + 2.0f, hp_y + 2.0f, 10.0f, 8.0f, {0.92f, 0.18f, 0.22f, 1.0f});
+                            } else if (seg == 1) {
+                                renderer.draw_rect(hx + 2.0f, hp_y + 2.0f, 5.0f, 8.0f, {0.92f, 0.18f, 0.22f, 1.0f});
+                            }
+                        }
+                        char hp_buf[32];
+                        std::snprintf(hp_buf, sizeof(hp_buf), "HP %d/%d", player.hp, player.max_hp);
+                        renderer.draw_text(hb_x + 196.0f, hp_y - 2.0f, hp_buf, {1.0f, 0.78f, 0.80f, 0.95f}, 0.72f);
+                    }
+
+                    if (player.status_msg_timer > 0.0f && !player.status_msg.empty()) {
+                        float alpha = std::min(1.0f, player.status_msg_timer * 1.5f);
+                        float tw = renderer.measure_text(player.status_msg, 0.82f);
+                        renderer.draw_text((sw - tw) * 0.5f, hb_y - 68.0f, player.status_msg, {0.78f, 0.96f, 0.72f, alpha}, 0.82f);
                     }
 
                     if (hotbar_label_timer > 0.0f) {
                         uint16_t sel_id = inventory.selected_block_id();
                         if (sel_id != 0) {
-                            const std::string& dname = block_reg->get(sel_id).display_name;
+                            const std::string dname = vox::item_display_name(sel_id, *block_reg);
                             float alpha = std::min(1.0f, hotbar_label_timer * 1.5f);
                             float tw = renderer.measure_text(dname, 0.9f);
-                            renderer.draw_text((sw - tw) * 0.5f, hb_y - 34.0f, dname, {1.0f, 1.0f, 0.88f, alpha}, 0.9f);
+                            renderer.draw_text((sw - tw) * 0.5f, hb_y - 48.0f, dname, {1.0f, 1.0f, 0.88f, alpha}, 0.9f);
                         }
+                    }
+                }
+
+                // Survival Death & Respawn Overlay
+                if (!creative_mode && player.hp <= 0 && state == AppState::PLAYING) {
+                    renderer.draw_rect(0, 0, sw, sh, {0.42f, 0.04f, 0.04f, 0.65f});
+                    const std::string dtitle = "YOU DIED!";
+                    float dtw = renderer.measure_text(dtitle, 2.2f);
+                    renderer.draw_text((sw - dtw) * 0.5f, sh * 0.34f, dtitle, {1.0f, 0.85f, 0.85f, 1.0f}, 2.2f);
+                    Button respawn_btn{(sw - 220.0f) * 0.5f, sh * 0.48f, 220.0f, 46.0f, "Respawn"};
+                    draw_button(renderer, respawn_btn, mx, my);
+                    if (lmb_clicked && respawn_btn.contains(mx, my)) {
+                        int sy = world.find_spawn_y(0, 0);
+                        player.respawn({0.5f, float(sy), 0.5f}, audio);
+                        mouse_unlocked = false;
+                        set_relative_mouse(true);
                     }
                 }
 
@@ -1516,7 +1667,7 @@ int main(int argc, char** argv) {
                                             SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_RSHIFT];
                     std::string hovered_tip;
 
-                    auto draw_slot_box = [&](float sx, float sy, uint16_t id, int count, bool highlight = false) {
+                    auto draw_slot_box = [&](float sx, float sy, uint16_t id, int count, int dur = -1, bool highlight = false) {
                         bool hov = (mx >= sx && mx <= sx + 48.0f && my >= sy && my <= sy + 48.0f);
                         renderer.draw_rect(sx, sy, 48.0f, 48.0f,
                                            highlight ? vox::Vec4(0.24f, 0.30f, 0.40f, 0.96f)
@@ -1529,56 +1680,116 @@ int main(int argc, char** argv) {
                             if (count > 1) {
                                 renderer.draw_text(sx + 4.0f, sy + 30.0f, std::to_string(count), {1, 1, 1, 1}, 0.75f);
                             }
-                            if (hov) hovered_tip = block_reg->get(id).display_name;
+                            if (vox::is_item_id(id) && dur >= 0) {
+                                int max_d = vox::get_item_def(id).max_durability;
+                                if (max_d > 0 && dur < max_d) {
+                                    float frac = std::clamp(float(dur) / float(max_d), 0.0f, 1.0f);
+                                    renderer.draw_rect(sx + 6.0f, sy + 41.0f, 36.0f, 4.0f, {0.08f, 0.08f, 0.10f, 0.9f});
+                                    renderer.draw_rect(sx + 6.0f, sy + 41.0f, 36.0f * frac, 4.0f, {1.0f - frac, frac, 0.15f, 0.95f});
+                                }
+                            }
+                            if (hov) hovered_tip = vox::item_tooltip(id, dur, *block_reg);
                         }
                         return hov;
                     };
 
                     auto handle_slot_interact = [&](vox::InventorySlot& slot, bool is_hotbar, int idx, bool allow_quick_move) {
+                        const int held_max = vox::item_max_stack(held_item_id);
                         if (lmb_clicked) {
                             if (allow_quick_move && shift_held) {
-                                inventory.quick_move(is_hotbar, idx);
+                                if (inventory.quick_move(is_hotbar, idx)) audio.play(vox::SoundEffect::UiClick, 0.4f);
                             } else if (held_item_id == 0) {
                                 if (!slot.empty()) {
                                     held_item_id = slot.item_id;
                                     held_item_count = slot.count;
+                                    held_item_durability = slot.durability;
                                     slot.clear();
+                                    last_lmb_time = elapsed_time;
+                                    last_lmb_item = held_item_id;
+                                    audio.play(vox::SoundEffect::UiClick, 0.4f);
                                 }
                             } else if (slot.empty()) {
-                                slot.item_id = held_item_id;
-                                slot.count = held_item_count;
-                                held_item_id = 0;
-                                held_item_count = 0;
-                            } else if (slot.item_id == held_item_id) {
-                                int add = std::min(held_item_count, vox::Inventory::MAX_STACK - slot.count);
+                                // Double-click gather matching items from inventory
+                                if (elapsed_time - last_lmb_time < 0.32f && last_lmb_item == held_item_id && held_max > 1) {
+                                    auto gather_from = [&](auto& arr) {
+                                        for (auto& s : arr) {
+                                            if (&s == &slot || s.empty() || s.item_id != held_item_id) continue;
+                                            int take = std::min(s.count, held_max - held_item_count);
+                                            if (take <= 0) break;
+                                            held_item_count += take;
+                                            s.count -= take;
+                                            if (s.count <= 0) s.clear();
+                                        }
+                                    };
+                                    gather_from(const_cast<std::array<vox::InventorySlot, vox::Inventory::BACKPACK_SIZE>&>(inventory.backpack()));
+                                    gather_from(const_cast<std::array<vox::InventorySlot, vox::Inventory::HOTBAR_SIZE>&>(inventory.hotbar()));
+                                    last_lmb_time = -10.0f;
+                                    audio.play(vox::SoundEffect::ItemPickup, 0.5f);
+                                } else {
+                                    slot.item_id = held_item_id;
+                                    slot.count = held_item_count;
+                                    slot.durability = held_item_durability;
+                                    held_item_id = 0;
+                                    held_item_count = 0;
+                                    held_item_durability = -1;
+                                    audio.play(vox::SoundEffect::UiClick, 0.4f);
+                                }
+                            } else if (slot.item_id == held_item_id && held_max > 1) {
+                                int add = std::min(held_item_count, held_max - slot.count);
                                 slot.count += add;
                                 held_item_count -= add;
-                                if (held_item_count <= 0) held_item_id = 0;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
                             } else {
                                 std::swap(held_item_id, slot.item_id);
                                 std::swap(held_item_count, slot.count);
+                                std::swap(held_item_durability, slot.durability);
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
                             }
                         } else if (rmb_clicked) {
+                            drag_visited.push_back(&slot);
                             if (held_item_id == 0) {
                                 if (!slot.empty()) {
                                     int take = (slot.count + 1) / 2;
                                     held_item_id = slot.item_id;
                                     held_item_count = take;
+                                    held_item_durability = slot.durability;
                                     slot.count -= take;
                                     if (slot.count <= 0) slot.clear();
+                                    audio.play(vox::SoundEffect::UiClick, 0.35f);
                                 }
                             } else if (slot.empty()) {
                                 slot.item_id = held_item_id;
                                 slot.count = 1;
+                                slot.durability = held_item_durability;
                                 --held_item_count;
-                                if (held_item_count <= 0) held_item_id = 0;
-                            } else if (slot.item_id == held_item_id && slot.count < vox::Inventory::MAX_STACK) {
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.35f);
+                            } else if (slot.item_id == held_item_id && slot.count < held_max) {
                                 ++slot.count;
                                 --held_item_count;
-                                if (held_item_count <= 0) held_item_id = 0;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.35f);
                             } else {
                                 std::swap(held_item_id, slot.item_id);
                                 std::swap(held_item_count, slot.count);
+                                std::swap(held_item_durability, slot.durability);
+                                audio.play(vox::SoundEffect::UiClick, 0.35f);
+                            }
+                        } else if (dragging_rmb && held_item_id != 0 && held_item_count > 0 && held_max > 1) {
+                            bool visited = std::find(drag_visited.begin(), drag_visited.end(), &slot) != drag_visited.end();
+                            if (!visited && (slot.empty() || (slot.item_id == held_item_id && slot.count < held_max))) {
+                                drag_visited.push_back(&slot);
+                                if (slot.empty()) {
+                                    slot.item_id = held_item_id;
+                                    slot.count = 1;
+                                    slot.durability = held_item_durability;
+                                } else {
+                                    ++slot.count;
+                                }
+                                --held_item_count;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.25f);
                             }
                         }
                     };
@@ -1587,7 +1798,7 @@ int main(int argc, char** argv) {
                     renderer.draw_rect(0, 0, sw, sh, {0.02f, 0.03f, 0.05f, 0.55f});
 
                     const float win_w = 9 * 48.0f + 8 * 6.0f + 56.0f; // 536px
-                    const float win_h = 416.0f;
+                    const float win_h = 460.0f;
                     const float wx = (sw - win_w) * 0.5f;
                     const float wy = (sh - win_h) * 0.5f + 10.0f;
 
@@ -1633,19 +1844,10 @@ int main(int argc, char** argv) {
                     renderer.draw_rect(wx, wy, win_w, win_h, {0.10f, 0.13f, 0.18f, 0.96f});
                     renderer.draw_rect_outline(wx, wy, win_w, win_h, 2.0f, {0.38f, 0.48f, 0.64f, 0.95f});
 
-                    // Mode toggle button (Creative / Survival) at top-right
+                    // World mode is selected when the world is created and stays fixed.
                     Button mode_btn{wx + win_w - 138.0f, wy + 8.0f, 124.0f, 24.0f,
-                                   creative_mode ? "Mode: Creative" : "Mode: Survival"};
-                    draw_button(renderer, mode_btn, mx, my);
-                    if (lmb_clicked && mode_btn.contains(mx, my)) {
-                        creative_mode = !creative_mode;
-                        creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
-                        creative_scroll = 0;
-                        if (search_focused) {
-                            search_focused = false;
-                            SDL_StopTextInput(window);
-                        }
-                    }
+                                   creative_mode ? "World: Creative" : "World: Survival"};
+                    draw_button(renderer, mode_btn, mx, my, true);
 
                     const float grid_x = wx + 16.0f;
                     const float hb_row_y = wy + win_h - 60.0f;
@@ -1695,22 +1897,31 @@ int main(int argc, char** argv) {
                                 uint16_t bid = (item_idx < items.size()) ? items[item_idx] : 0;
                                 bool hov = draw_slot_box(sx, sy, bid, bid ? 1 : 0);
                                 if (hov && bid != 0 && lmb_clicked) {
+                                    int st = vox::item_max_stack(bid);
+                                    int dur = (vox::is_item_id(bid) && vox::get_item_def(bid).max_durability > 0)
+                                                  ? vox::get_item_def(bid).max_durability : -1;
                                     if (shift_held) {
-                                        inventory.add_item(bid, 64);
+                                        inventory.add_item(bid, st, dur);
                                     } else if (held_item_id == bid) {
-                                        held_item_count = 64;
+                                        held_item_count = st;
                                     } else if (held_item_id == 0) {
                                         held_item_id = bid;
-                                        held_item_count = 64;
+                                        held_item_count = st;
+                                        held_item_durability = dur;
                                     } else {
                                         held_item_id = 0;
                                         held_item_count = 0;
+                                        held_item_durability = -1;
                                     }
                                 } else if (hov && bid != 0 && rmb_clicked) {
+                                    int st = vox::item_max_stack(bid);
+                                    int dur = (vox::is_item_id(bid) && vox::get_item_def(bid).max_durability > 0)
+                                                  ? vox::get_item_def(bid).max_durability : -1;
                                     if (held_item_id == 0) {
                                         held_item_id = bid;
                                         held_item_count = 1;
-                                    } else if (held_item_id == bid && held_item_count < vox::Inventory::MAX_STACK) {
+                                        held_item_durability = dur;
+                                    } else if (held_item_id == bid && held_item_count < st) {
                                         ++held_item_count;
                                     }
                                 }
@@ -1743,25 +1954,68 @@ int main(int argc, char** argv) {
                             }
                         }
                     } else {
-                        // Survival Inventory View (2x2 Crafting + 27 Backpack)
-                        renderer.draw_text(grid_x, wy + 12.0f, "Crafting & Inventory (E to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.9f);
+                        // Survival Inventory View (3x3 Crafting + Quick Recipes + 27 Backpack)
+                        renderer.draw_text(grid_x, wy + 12.0f, "3x3 Crafting & Survival Inventory (E to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.88f);
 
-                        // 2x2 Crafting Grid
-                        const float cr_x = grid_x + 162.0f;
-                        const float cr_y = wy + 44.0f;
-                        renderer.draw_text(cr_x, cr_y - 4.0f + 108.0f, "2x2 Craft", {0.72f, 0.80f, 0.92f, 0.9f}, 0.72f);
-                        for (int i = 0; i < 4; ++i) {
-                            float sx = cr_x + (i % 2) * 54.0f;
-                            float sy = cr_y + (i / 2) * 54.0f;
-                            if (draw_slot_box(sx, sy, craft_grid[i].item_id, craft_grid[i].count)) {
+                        // Quick Craft Recipe List (left side)
+                        const float rb_x = grid_x;
+                        const float rb_y = wy + 40.0f;
+                        const float rb_w = 212.0f;
+                        const float rb_h = 166.0f;
+                        renderer.draw_rect(rb_x, rb_y, rb_w, rb_h, {0.07f, 0.09f, 0.14f, 0.92f});
+                        renderer.draw_rect_outline(rb_x, rb_y, rb_w, rb_h, 1.0f, {0.28f, 0.35f, 0.48f, 0.85f});
+                        renderer.draw_text(rb_x + 6.0f, rb_y + 4.0f, "Quick Craft (scroll/click)", {0.72f, 0.82f, 0.95f, 0.9f}, 0.68f);
+
+                        const auto& recipes = inventory.all_recipes();
+                        constexpr int VIS_REC = 4;
+                        int max_rec_scroll = std::max(0, int(recipes.size()) - VIS_REC);
+                        recipe_scroll = std::clamp(recipe_scroll, 0, max_rec_scroll);
+                        for (int r = 0; r < VIS_REC && (recipe_scroll + r) < int(recipes.size()); ++r) {
+                            const auto& rec = recipes[recipe_scroll + r];
+                            bool can = inventory.can_craft_recipe(rec);
+                            float rx = rb_x + 6.0f;
+                            float ry = rb_y + 24.0f + r * 34.0f;
+                            bool rhov = (mx >= rx && mx <= rx + rb_w - 12.0f && my >= ry && my <= ry + 30.0f);
+                            renderer.draw_rect(rx, ry, rb_w - 12.0f, 30.0f,
+                                               can ? (rhov ? vox::Vec4(0.18f, 0.34f, 0.24f, 0.96f) : vox::Vec4(0.13f, 0.24f, 0.18f, 0.92f))
+                                                   : vox::Vec4(0.11f, 0.12f, 0.16f, 0.78f));
+                            renderer.draw_block_icon(rx + 3.0f, ry + 3.0f, 24.0f, rec.output_id, can ? 1.0f : 0.45f);
+                            std::string rname = vox::item_display_name(rec.output_id, *block_reg);
+                            if (rec.output_count > 1) rname += " x" + std::to_string(rec.output_count);
+                            renderer.draw_text(rx + 32.0f, ry + 7.0f, rname,
+                                               can ? vox::Vec4(0.95f, 1.0f, 0.95f, 1.0f) : vox::Vec4(0.55f, 0.58f, 0.65f, 0.8f), 0.70f);
+                            if (rhov) {
+                                std::string reqs = rname + " = ";
+                                for (size_t k = 0; k < rec.ingredients.size(); ++k) {
+                                    if (k > 0) reqs += " + ";
+                                    reqs += std::to_string(rec.ingredients[k].second) + "x " +
+                                            vox::item_display_name(rec.ingredients[k].first, *block_reg);
+                                }
+                                hovered_tip = reqs;
+                                if (lmb_clicked && can) {
+                                    if (inventory.craft_recipe(rec)) audio.play(vox::SoundEffect::Craft, 0.85f);
+                                }
+                            }
+                        }
+
+                        // 3x3 Crafting Grid (right of Recipe Book)
+                        const float cr_x = grid_x + 230.0f;
+                        const float cr_y = wy + 40.0f;
+                        for (int i = 0; i < 9; ++i) {
+                            float sx = cr_x + (i % 3) * 52.0f;
+                            float sy = cr_y + (i / 3) * 52.0f;
+                            if (draw_slot_box(sx, sy, craft_grid[i].item_id, craft_grid[i].count, craft_grid[i].durability)) {
                                 handle_slot_interact(craft_grid[i], false, 0, false);
                             }
                         }
-                        renderer.draw_text(cr_x + 114.0f, cr_y + 42.0f, "->", {0.85f, 0.90f, 1.0f, 1.0f}, 1.1f);
+                        renderer.draw_text(cr_x + 162.0f, cr_y + 66.0f, "->", {0.85f, 0.90f, 1.0f, 1.0f}, 1.1f);
 
                         const auto craft_out = inventory.evaluate_crafting(craft_grid);
-                        float out_x = cr_x + 148.0f, out_y = cr_y + 27.0f;
+                        float out_x = cr_x + 196.0f, out_y = cr_y + 52.0f;
                         if (draw_slot_box(out_x, out_y, craft_out.item_id, craft_out.count) && craft_out.item_id != 0 && lmb_clicked) {
+                            int out_max = vox::item_max_stack(craft_out.item_id);
+                            int out_dur = (vox::is_item_id(craft_out.item_id) && vox::get_item_def(craft_out.item_id).max_durability > 0)
+                                              ? vox::get_item_def(craft_out.item_id).max_durability : -1;
                             auto consume_one = [&]() {
                                 for (auto& cs : craft_grid) {
                                     if (!cs.empty()) {
@@ -1774,17 +2028,21 @@ int main(int argc, char** argv) {
                                 while (true) {
                                     auto res = inventory.evaluate_crafting(craft_grid);
                                     if (res.item_id == 0) break;
-                                    if (!inventory.add_item(res.item_id, res.count)) break;
+                                    if (!inventory.add_item(res.item_id, res.count, out_dur)) break;
                                     consume_one();
                                 }
+                                audio.play(vox::SoundEffect::Craft, 0.85f);
                             } else if (held_item_id == 0) {
                                 held_item_id = craft_out.item_id;
                                 held_item_count = craft_out.count;
+                                held_item_durability = out_dur;
                                 consume_one();
+                                audio.play(vox::SoundEffect::Craft, 0.85f);
                             } else if (held_item_id == craft_out.item_id &&
-                                       held_item_count + craft_out.count <= vox::Inventory::MAX_STACK) {
+                                       held_item_count + craft_out.count <= out_max) {
                                 held_item_count += craft_out.count;
                                 consume_one();
+                                audio.play(vox::SoundEffect::Craft, 0.85f);
                             }
                         }
 
@@ -1792,9 +2050,9 @@ int main(int argc, char** argv) {
                         for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
                             int col = idx % 9, row = idx / 9;
                             float sx = grid_x + col * 54.0f;
-                            float sy = wy + 174.0f + row * 54.0f;
+                            float sy = wy + 220.0f + row * 54.0f;
                             auto& slot = inventory.slot_mut(false, idx);
-                            if (draw_slot_box(sx, sy, slot.item_id, slot.count)) {
+                            if (draw_slot_box(sx, sy, slot.item_id, slot.count, slot.durability)) {
                                 handle_slot_interact(slot, false, idx, true);
                             }
                         }
@@ -1804,7 +2062,7 @@ int main(int argc, char** argv) {
                     for (int i = 0; i < vox::Inventory::HOTBAR_SIZE; ++i) {
                         float sx = grid_x + i * 54.0f;
                         auto& slot = inventory.slot_mut(true, i);
-                        if (draw_slot_box(sx, hb_row_y, slot.item_id, slot.count, i == inventory.selected_hotbar)) {
+                        if (draw_slot_box(sx, hb_row_y, slot.item_id, slot.count, slot.durability, i == inventory.selected_hotbar)) {
                             handle_slot_interact(slot, true, i, true);
                         }
                     }
@@ -1814,6 +2072,7 @@ int main(int argc, char** argv) {
                     if (!inside_win && (lmb_clicked || rmb_clicked) && held_item_id != 0) {
                         held_item_id = 0;
                         held_item_count = 0;
+                        held_item_durability = -1;
                     }
 
                     // Draw held item at cursor

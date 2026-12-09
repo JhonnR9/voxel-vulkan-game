@@ -1,4 +1,5 @@
 #include "vk_textures.h"
+#include "../game/items.h"
 #include <SDL3_ttf/SDL_ttf.h>
 #include <png.h>
 #include <algorithm>
@@ -248,7 +249,7 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
     for (const auto& b : reg.blocks) {
         if (b.id > max_id && !b.name.empty()) max_id = b.id;
     }
-    layers = std::max<uint32_t>(64, uint32_t(max_id) + 1);
+    layers = std::max<uint32_t>({64u, uint32_t(max_id) + 1u, uint32_t(ITEM_ID_BASE + item_ids::COUNT)});
     size = 64;
 
     const VkDeviceSize layer_bytes = VkDeviceSize(size) * size * 4;
@@ -316,6 +317,18 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
             paint_face(dst, top_img, {30.0f, 5.0f}, {28.0f, 12.0f}, {-23.0f, 13.0f}, b.tint, 1.0f);
             paint_face(dst, side_img, {7.0f, 18.0f}, {28.0f, 12.0f}, {0.0f, 29.0f}, b.tint, 0.72f);
             paint_face(dst, side_img, {35.0f, 30.0f}, {23.0f, -13.0f}, {0.0f, 29.0f}, b.tint, 0.90f);
+        }
+    }
+
+    // Paint 2D item icons (materials, food, tools, weapons)
+    for (const auto& idef : all_items()) {
+        if (idef.id >= layers) continue;
+        uint32_t iw = 0, ih = 0;
+        std::vector<uint8_t> ipix;
+        if (load_png_rgba(assets_dir + "/textures/items/" + idef.icon + ".png", iw, ih, ipix) && iw > 0 && ih > 0) {
+            Img item_img{iw, ih, std::move(ipix)};
+            uint8_t* dst = mapped + layer_bytes * idef.id;
+            paint_face(dst, item_img, {4.0f, 4.0f}, {56.0f, 0.0f}, {0.0f, 56.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);
         }
     }
     vkUnmapMemory(ctx.device, staging.memory);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,7 +13,30 @@ enum class SoundEffect {
     FootstepSand,
     FootstepStone,
     FootstepWood,
-    WaterSplash
+    FootstepSnow,
+    WaterSplash,
+    DigGrass,
+    DigSand,
+    DigStone,
+    DigWood,
+    DigSnow,
+    PlayerHurt,
+    FallSmall,
+    FallBig,
+    MobCow,
+    MobCowHurt,
+    MobPig,
+    MobPigDeath,
+    MobSheep,
+    MobSkeletonShoot,
+    MobDeath,
+    ItemPickup,
+    Eat,
+    ToolBreak,
+    Craft,
+    UiClick,
+    LevelUp,
+    Swing
 };
 
 class AudioSystem {
@@ -28,7 +52,7 @@ public:
     float master_volume() const { return master_vol_; }
     float sfx_volume() const { return sfx_vol_; }
 
-    void play(SoundEffect sfx);
+    void play(SoundEffect sfx, float gain = 1.0f);
 
 private:
     struct WavData {
@@ -38,10 +62,11 @@ private:
     };
 
     SDL_AudioDeviceID device_ = 0;
-    std::unordered_map<SoundEffect, WavData> clips_;
+    std::unordered_map<SoundEffect, std::vector<WavData>> clips_;
     std::vector<SDL_AudioStream*> streams_;
     float master_vol_ = 1.0f;
     float sfx_vol_ = 1.0f;
+    uint32_t rng_ = 0x12345678u;
     bool initialized_ = false;
 };
 

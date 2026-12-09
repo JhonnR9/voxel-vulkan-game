@@ -18,6 +18,7 @@ struct WorldInfo {
     float player_yaw = 0.0f;
     float player_pitch = 0.0f;
     float time_hour = 8.0f;
+    bool creative_mode = false;
 };
 
 struct SavedInventorySlot {
@@ -25,11 +26,18 @@ struct SavedInventorySlot {
     int count = 0;
 };
 
+struct SavedEntity {
+    uint8_t type = 0;
+    Vec3 position{0.0f};
+    float yaw = 0.0f;
+    Vec4 tint{1.0f};
+};
+
 class WorldSaveService {
 public:
     static std::string saves_root();
     static std::vector<WorldInfo> list_worlds();
-    static WorldInfo create_world(const std::string& name, int32_t seed);
+    static WorldInfo create_world(const std::string& name, int32_t seed, bool creative_mode = false);
     static void delete_world(const std::string& id);
 
     explicit WorldSaveService(std::string world_id);
@@ -41,6 +49,9 @@ public:
                         const std::vector<SavedInventorySlot>& backpack);
     bool load_inventory(std::vector<SavedInventorySlot>& hotbar,
                         std::vector<SavedInventorySlot>& backpack);
+
+    void save_entities(const std::vector<SavedEntity>& entities);
+    bool load_entities(std::vector<SavedEntity>& out_entities);
 
     void record_edit(const IVec3& chunk_pos, int lx, int ly, int lz, voxel::Block block);
     void apply_edits(const IVec3& chunk_pos, Chunk& chunk);

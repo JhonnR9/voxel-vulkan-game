@@ -4,6 +4,7 @@
 #include "../world/world_manager.h"
 #include "audio.h"
 #include "inventory.h"
+#include <string>
 
 namespace vox {
 
@@ -31,6 +32,7 @@ struct PlayerInput {
     bool sneak = false;
     bool toggle_noclip = false;
     bool break_block = false;
+    bool break_held = false;
     bool place_block = false;
     bool creative_mode = true;
     float mouse_dx = 0.0f;
@@ -54,6 +56,16 @@ public:
     float body_yaw = 0.0f;
     RaycastHit target_hit{};
 
+    // Survival state
+    int hp = 20;
+    int max_hp = 20;
+    float hurt_timer = 0.0f;
+    float hurt_flash = 0.0f;
+    float break_progress = 0.0f;
+    IVec3 breaking_pos{0, -999, 0};
+    std::string status_msg;
+    float status_msg_timer = 0.0f;
+
     static constexpr float RADIUS = 0.3f;
     static constexpr float HEIGHT = 1.8f;
     static constexpr float EYE_HEIGHT = 1.62f;
@@ -66,6 +78,11 @@ public:
     Vec3 camera_position(const WorldManager& world) const;
     Mat4 camera_view_matrix(const WorldManager& world) const;
 
+    void take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio);
+    void heal(int amount);
+    void respawn(const Vec3& spawn_pos, AudioSystem& audio);
+    void set_status(const std::string& msg, float duration = 2.2f);
+
     void update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio);
 
 private:
@@ -74,6 +91,10 @@ private:
     bool sprinting_ = false;
     float footstep_timer_ = 0.0f;
     bool was_underwater_ = false;
+    float dig_sound_timer_ = 0.0f;
+    float fall_start_y_ = 0.0f;
+    bool was_falling_ = false;
+    uint32_t rng_ = 0x9E3779B9u;
 
     void move_and_collide(float dt, const WorldManager& world);
     bool collides_at(const Vec3& feet_pos, const WorldManager& world) const;

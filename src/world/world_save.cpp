@@ -30,13 +30,14 @@ std::vector<WorldInfo> WorldSaveService::list_worlds() {
     return out;
 }
 
-WorldInfo WorldSaveService::create_world(const std::string& name, int32_t seed) {
+WorldInfo WorldSaveService::create_world(const std::string& name, int32_t seed, bool creative_mode) {
     auto now = std::chrono::system_clock::now().time_since_epoch().count();
     std::string id = "world_" + std::to_string(now);
     WorldInfo info;
     info.id = id;
     info.name = name.empty() ? "New World" : name;
     info.seed = seed;
+    info.creative_mode = creative_mode;
     WorldSaveService svc(id);
     svc.save_meta(info);
     return info;
@@ -65,6 +66,7 @@ bool WorldSaveService::load_meta(WorldInfo& info) {
     info.player_yaw = j.value("yaw", 0.0f);
     info.player_pitch = j.value("pitch", 0.0f);
     info.time_hour = j.value("hour", 8.0f);
+    info.creative_mode = j.value("creative_mode", false);
     return true;
 }
 
@@ -77,7 +79,8 @@ void WorldSaveService::save_meta(const WorldInfo& info) {
         {"pz", info.player_pos.z},
         {"yaw", info.player_yaw},
         {"pitch", info.player_pitch},
-        {"hour", info.time_hour}
+        {"hour", info.time_hour},
+        {"creative_mode", info.creative_mode}
     };
     std::ofstream f(world_dir_ + "/meta.json");
     if (f.is_open()) f << j.dump(2);
@@ -109,6 +112,45 @@ bool WorldSaveService::load_inventory(std::vector<SavedInventorySlot>& hotbar,
     };
     read_arr(j.value("hotbar", nlohmann::json::array()), hotbar);
     read_arr(j.value("backpack", nlohmann::json::array()), backpack);
+    return true;
+}
+
+void WorldSaveService::save_entities(const std::vector<SavedEntity>& entities) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::filesystem::create_directories(world_dir_);
+    std::ofstream f(world_dir_ + "/entities.dat", std::ios::binary | std::ios::trunc);
+    if (!f.is_open()) return;
+    constexpr uint32_t ENT_MAGIC = 0x31544E45u; // "ENT1"
+    const uint32_t count = static_cast<uint32_t>(entities.size());
+    f.write(reinterpret_cast<const char*>(&ENT_MAGIC), sizeof(ENT_MAGIC));
+    f.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    for (const auto& e : entities) {
+        f.write(reinterpret_cast<const char*>(&e.type), sizeof(e.type));
+        f.write(reinterpret_cast<const char*>(&e.position), sizeof(e.position));
+        f.write(reinterpret_cast<const char*>(&e.yaw), sizeof(e.yaw));
+        f.write(reinterpret_cast<const char*>(&e.tint), sizeof(e.tint));
+    }
+}
+
+bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    out_entities.clear();
+    std::ifstream f(world_dir_ + "/entities.dat", std::ios::binary);
+    if (!f.is_open()) return false;
+    constexpr uint32_t ENT_MAGIC = 0x31544E45u;
+    uint32_t magic = 0, count = 0;
+    f.read(reinterpret_cast<char*>(&magic), sizeof(magic));
+    f.read(reinterpret_cast<char*>(&count), sizeof(count));
+    if (!f.good() || magic != ENT_MAGIC) return false;
+    out_entities.reserve(std::min<uint32_t>(count, 1024));
+    for (uint32_t i = 0; i < count && f.good(); ++i) {
+        SavedEntity e{};
+        f.read(reinterpret_cast<char*>(&e.type), sizeof(e.type));
+        f.read(reinterpret_cast<char*>(&e.position), sizeof(e.position));
+        f.read(reinterpret_cast<char*>(&e.yaw), sizeof(e.yaw));
+        f.read(reinterpret_cast<char*>(&e.tint), sizeof(e.tint));
+        if (f.good()) out_entities.push_back(e);
+    }
     return true;
 }
 
