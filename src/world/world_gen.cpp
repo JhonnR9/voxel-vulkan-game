@@ -77,18 +77,22 @@ void TerrainSettings::configure(int32_t seed, const std::shared_ptr<const BiomeR
 }
 
 void TerrainColumnCache::clear() {
-    std::lock_guard lock(mutex_);
-    entries_.clear();
-    order_.clear();
+    for (auto& shard : shards_) {
+        std::lock_guard lock(shard.mutex);
+        shard.entries.clear();
+        shard.order.clear();
+    }
 }
 
 std::shared_ptr<const std::vector<ColumnGenerationData>> TerrainColumnCache::get(
     const IVec3& pos, const TerrainSettings& settings) {
     const uint64_t key = (uint64_t(uint32_t(pos.x)) << 32) | uint32_t(pos.z);
+    const size_t si = (size_t(pos.x * 73856093) ^ size_t(pos.z * 19349663)) & (NUM_SHARDS - 1);
+    auto& shard = shards_[si];
     {
-        std::lock_guard lock(mutex_);
-        auto found = entries_.find(key);
-        if (found != entries_.end()) return found->second;
+        std::lock_guard lock(shard.mutex);
+        auto found = shard.entries.find(key);
+        if (found != shard.entries.end()) return found->second;
     }
 
     auto sampled = std::make_shared<std::vector<ColumnGenerationData>>(Chunk::SIZE_X * Chunk::SIZE_Z);
@@ -99,15 +103,15 @@ std::shared_ptr<const std::vector<ColumnGenerationData>> TerrainColumnCache::get
         }
     }
 
-    std::lock_guard lock(mutex_);
-    auto found = entries_.find(key);
-    if (found != entries_.end()) return found->second;
-    while (entries_.size() >= 256) {
-        entries_.erase(order_.front());
-        order_.pop_front();
+    std::lock_guard lock(shard.mutex);
+    auto found = shard.entries.find(key);
+    if (found != shard.entries.end()) return found->second;
+    while (shard.entries.size() >= MAX_PER_SHARD) {
+        shard.entries.erase(shard.order.front());
+        shard.order.pop_front();
     }
-    order_.push_back(key);
-    entries_.emplace(key, sampled);
+    shard.order.push_back(key);
+    shard.entries.emplace(key, sampled);
     return sampled;
 }
 
@@ -321,9 +325,11 @@ voxel::Block TerrainSampler::block_at(const ColumnGenerationData& c, int32_t y) 
 
 void WorldGenerator::configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg) {
     settings_.configure(seed, reg);
-    std::lock_guard lock(tree_cache_mutex_);
-    tree_cache_.clear();
-    tree_recency_.clear();
+    for (auto& shard : tree_shards_) {
+        std::lock_guard lock(shard.mutex);
+        shard.cache.clear();
+        shard.order.clear();
+    }
 }
 
 ColumnGenerationData WorldGenerator::sample_column(int32_t wx, int32_t wz) const {
@@ -360,34 +366,28 @@ WorldGenerator::CandidateList WorldGenerator::calc_tree_candidates(int32_t cx, i
     return candidates;
 }
 
-WorldGenerator::CandidateList WorldGenerator::get_tree_candidates(int32_t cx, int32_t cz) const {
+WorldGenerator::CandidateListPtr WorldGenerator::get_tree_candidates(int32_t cx, int32_t cz) const {
     const ChunkKey key{cx, cz};
+    const size_t si = (size_t(cx * 73856093) ^ size_t(cz * 19349663)) & (TREE_SHARDS - 1);
+    auto& shard = tree_shards_[si];
     {
-        std::lock_guard lock(tree_cache_mutex_);
-        auto found = tree_cache_.find(key);
-        if (found != tree_cache_.end()) {
-            tree_recency_.splice(tree_recency_.end(), tree_recency_, found->second.recency);
-            return found->second.candidates;
-        }
+        std::lock_guard lock(shard.mutex);
+        auto found = shard.cache.find(key);
+        if (found != shard.cache.end()) return found->second;
     }
 
-    CandidateList calculated = calc_tree_candidates(cx, cz);
+    auto calculated = std::make_shared<CandidateList>(calc_tree_candidates(cx, cz));
 
-    std::lock_guard lock(tree_cache_mutex_);
-    auto raced = tree_cache_.find(key);
-    if (raced != tree_cache_.end()) {
-        tree_recency_.splice(tree_recency_.end(), tree_recency_, raced->second.recency);
-        return raced->second.candidates;
+    std::lock_guard lock(shard.mutex);
+    auto raced = shard.cache.find(key);
+    if (raced != shard.cache.end()) return raced->second;
+    while (shard.cache.size() >= MAX_TREE_PER_SHARD) {
+        shard.cache.erase(shard.order.front());
+        shard.order.pop_front();
     }
-    tree_recency_.push_back(key);
-    auto recency = std::prev(tree_recency_.end());
-    auto inserted = tree_cache_.emplace(key, CacheEntry{std::move(calculated), recency});
-    while (tree_cache_.size() > MAX_TREE_CACHE) {
-        const ChunkKey& oldest = tree_recency_.front();
-        tree_cache_.erase(oldest);
-        tree_recency_.pop_front();
-    }
-    return inserted.first->second.candidates;
+    shard.order.push_back(key);
+    shard.cache.emplace(key, calculated);
+    return calculated;
 }
 
 std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) const {
@@ -402,12 +402,22 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         return (*columns)[z * Chunk::SIZE_X + x];
     };
 
-    // 2. Terrain surface + jagged bedrock + organic stone/deepslate transition
+    // 2. Early-out for pure-air sky chunks well above terrain & tree canopies
     int32_t max_surface_y = WORLD_BEDROCK_Y;
+    int32_t max_water_y = settings_.water_level;
+    for (int i = 0; i < Chunk::SIZE_X * Chunk::SIZE_Z; ++i) {
+        max_surface_y = std::max(max_surface_y, (*columns)[i].surface_height);
+        max_water_y = std::max(max_water_y, (*columns)[i].water_level);
+    }
+    if (oy > std::max(max_surface_y + 24, max_water_y + 2)) {
+        chunk->stage = ChunkStage::LOADED;
+        return chunk;
+    }
+
+    // Terrain surface + jagged bedrock + organic stone/deepslate transition
     for (int z = 0; z < Chunk::SIZE_Z; ++z) {
         for (int x = 0; x < Chunk::SIZE_X; ++x) {
             const auto& c = col(x, z);
-            max_surface_y = std::max(max_surface_y, c.surface_height);
             const int deep_jitter = int(std::round((voxel::transition_patch(settings_.world_seed ^ 0xDEE9, ox + x, oz + z) - 0.5f) * 14.0f));
             const int32_t deep_y = c.deep_rock_below_y + deep_jitter;
             for (int y = 0; y < Chunk::SIZE_Y; ++y) {
@@ -633,7 +643,8 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
 
         for (int dcx = -1; dcx <= 1; ++dcx) {
             for (int dcz = -1; dcz <= 1; ++dcz) {
-                for (const auto& cand : get_tree_candidates(chunk_pos.x + dcx, chunk_pos.z + dcz)) {
+                const auto cands = get_tree_candidates(chunk_pos.x + dcx, chunk_pos.z + dcz);
+                for (const auto& cand : *cands) {
                     const int32_t wx = cand.x, wz = cand.z, base_y = cand.base_y;
                     const int trunk_h = cand.trunk_height, crown = cand.profile.crown_radius;
                     const uint64_t shape_seed = cand.shape_seed;
@@ -733,6 +744,7 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         }
     }
 
+    chunk->compact();
     chunk->stage = ChunkStage::LOADED;
     return chunk;
 }

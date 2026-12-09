@@ -87,6 +87,7 @@ struct FrameRenderParams {
     bool rt_shadows = false;
     bool rt_reflections = false;
     bool rt_ao = false;
+    bool occlusion_culling = true;
     bool debug_wireframe = false;
     bool debug_chunk_borders = false;
 };
@@ -120,6 +121,7 @@ public:
     float font_line_height(float scale = 1.0f) const { return font_.line_height * scale; }
 
     void render_frame(const FrameRenderParams& params);
+    const CullingStats& culling_stats() const { return culling_stats_; }
 
 private:
     struct ChunkGPUMesh {
@@ -138,12 +140,27 @@ private:
         VkBufferAlloc water_ib;
         uint32_t water_index_count = 0;
 
-        std::vector<uint32_t> cpu_opaque_indices;
-        std::vector<uint32_t> cpu_water_indices;
-        VkBufferAlloc opaque_wire_ib;
-        uint32_t opaque_wire_count = 0;
-        VkBufferAlloc water_wire_ib;
-        uint32_t water_wire_count = 0;
+        std::array<SectionDrawMeta, SECTIONS_PER_CHUNK> sections{};
+    };
+
+    struct PendingUpload {
+        VkBufferAlloc staging;
+        VkBuffer dst_buffer = VK_NULL_HANDLE;
+        VkDeviceSize size = 0;
+    };
+
+    struct VisibleSection {
+        IVec3 chunk_pos;
+        const ChunkGPUMesh* gm;
+        int section_idx;
+        uint16_t dist;
+    };
+
+    struct BFSNode {
+        IVec3 sc;
+        uint8_t entry_face;
+        uint8_t dirs;
+        uint16_t dist;
     };
 
     struct PendingDelete {
@@ -164,11 +181,20 @@ private:
     VkDescriptorSetLayout taau_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout post_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout fg_set_layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout hiz_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout ui_set_layout_ = VK_NULL_HANDLE;
 
     std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> ubo_buffers_{};
     std::array<void*, VkContext::MAX_FRAMES_IN_FLIGHT> ubo_mapped_{};
     std::array<VkDescriptorSet, VkContext::MAX_FRAMES_IN_FLIGHT> scene_sets_{};
+    std::array<VkDescriptorSet, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_sets_{};
+    std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_readback_bufs_{};
+    std::array<float*, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_mapped_{};
+    std::array<Mat4, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_vp_{};
+    std::array<Vec3, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_cam_pos_{};
+    std::array<bool, VkContext::MAX_FRAMES_IN_FLIGHT> hiz_valid_{};
+    HiZPyramid hiz_pyramid_{};
+    CullingStats culling_stats_{};
     VkDescriptorSet taau_set_ = VK_NULL_HANDLE;
     VkDescriptorSet post_set_ = VK_NULL_HANDLE;
     VkDescriptorSet fg_post_set_ = VK_NULL_HANDLE;
@@ -180,17 +206,21 @@ private:
     VkPipelineLayout taau_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout post_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout fg_pipe_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout hiz_pipe_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout ui_pipe_layout_ = VK_NULL_HANDLE;
 
     VkPipeline shadow_pipeline_ = VK_NULL_HANDLE;
     VkPipeline sky_pipeline_ = VK_NULL_HANDLE;
     VkPipeline chunk_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline chunk_rt_pipeline_ = VK_NULL_HANDLE;
     VkPipeline water_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline water_rt_pipeline_ = VK_NULL_HANDLE;
     VkPipeline wireframe_overlay_pipeline_ = VK_NULL_HANDLE;
     VkPipeline outline_pipeline_ = VK_NULL_HANDLE;
     VkPipeline taau_pipeline_ = VK_NULL_HANDLE;
     VkPipeline post_pipeline_ = VK_NULL_HANDLE;
     VkPipeline fg_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline hiz_pipeline_ = VK_NULL_HANDLE;
     VkPipeline ui_pipeline_ = VK_NULL_HANDLE;
 
     VkBufferAlloc outline_vb_;
@@ -202,11 +232,26 @@ private:
 
     std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> ui_vbs_{};
     std::array<VkBufferAlloc, VkContext::MAX_FRAMES_IN_FLIGHT> ui_ibs_{};
+    std::array<void*, VkContext::MAX_FRAMES_IN_FLIGHT> ui_vb_mapped_{};
+    std::array<void*, VkContext::MAX_FRAMES_IN_FLIGHT> ui_ib_mapped_{};
     std::vector<UIVertex> ui_vertices_;
     std::vector<uint32_t> ui_indices_;
 
     std::unordered_map<IVec3, ChunkGPUMesh, IVec3Hash> chunk_meshes_;
+    std::vector<PendingUpload> pending_uploads_;
     std::vector<PendingDelete> pending_deletes_;
+
+    // Cached chunk bounds & flat grid for zero-alloc per-frame culling
+    bool chunk_grid_dirty_ = true;
+    int grid_min_cx_ = 0, grid_max_cx_ = -1;
+    int grid_min_cy_ = 0, grid_max_cy_ = -1;
+    int grid_min_cz_ = 0, grid_max_cz_ = -1;
+    uint32_t total_sections_with_geo_ = 0;
+    std::vector<const ChunkGPUMesh*> chunk_grid_;
+    std::vector<uint8_t> expanded_exits_;
+    std::vector<uint8_t> rendered_flag_;
+    std::vector<BFSNode> bfs_queue_;
+    std::vector<VisibleSection> visible_sections_;
     uint32_t current_frame_ = 0;
     uint32_t frame_index_ = 0;
     Mat4 prev_view_proj_{1.0f};
@@ -237,7 +282,9 @@ private:
     void defer_destroy_as(VkAccelerationStructureKHR& as, VkBufferAlloc& buf);
     void flush_pending_deletes();
     void build_chunk_blas(ChunkGPUMesh& gm);
+    void ensure_nearby_blas(const Vec3& center);
     void rebuild_tlas(const Vec3& center);
+    void rebuild_chunk_grid();
     VkBufferAlloc upload_device_buffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
 };
 

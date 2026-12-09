@@ -152,8 +152,15 @@ bool VkContext::create_logical_device() {
         qcis.push_back(qci);
     }
 
+    VkPhysicalDeviceFeatures supported_feats{};
+    vkGetPhysicalDeviceFeatures(physical_device, &supported_feats);
+
     VkPhysicalDeviceFeatures features{};
     features.samplerAnisotropy = VK_TRUE;
+    if (supported_feats.fillModeNonSolid) {
+        features.fillModeNonSolid = VK_TRUE;
+        wireframe_supported = true;
+    }
     if (rt_supported) features.shaderInt64 = VK_TRUE;
 
     std::vector<const char*> dev_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
@@ -806,7 +813,7 @@ VkBufferAlloc VkContext::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
         const VkDeviceSize align = std::max<VkDeviceSize>(mr.alignment, need_addr ? 256 : 16);
         auto try_alloc_from = [&](size_t si) -> bool {
             MemSlab& slab = slabs_[si];
-            if (slab.mem_type != mem_type || slab.device_addr != need_addr) return false;
+            if (slab.memory == VK_NULL_HANDLE || slab.mem_type != mem_type || slab.device_addr != need_addr) return false;
             for (size_t ri = 0; ri < slab.free_ranges.size(); ++ri) {
                 auto r = slab.free_ranges[ri];
                 const VkDeviceSize aligned_off = (r.offset + align - 1) & ~(align - 1);
@@ -849,8 +856,16 @@ VkBufferAlloc VkContext::create_buffer(VkDeviceSize size, VkBufferUsageFlags usa
             slab.mem_type = mem_type;
             slab.device_addr = need_addr;
             slab.free_ranges.push_back({0, SLAB_SIZE});
-            slabs_.push_back(std::move(slab));
-            if (try_alloc_from(slabs_.size() - 1)) return out;
+            size_t slot = slabs_.size();
+            for (size_t si = 0; si < slabs_.size(); ++si) {
+                if (slabs_[si].memory == VK_NULL_HANDLE) {
+                    slabs_[si] = std::move(slab);
+                    slot = si;
+                    break;
+                }
+            }
+            if (slot == slabs_.size()) slabs_.push_back(std::move(slab));
+            if (try_alloc_from(slot)) return out;
         }
     }
 
@@ -881,7 +896,8 @@ VkDeviceAddress VkContext::get_buffer_device_address(VkBuffer buf) const {
 void VkContext::destroy_buffer(VkBufferAlloc& buf) const {
     if (buf.buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, buf.buffer, nullptr);
     if (buf.slab_index >= 0 && size_t(buf.slab_index) < slabs_.size()) {
-        auto& ranges = slabs_[size_t(buf.slab_index)].free_ranges;
+        auto& slab = slabs_[size_t(buf.slab_index)];
+        auto& ranges = slab.free_ranges;
         ranges.push_back({buf.alloc_offset, buf.alloc_size});
         if (ranges.size() > 1) {
             std::sort(ranges.begin(), ranges.end(),
@@ -895,6 +911,21 @@ void VkContext::destroy_buffer(VkBufferAlloc& buf) const {
                 }
             }
             ranges.resize(write + 1);
+        }
+        // Release completely empty slabs back to the driver (keep at most 1 warm slab per type)
+        if (ranges.size() == 1 && ranges[0].offset == 0 && ranges[0].size == slab.size && slab.memory != VK_NULL_HANDLE) {
+            int same_type_empty = 0;
+            for (const auto& s : slabs_) {
+                if (s.memory != VK_NULL_HANDLE && s.mem_type == slab.mem_type && s.device_addr == slab.device_addr &&
+                    s.free_ranges.size() == 1 && s.free_ranges[0].size == s.size) {
+                    ++same_type_empty;
+                }
+            }
+            if (same_type_empty > 1) {
+                vkFreeMemory(device, slab.memory, nullptr);
+                slab.memory = VK_NULL_HANDLE;
+                slab.free_ranges.clear();
+            }
         }
     } else if (buf.memory != VK_NULL_HANDLE) {
         vkFreeMemory(device, buf.memory, nullptr);

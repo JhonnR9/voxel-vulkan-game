@@ -194,7 +194,7 @@ void WorldManager::update(const Vec3& focus_pos,
                       });
         }
 
-        const int max_uploads = initial_loading_ ? 24 : 2;
+        const int max_uploads = initial_loading_ ? 48 : 16;
         const auto upload_start = std::chrono::steady_clock::now();
         int uploaded = 0;
         std::vector<MeshResult> deferred;
@@ -210,8 +210,8 @@ void WorldManager::update(const Vec3& focus_pos,
                 mesh_scan_needed_ = true;
                 continue;
             }
-            const bool over_budget = !initial_loading_ && uploaded >= 1 &&
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_start).count() >= 1.2;
+            const bool over_budget = !initial_loading_ && uploaded >= 2 &&
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_start).count() >= 1.5;
             if (uploaded < max_uploads && !over_budget) {
                 it->second.local_torches = m.mesh.light_positions;
                 if (!it->second.rendered) {
@@ -292,7 +292,7 @@ void WorldManager::update(const Vec3& focus_pos,
                     to_gen.emplace_back(chunk_priority(cp), cp);
                 }
             }
-            const int max_gen_in_flight = initial_loading_ ? 32 : 8;
+            const int max_gen_in_flight = initial_loading_ ? 48 : 24;
             const int budget = std::max(0, max_gen_in_flight - gen_in_flight_count);
             if (budget > 0 && !to_gen.empty()) {
                 const size_t count = std::min<size_t>(size_t(budget), to_gen.size());
@@ -316,38 +316,61 @@ void WorldManager::update(const Vec3& focus_pos,
             }
         }
 
-        // 4. Dispatch meshing for visible chunks whose halo is ready
+        // 4. Dispatch meshing for visible chunks whose halo is ready (with backpressure so RAM never balloons)
         if (mesh_scan_needed_) {
-            std::vector<std::pair<int, IVec3>> to_mesh;
-            for (auto& [cp, slot] : chunks_) {
-                if (!slot.chunk || !slot.mesh_dirty || slot.mesh_in_flight) continue;
-                const int dx = cp.x - focus_chunk.x;
-                const int dz = cp.z - focus_chunk.z;
-                const int dy = std::abs(cp.y - focus_chunk.y);
-                if (dx * dx + dz * dz > horiz_range_ * horiz_range_ || dy > vert_range_) continue;
-                to_mesh.emplace_back(dx * dx + dz * dz + dy * dy * 4, cp);
+            size_t pending_done = 0;
+            {
+                std::lock_guard dlock(mesh_done_mutex_);
+                pending_done = mesh_done_.size();
             }
-
-            if (to_mesh.empty()) {
-                mesh_scan_needed_ = false;
-            } else {
-                std::sort(to_mesh.begin(), to_mesh.end(),
-                          [](const auto& a, const auto& b) { return a.first < b.first; });
-
-                int dispatched = 0;
-                const int max_dispatch = initial_loading_ ? 32 : 4;
-                for (const auto& [d, cp] : to_mesh) {
-                    if (dispatched >= max_dispatch) break;
-                    ChunkNeighbors neighbors;
-                    if (!build_neighbors_locked(cp, neighbors)) continue;
-                    auto& slot = chunks_[cp];
-                    slot.mesh_dirty = false;
-                    slot.mesh_in_flight = true;
-                    enqueue_meshing(cp, epoch, slot.revision, neighbors);
-                    ++dispatched;
+            const size_t max_mesh_backlog = initial_loading_ ? 96 : 32;
+            if (pending_done < max_mesh_backlog) {
+                int mesh_in_flight_count = 0;
+                std::vector<std::pair<int, IVec3>> to_mesh;
+                for (auto& [cp, slot] : chunks_) {
+                    if (slot.mesh_in_flight) {
+                        ++mesh_in_flight_count;
+                        continue;
+                    }
+                    if (!slot.chunk || !slot.mesh_dirty) continue;
+                    const int dx = cp.x - focus_chunk.x;
+                    const int dz = cp.z - focus_chunk.z;
+                    const int dy = std::abs(cp.y - focus_chunk.y);
+                    if (dx * dx + dz * dz > horiz_range_ * horiz_range_ || dy > vert_range_) continue;
+                    to_mesh.emplace_back(dx * dx + dz * dz + dy * dy * 4, cp);
                 }
-                if (dispatched == int(to_mesh.size())) {
+
+                if (to_mesh.empty()) {
                     mesh_scan_needed_ = false;
+                } else {
+                    const int max_in_flight = initial_loading_ ? 48 : 16;
+                    const int max_dispatch = std::min<int>(
+                        std::max(0, max_in_flight - mesh_in_flight_count),
+                        int(max_mesh_backlog - pending_done));
+                    if (max_dispatch > 0) {
+                        if (to_mesh.size() > size_t(max_dispatch) * 2) {
+                            std::partial_sort(to_mesh.begin(), to_mesh.begin() + ptrdiff_t(max_dispatch) * 2, to_mesh.end(),
+                                              [](const auto& a, const auto& b) { return a.first < b.first; });
+                        } else {
+                            std::sort(to_mesh.begin(), to_mesh.end(),
+                                      [](const auto& a, const auto& b) { return a.first < b.first; });
+                        }
+
+                        int dispatched = 0;
+                        for (const auto& [d, cp] : to_mesh) {
+                            if (dispatched >= max_dispatch) break;
+                            ChunkNeighbors neighbors;
+                            if (!build_neighbors_locked(cp, neighbors)) continue;
+                            auto& slot = chunks_[cp];
+                            slot.mesh_dirty = false;
+                            slot.mesh_in_flight = true;
+                            enqueue_meshing(cp, epoch, slot.revision, neighbors);
+                            ++dispatched;
+                        }
+                        if (dispatched == int(to_mesh.size())) {
+                            mesh_scan_needed_ = false;
+                        }
+                    }
                 }
             }
         }

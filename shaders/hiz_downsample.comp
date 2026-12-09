@@ -1,0 +1,35 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_depth;
+layout(std430, set = 0, binding = 1) writeonly buffer HiZOut {
+    float max_depth[];
+};
+
+layout(push_constant) uniform Push {
+    ivec2 render_size;
+    ivec2 hiz_size;
+} pc;
+
+void main() {
+    ivec2 tid = ivec2(gl_GlobalInvocationID.xy);
+    if (tid.x >= pc.hiz_size.x || tid.y >= pc.hiz_size.y) return;
+
+    int x0 = (tid.x * pc.render_size.x) / pc.hiz_size.x;
+    int y0 = (tid.y * pc.render_size.y) / pc.hiz_size.y;
+    int x1 = ((tid.x + 1) * pc.render_size.x + pc.hiz_size.x - 1) / pc.hiz_size.x;
+    int y1 = ((tid.y + 1) * pc.render_size.y + pc.hiz_size.y - 1) / pc.hiz_size.y;
+    x1 = min(pc.render_size.x, max(x0 + 1, x1));
+    y1 = min(pc.render_size.y, max(y0 + 1, y1));
+
+    // Standard Vulkan depth (0 = near, 1 = far): conservative occlusion takes MAX depth
+    float d = 0.0;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            d = max(d, texelFetch(u_depth, ivec2(x, y), 0).r);
+        }
+    }
+
+    max_depth[tid.y * pc.hiz_size.x + tid.x] = d;
+}

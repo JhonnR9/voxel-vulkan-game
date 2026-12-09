@@ -65,9 +65,14 @@ public:
     void clear();
 
 private:
-    std::mutex mutex_;
-    std::unordered_map<uint64_t, std::shared_ptr<const std::vector<ColumnGenerationData>>> entries_;
-    std::deque<uint64_t> order_;
+    static constexpr size_t NUM_SHARDS = 16;
+    static constexpr size_t MAX_PER_SHARD = 32;
+    struct Shard {
+        std::mutex mutex;
+        std::unordered_map<uint64_t, std::shared_ptr<const std::vector<ColumnGenerationData>>> entries;
+        std::deque<uint64_t> order;
+    };
+    std::array<Shard, NUM_SHARDS> shards_;
 };
 
 class TerrainSampler {
@@ -105,17 +110,18 @@ private:
         }
     };
     using CandidateList = std::vector<TreeCandidate>;
-    struct CacheEntry {
-        CandidateList candidates;
-        std::list<ChunkKey>::iterator recency;
+    using CandidateListPtr = std::shared_ptr<const CandidateList>;
+    static constexpr size_t TREE_SHARDS = 16;
+    static constexpr size_t MAX_TREE_PER_SHARD = 32;
+    struct TreeShard {
+        std::mutex mutex;
+        std::unordered_map<ChunkKey, CandidateListPtr, ChunkKeyHash> cache;
+        std::deque<ChunkKey> order;
     };
 
-    mutable std::mutex tree_cache_mutex_;
-    mutable std::unordered_map<ChunkKey, CacheEntry, ChunkKeyHash> tree_cache_;
-    mutable std::list<ChunkKey> tree_recency_;
-    static constexpr size_t MAX_TREE_CACHE = 256;
+    mutable std::array<TreeShard, TREE_SHARDS> tree_shards_;
 
-    CandidateList get_tree_candidates(int32_t cx, int32_t cz) const;
+    CandidateListPtr get_tree_candidates(int32_t cx, int32_t cz) const;
     CandidateList calc_tree_candidates(int32_t cx, int32_t cz) const;
 };
 

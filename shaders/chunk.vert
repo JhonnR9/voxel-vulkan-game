@@ -1,10 +1,9 @@
 #version 450
 
 layout(location = 0) in vec3 in_pos;
-layout(location = 1) in vec3 in_normal;
-layout(location = 2) in vec2 in_uv;
-layout(location = 3) in vec4 in_color;
-layout(location = 4) in int in_tex_layer;
+layout(location = 1) in vec4 in_normal;
+layout(location = 2) in vec4 in_color;
+layout(location = 3) in uint in_uv_layer;
 
 layout(location = 0) out vec3 v_world_pos;
 layout(location = 1) out vec3 v_normal;
@@ -41,10 +40,10 @@ layout(push_constant) uniform ChunkPush {
 void main() {
     vec3 wp = in_pos + pc.chunk_offset.xyz;
     v_world_pos = wp;
-    v_normal = in_normal;
-    v_uv = in_uv;
+    v_normal = in_normal.xyz;
+    v_uv = vec2(float(in_uv_layer & 0xFFu), float((in_uv_layer >> 8u) & 0xFFu));
     v_color = in_color;
-    v_layer = in_tex_layer;
+    v_layer = int(in_uv_layer >> 16u);
     vec4 clip = ubo.view_proj * vec4(wp, 1.0);
     v_curr_clip = vec4(clip.xy - ubo.jitter_params.xy * clip.w, clip.zw);
     v_prev_clip = ubo.prev_view_proj * vec4(wp, 1.0);

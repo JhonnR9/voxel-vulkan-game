@@ -41,10 +41,9 @@ layout(set = 0, binding = 3) uniform accelerationStructureEXT top_level_as;
 
 struct RTVertex {
     vec3 pos;
-    vec3 normal;
-    vec2 uv;
-    vec4 color;
-    int tex_layer;
+    uint packed_normal;
+    uint packed_color;
+    uint uv_layer;
 };
 
 layout(buffer_reference, scalar) readonly buffer VertexArray { RTVertex v[]; };
@@ -112,10 +111,13 @@ float trace_rt_shadow(vec3 origin, vec3 dir) {
             uint i1 = ib.idx[prim_id * 3u + 1u];
             uint i2 = ib.idx[prim_id * 3u + 2u];
 
-            int layer = vb.v[i0].tex_layer;
-            vec2 uv0 = vb.v[i0].uv;
-            vec2 uv1 = vb.v[i1].uv;
-            vec2 uv2 = vb.v[i2].uv;
+            uint p0 = vb.v[i0].uv_layer;
+            uint p1 = vb.v[i1].uv_layer;
+            uint p2 = vb.v[i2].uv_layer;
+            int layer = int(p0 >> 16u);
+            vec2 uv0 = vec2(float(p0 & 0xFFu), float((p0 >> 8u) & 0xFFu));
+            vec2 uv1 = vec2(float(p1 & 0xFFu), float((p1 >> 8u) & 0xFFu));
+            vec2 uv2 = vec2(float(p2 & 0xFFu), float((p2 >> 8u) & 0xFFu));
             vec2 uv = uv0 * (1.0 - bary.x - bary.y) + uv1 * bary.x + uv2 * bary.y;
             if (layer == 0) {
                 uv = fract(uv);

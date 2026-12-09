@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -64,10 +65,353 @@ int main(int argc, char** argv) {
     bool headless_smoke = false;
     bool headless_bench = false;
     bool headless_walk = false;
+    bool headless_profile = false;
+    int profile_horiz = 16;
+    int profile_vert = 4;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--smoke") headless_smoke = true;
         if (std::string(argv[i]) == "--bench") headless_bench = true;
         if (std::string(argv[i]) == "--walk") headless_walk = true;
+        if (std::string(argv[i]) == "--profile") {
+            headless_profile = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') profile_horiz = std::stoi(argv[++i]);
+            if (i + 1 < argc && argv[i + 1][0] != '-') profile_vert = std::stoi(argv[++i]);
+        }
+    }
+
+    if (headless_profile) {
+        using clock = std::chrono::steady_clock;
+        auto ms_since = [](clock::time_point t0) {
+            return std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+        };
+        auto read_rss_mb = []() -> double {
+            std::ifstream f("/proc/self/status");
+            std::string line;
+            while (std::getline(f, line)) {
+                if (line.rfind("VmRSS:", 0) == 0) {
+                    size_t kb = 0;
+                    std::sscanf(line.c_str() + 6, "%zu", &kb);
+                    return double(kb) / 1024.0;
+                }
+            }
+            return 0.0;
+        };
+
+        const std::string p_assets = resolve_dir("assets", "data/block_registry.generated.json", GAME_ASSETS_DIR);
+        auto p_block_reg = vox::BlockRegistry::load(p_assets);
+        auto p_biome_reg = vox::BiomeRegistry::load(p_assets + "/data/biome_registry.json");
+
+        std::cout << "=== ISOLATED PIPELINE PROFILE (horiz=" << profile_horiz << ", vert=" << profile_vert << ") ===\n";
+        std::cout << "sizeof(Chunk)=" << sizeof(vox::Chunk)
+                  << " B, sizeof(VoxelVertex)=" << sizeof(vox::VoxelVertex)
+                  << " B, sizeof(SectionDrawMeta)=" << sizeof(vox::SectionDrawMeta) << " B\n";
+        double rss0 = read_rss_mb();
+
+        // Test 1: Multi-thread vs Single-thread WorldGenerator scalability (lock contention check)
+        {
+            vox::WorldGenerator gen;
+            gen.configure(1337, p_biome_reg);
+            std::vector<vox::IVec3> coords;
+            for (int cy = -1; cy <= 2; ++cy)
+                for (int cz = -5; cz <= 5; ++cz)
+                    for (int cx = -5; cx <= 5; ++cx)
+                        coords.push_back({cx, cy, cz}); // 484 chunks
+
+            auto t1s = clock::now();
+            size_t empty_c = 0;
+            for (const auto& c : coords) {
+                auto ch = gen.generate_chunk(c);
+                if (ch->is_empty()) ++empty_c;
+            }
+            double st_ms = ms_since(t1s);
+
+            gen.configure(1337, p_biome_reg); // clear caches
+            const size_t nthreads = std::max<size_t>(2, std::thread::hardware_concurrency() - 1);
+            vox::ThreadPool tp(nthreads);
+            std::atomic<size_t> done_cnt{0};
+            auto t1m = clock::now();
+            for (const auto& c : coords) {
+                tp.enqueue([&, c]() {
+                    auto ch = gen.generate_chunk(c);
+                    (void)ch;
+                    done_cnt.fetch_add(1, std::memory_order_release);
+                });
+            }
+            while (done_cnt.load(std::memory_order_acquire) < coords.size()) {
+                std::this_thread::yield();
+            }
+            double mt_ms = ms_since(t1m);
+            double speedup = st_ms / std::max(mt_ms, 0.001);
+            std::cout << "\n[1] Thread Scaling (484 chunks, " << nthreads << " workers):\n"
+                      << "  1-thread: " << st_ms << " ms (" << (st_ms / coords.size()) << " ms/chunk)\n"
+                      << "  " << nthreads << "-thread: " << mt_ms << " ms (" << (mt_ms / coords.size()) << " ms/chunk)\n"
+                      << "  Speedup:  " << speedup << "x (ideal " << nthreads << "x, efficiency "
+                      << (100.0 * speedup / double(nthreads)) << "%)\n"
+                      << "  Empty chunks in test: " << empty_c << "/" << coords.size()
+                      << " (" << (100.0 * double(empty_c) / double(coords.size())) << "%)\n";
+        }
+
+        // Test 2: Full WorldManager streaming + RAM footprint + Culling/Draw-Call CPU simulation
+        {
+            vox::WorldManager wm(p_block_reg, p_biome_reg);
+            wm.set_render_distance(profile_horiz, profile_vert);
+            wm.start_world(1337, nullptr);
+            int sy = wm.find_spawn_y(0, 0);
+            vox::Vec3 focus(0.5f, float(sy) + 30.0f, 0.5f);
+
+            struct SimMesh {
+                std::array<vox::SectionDrawMeta, vox::SECTIONS_PER_CHUNK> sections{};
+                size_t vb_bytes = 0;
+                size_t ib_bytes = 0;
+                size_t water_bytes = 0;
+                size_t cpu_idx_bytes = 0;
+                uint32_t opaque_indices = 0;
+            };
+            std::unordered_map<vox::IVec3, SimMesh, vox::IVec3Hash> meshes;
+            size_t total_vb = 0, total_ib = 0, total_water = 0, total_cpu_idx = 0;
+            size_t empty_meshes = 0, geo_meshes = 0;
+
+            auto t_stream = clock::now();
+            int idle_ticks = 0;
+            double max_update_ms = 0.0;
+            double sum_update_ms = 0.0;
+            int ticks = 0;
+            for (int step = 0; step < 800; ++step) {
+                size_t before = meshes.size();
+                auto tu = clock::now();
+                wm.update(focus,
+                          [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) {
+                              SimMesh sm;
+                              sm.sections = m.sections;
+                              sm.vb_bytes = m.opaque_vertices.size() * sizeof(vox::VoxelVertex);
+                              sm.ib_bytes = m.opaque_indices.size() * sizeof(uint32_t);
+                              sm.water_bytes = m.water_vertices.size() * sizeof(vox::VoxelVertex) +
+                                               m.water_indices.size() * sizeof(uint32_t);
+                              sm.cpu_idx_bytes = (m.opaque_indices.size() + m.water_indices.size()) * sizeof(uint32_t);
+                              sm.opaque_indices = uint32_t(m.opaque_indices.size());
+                              if (m.empty()) ++empty_meshes; else ++geo_meshes;
+                              total_vb += sm.vb_bytes;
+                              total_ib += sm.ib_bytes;
+                              total_water += sm.water_bytes;
+                              total_cpu_idx += sm.cpu_idx_bytes;
+                              meshes[cp] = sm;
+                          },
+                          [&](const vox::IVec3& cp) { meshes.erase(cp); });
+                double ums = ms_since(tu);
+                max_update_ms = std::max(max_update_ms, ums);
+                sum_update_ms += ums;
+                ++ticks;
+                if (meshes.size() == before && !wm.is_initial_loading()) {
+                    if (++idle_ticks > 20) break;
+                } else {
+                    idle_ticks = 0;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            double stream_ms = ms_since(t_stream);
+            double rss1 = read_rss_mb();
+
+            std::cout << "\n[2] Memory Footprint (after streaming " << meshes.size() << " chunks in " << stream_ms << " ms):\n"
+                      << "  Process VmRSS:      " << rss1 << " MiB (delta +" << (rss1 - rss0) << " MiB)\n"
+                      << "  Chunks w/ geo:      " << geo_meshes << " | empty/solid: " << empty_meshes << "\n"
+                      << "  GPU Opaque VB:      " << (double(total_vb) / (1024.0 * 1024.0)) << " MiB\n"
+                      << "  GPU Opaque IB:      " << (double(total_ib) / (1024.0 * 1024.0)) << " MiB\n"
+                      << "  GPU Water VB+IB:    " << (double(total_water) / (1024.0 * 1024.0)) << " MiB\n"
+                      << "  CPU wireframe idx:  " << (double(total_cpu_idx) / (1024.0 * 1024.0)) << " MiB (wasted if F3+C OFF)\n"
+                      << "  Est. BLAS VRAM:     ~" << (double(total_vb + total_ib) * 1.4 / (1024.0 * 1024.0)) << " MiB (wasted if RT OFF)\n"
+                      << "  WorldManager::update avg=" << (sum_update_ms / std::max(ticks, 1))
+                      << " ms, max=" << max_update_ms << " ms (" << ticks << " ticks)\n";
+
+            // Test 3: Per-frame Culling + Draw-Call CPU cost (exact mirror of renderer.cpp)
+            vox::Mat4 view = glm::lookAt(focus, focus + vox::Vec3(10.0f, -2.0f, 10.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
+            vox::Mat4 proj = glm::perspective(glm::radians(72.0f), 16.0f / 9.0f, 0.1f, 600.0f);
+            proj[1][1] *= -1.0f;
+            vox::Mat4 vp = proj * view;
+            vox::Frustum cam_frustum = vox::Frustum::from_view_proj(vp);
+
+            std::vector<float> fake_hiz(vox::HiZPyramid::BASE_W * vox::HiZPyramid::BASE_H, 0.995f);
+            vox::HiZPyramid hiz;
+
+            const int NFRAMES = 200;
+            double t_hiz_build = 0, t_bfs = 0, t_sort = 0, t_drawloop = 0, t_shadow = 0;
+            size_t total_vis_sec = 0, total_draw_calls = 0, total_buf_binds = 0, total_shadow_draws = 0;
+
+            auto fdiv = [](int32_t a, int32_t b) {
+                int32_t q = a / b;
+                int32_t r = a % b;
+                if (r != 0 && ((r < 0) != (b < 0))) --q;
+                return q;
+            };
+
+            // Pre-built cached chunk grid (rebuilt only on chunk load/unload, not per-frame)
+            int min_cx = INT32_MAX, max_cx = INT32_MIN;
+            int min_cy = INT32_MAX, max_cy = INT32_MIN;
+            int min_cz = INT32_MAX, max_cz = INT32_MIN;
+            for (const auto& [cp, gm] : meshes) {
+                min_cx = std::min(min_cx, cp.x); max_cx = std::max(max_cx, cp.x);
+                min_cy = std::min(min_cy, cp.y); max_cy = std::max(max_cy, cp.y);
+                min_cz = std::min(min_cz, cp.z); max_cz = std::max(max_cz, cp.z);
+            }
+            const int cdim_x = max_cx - min_cx + 1, cdim_y = max_cy - min_cy + 1, cdim_z = max_cz - min_cz + 1;
+            std::vector<const SimMesh*> chunk_grid(size_t(cdim_x) * size_t(cdim_y) * size_t(cdim_z), nullptr);
+            for (const auto& [cp, gm] : meshes) {
+                chunk_grid[size_t(cp.x - min_cx) + size_t(cdim_x) * (size_t(cp.y - min_cy) + size_t(cdim_y) * size_t(cp.z - min_cz))] = &gm;
+            }
+            struct VisSec { vox::IVec3 cp; const SimMesh* gm; int s; uint16_t dist; };
+            struct BFSNode { vox::IVec3 sc; uint8_t entry; uint8_t dirs; uint16_t dist; };
+            std::vector<uint8_t> expanded_exits, rendered_flag;
+            std::vector<VisSec> vis_secs;
+            std::vector<BFSNode> queue;
+
+            for (int f = 0; f < NFRAMES; ++f) {
+                auto ta = clock::now();
+                hiz.build_from_base(fake_hiz.data(), vp, focus);
+                t_hiz_build += ms_since(ta);
+
+                auto td = clock::now();
+                const vox::IVec3 cam_sc{
+                    fdiv(int32_t(std::floor(focus.x)), vox::SUBCHUNK_SIZE),
+                    fdiv(int32_t(std::floor(focus.y)), vox::SUBCHUNK_SIZE),
+                    fdiv(int32_t(std::floor(focus.z)), vox::SUBCHUNK_SIZE)
+                };
+                const int min_sx = std::min(min_cx, cam_sc.x), max_sx = std::max(max_cx, cam_sc.x);
+                const int min_sy = std::min(min_cy * vox::SECTIONS_PER_CHUNK, cam_sc.y);
+                const int max_sy = std::max((max_cy + 1) * vox::SECTIONS_PER_CHUNK - 1, cam_sc.y);
+                const int min_sz = std::min(min_cz, cam_sc.z), max_sz = std::max(max_cz, cam_sc.z);
+                const int dim_x = max_sx - min_sx + 1, dim_y = max_sy - min_sy + 1, dim_z = max_sz - min_sz + 1;
+                const int loaded_max_sy = (max_cy + 1) * vox::SECTIONS_PER_CHUNK - 1;
+                const size_t sec_grid_size = size_t(dim_x) * size_t(dim_y) * size_t(dim_z);
+                expanded_exits.assign(sec_grid_size, 0);
+                rendered_flag.assign(sec_grid_size, 0);
+                vis_secs.clear();
+                queue.clear();
+                queue.push_back({cam_sc, 6, 0, 0});
+                auto chunk_at = [&](int cx, int cy, int cz) -> const SimMesh* {
+                    if (cx < min_cx || cx > max_cx || cy < min_cy || cy > max_cy || cz < min_cz || cz > max_cz) return nullptr;
+                    return chunk_grid[size_t(cx - min_cx) + size_t(cdim_x) * (size_t(cy - min_cy) + size_t(cdim_y) * size_t(cz - min_cz))];
+                };
+                auto sec_idx_of = [&](const vox::IVec3& sc) -> size_t {
+                    return size_t(sc.x - min_sx) + size_t(dim_x) * (size_t(sc.y - min_sy) + size_t(dim_y) * size_t(sc.z - min_sz));
+                };
+                for (size_t qh = 0; qh < queue.size(); ++qh) {
+                    const BFSNode cur = queue[qh];
+                    const size_t gidx = sec_idx_of(cur.sc);
+                    const int cy = fdiv(cur.sc.y, vox::SECTIONS_PER_CHUNK);
+                    const int ls = cur.sc.y - cy * vox::SECTIONS_PER_CHUNK;
+                    const SimMesh* gm = chunk_at(cur.sc.x, cy, cur.sc.z);
+                    vox::SectionVisibility vis{vox::SectionVisibility::ALL_BLOCKED};
+                    if (gm) {
+                        const auto& sec = gm->sections[ls];
+                        vis = sec.visibility;
+                        if (sec.has_geometry() && !rendered_flag[gidx]) {
+                            const vox::Vec3 origin(float(cur.sc.x * vox::Chunk::SIZE_X), float(cy * vox::Chunk::SIZE_Y), float(cur.sc.z * vox::Chunk::SIZE_Z));
+                            const vox::Vec3 wmin = origin + sec.min_local;
+                            const vox::Vec3 wmax = origin + sec.max_local;
+                            if (cam_frustum.intersects_aabb(wmin, wmax)) {
+                                rendered_flag[gidx] = 1;
+                                if (!(cur.dist >= 1 && hiz.is_occluded(wmin, wmax, focus))) {
+                                    vis_secs.push_back({{cur.sc.x, cy, cur.sc.z}, gm, ls, cur.dist});
+                                }
+                            }
+                        }
+                    } else if (cur.sc.y > loaded_max_sy || cur.entry == 6) {
+                        vis = {vox::SectionVisibility::ALL_OPEN};
+                    }
+                    const uint8_t exits = (cur.entry == 6) ? 0x3Fu : vis.reachable_from(cur.entry);
+                    const uint8_t fresh = exits & ~expanded_exits[gidx];
+                    if (fresh == 0) continue;
+                    for (uint8_t dir = 0; dir < 6; ++dir) {
+                        const uint8_t dbit = uint8_t(1u << dir);
+                        if (!(fresh & dbit)) continue;
+                        if (cur.dirs & (1u << vox::opposite_face(dir))) continue;
+                        const vox::IVec3 nsc = cur.sc + vox::face_offset(dir);
+                        if (nsc.x < min_sx || nsc.x > max_sx || nsc.y < min_sy || nsc.y > max_sy || nsc.z < min_sz || nsc.z > max_sz) continue;
+                        if (cur.dist >= 1) {
+                            const vox::Vec3 cmin(float(nsc.x * vox::SUBCHUNK_SIZE), float(nsc.y * vox::SUBCHUNK_SIZE), float(nsc.z * vox::SUBCHUNK_SIZE));
+                            if (!cam_frustum.intersects_aabb(cmin, cmin + vox::Vec3(float(vox::SUBCHUNK_SIZE)))) continue;
+                        }
+                        expanded_exits[gidx] |= dbit;
+                        queue.push_back({nsc, vox::opposite_face(dir), uint8_t(cur.dirs | dbit), uint16_t(cur.dist + 1)});
+                    }
+                }
+                t_bfs += ms_since(td);
+
+                auto ts = clock::now();
+                std::sort(vis_secs.begin(), vis_secs.end(), [](const VisSec& a, const VisSec& b) {
+                    const uint16_t ba = a.dist >> 2, bb = b.dist >> 2;
+                    if (ba != bb) return ba < bb;
+                    if (a.gm != b.gm) return a.gm < b.gm;
+                    return a.s < b.s;
+                });
+                t_sort += ms_since(ts);
+
+                auto te = clock::now();
+                const SimMesh* bound_gm = nullptr;
+                size_t draws = 0, binds = 0;
+                for (const auto& vs : vis_secs) {
+                    const auto& sec = vs.gm->sections[vs.s];
+                    if (!sec.has_opaque()) continue;
+                    if (vs.gm != bound_gm) { ++binds; bound_gm = vs.gm; }
+                    const vox::Vec3 origin(float(vs.cp.x * vox::Chunk::SIZE_X), float(vs.cp.y * vox::Chunk::SIZE_Y), float(vs.cp.z * vox::Chunk::SIZE_Z));
+                    const vox::Vec3 wmin = origin + sec.min_local, wmax = origin + sec.max_local;
+                    const bool fv[7] = {
+                        focus.z >= wmin.z - 0.001f, focus.z <= wmax.z + 0.001f,
+                        focus.x <= wmax.x + 0.001f, focus.x >= wmin.x - 0.001f,
+                        focus.y >= wmin.y - 0.001f, focus.y <= wmax.y + 0.001f, true
+                    };
+                    uint32_t run_first = 0, run_count = 0;
+                    for (int b = 0; b < 7; ++b) {
+                        const auto& fb = sec.opaque_buckets[b];
+                        if (fb.index_count == 0) continue;
+                        if (fv[b]) {
+                            if (run_count == 0) { run_first = fb.first_index; run_count = fb.index_count; }
+                            else if (run_first + run_count == fb.first_index) { run_count += fb.index_count; }
+                            else { ++draws; run_first = fb.first_index; run_count = fb.index_count; }
+                        } else if (run_count > 0) { ++draws; run_count = 0; }
+                    }
+                    if (run_count > 0) ++draws;
+                }
+                t_drawloop += ms_since(te);
+
+                auto tf = clock::now();
+                size_t sdraws = 0;
+                for (const auto& [cp, gm] : meshes) {
+                    if (gm.opaque_indices == 0) continue;
+                    const vox::Vec3 origin(float(cp.x * vox::Chunk::SIZE_X), float(cp.y * vox::Chunk::SIZE_Y), float(cp.z * vox::Chunk::SIZE_Z));
+                    if (std::abs(origin.x + 8.0f - focus.x) > 184.0f || std::abs(origin.z + 8.0f - focus.z) > 184.0f) continue;
+                    uint32_t r_first = 0, r_cnt = 0;
+                    for (int s = 0; s < vox::SECTIONS_PER_CHUNK; ++s) {
+                        const auto& sec = gm.sections[s];
+                        if (!sec.has_opaque()) continue;
+                        if (r_cnt == 0) { r_first = sec.opaque_first_index; r_cnt = sec.opaque_index_count; }
+                        else if (r_first + r_cnt == sec.opaque_first_index) { r_cnt += sec.opaque_index_count; }
+                        else { ++sdraws; r_first = sec.opaque_first_index; r_cnt = sec.opaque_index_count; }
+                    }
+                    if (r_cnt > 0) ++sdraws;
+                }
+                t_shadow += ms_since(tf);
+
+                if (f == 0) {
+                    total_vis_sec = vis_secs.size();
+                    total_draw_calls = draws;
+                    total_buf_binds = binds;
+                    total_shadow_draws = sdraws;
+                }
+            }
+
+            std::cout << "\n[3] Per-Frame CPU Culling & Draw Submission (avg over " << NFRAMES << " frames):\n"
+                      << "  Hi-Z pyramid build:   " << (t_hiz_build / NFRAMES) << " ms\n"
+                      << "  BFS + Hi-Z queries:   " << (t_bfs / NFRAMES) << " ms\n"
+                      << "  Chunk-band sort:      " << (t_sort / NFRAMES) << " ms\n"
+                      << "  Opaque draw loop:     " << (t_drawloop / NFRAMES) << " ms\n"
+                      << "  Shadow pass scan:     " << (t_shadow / NFRAMES) << " ms\n"
+                      << "  TOTAL CPU culling:    " << ((t_hiz_build + t_bfs + t_sort + t_drawloop + t_shadow) / NFRAMES) << " ms/frame\n"
+                      << "  Visible sections:     " << total_vis_sec << "\n"
+                      << "  Opaque draw calls:    " << total_draw_calls << " (VB/IB rebinds: " << total_buf_binds << ")\n"
+                      << "  Shadow draw calls:    " << total_shadow_draws << "\n";
+            wm.stop_world();
+        }
+        return 0;
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
@@ -165,11 +509,19 @@ int main(int argc, char** argv) {
         }
         vox::ChunkMeshBuilder mesher(block_reg);
         size_t total_verts = 0, total_idx = 0;
+        int vis_solid = 0, vis_partial = 0, vis_open = 0;
         auto t2 = clock::now();
         for (int i = 0; i < 20; ++i) {
             auto m = mesher.build(nb);
             total_verts += m.opaque_vertices.size();
             total_idx += m.opaque_indices.size();
+            if (i == 0) {
+                for (const auto& sec : m.sections) {
+                    if (sec.visibility.is_all_blocked()) ++vis_solid;
+                    else if (sec.visibility.is_all_open()) ++vis_open;
+                    else ++vis_partial;
+                }
+            }
         }
         double mesh_ms = ms_since(t2);
 
@@ -219,7 +571,8 @@ int main(int argc, char** argv) {
         std::cout << "=== ISOLATED STAGE BENCHMARK ===\n"
                   << "1. Terrain Gen (27 chunks):   " << gen_ms << " ms (" << (gen_ms / 27.0) << " ms/chunk)\n"
                   << "2. Chunk Meshing (20x):       " << mesh_ms << " ms (" << (mesh_ms / 20.0) << " ms/chunk, "
-                  << (total_verts / 20) << " verts, " << (total_idx / 20) << " idx)\n"
+                  << (total_verts / 20) << " verts, " << (total_idx / 20) << " idx, vis[solid="
+                  << vis_solid << ",partial=" << vis_partial << ",open=" << vis_open << "])\n"
                   << "3. Physics AABB (10k calls):  " << phys_ms << " ms (" << (phys_ms * 1000.0 / 10000.0) << " us/call)\n"
                   << "4. Raycast (10k calls):       " << ray_ms << " ms (" << (ray_ms * 1000.0 / 10000.0) << " us/call)\n"
                   << "5. Torch Gather (2k calls):   " << torch_ms << " ms (" << (torch_ms * 1000.0 / 2000.0) << " us/call)\n"
@@ -292,6 +645,7 @@ int main(int argc, char** argv) {
     bool show_debug = false;
     bool debug_wireframe = false;
     bool debug_chunk_borders = false;
+    bool occlusion_culling = true;
     bool f3_combo_used = false;
 
     auto sync_and_save_settings = [&]() {
@@ -470,6 +824,9 @@ int main(int argc, char** argv) {
                     f3_combo_used = true;
                 } else if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F3] && key == SDLK_G) {
                     debug_chunk_borders = !debug_chunk_borders;
+                    f3_combo_used = true;
+                } else if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_F3] && key == SDLK_O) {
+                    occlusion_culling = !occlusion_culling;
                     f3_combo_used = true;
                 } else if (state == AppState::PLAYING) {
                     if (key == SDLK_F1) {
@@ -982,14 +1339,31 @@ int main(int argc, char** argv) {
                         int32_t(std::floor(player.position.z)));
                     char buf2[224];
                     std::snprintf(buf2, sizeof(buf2),
-                                  "Biome: %s  |  F3+C Wireframe: %s  |  F3+G Chunk Borders: %s",
+                                  "Biome: %s  |  F3+C Wireframe: %s  |  F3+G Borders: %s  |  F3+O Occlusion: %s",
                                   biome_name.c_str(),
                                   debug_wireframe ? "ON" : "OFF",
-                                  debug_chunk_borders ? "ON" : "OFF");
-                    const float box_w = std::max(renderer.measure_text(buf, 0.9f), renderer.measure_text(buf2, 0.85f)) + 16.0f;
-                    renderer.draw_rect(10.0f, 10.0f, box_w, 50.0f, {0.04f, 0.06f, 0.10f, 0.65f});
+                                  debug_chunk_borders ? "ON" : "OFF",
+                                  occlusion_culling ? "ON" : "OFF");
+                    const auto& cs = renderer.culling_stats();
+                    const int bf_pct = (cs.total_visible_tris > 0)
+                        ? int(std::round(100.0 * double(cs.culled_backface_tris) / double(cs.total_visible_tris)))
+                        : 0;
+                    char buf3[256];
+                    std::snprintf(buf3, sizeof(buf3),
+                                  "Culling: Sec %u/%u (Frust:%u CaveGraph:%u HiZ:%u) | Tris: %.1fk (-%d%% faces) | Shadow: %u/%u",
+                                  cs.drawn_sections, cs.total_sections_with_geo,
+                                  cs.culled_frustum, cs.culled_cave_graph, cs.culled_hiz,
+                                  double(cs.drawn_tris) / 1000.0, bf_pct,
+                                  cs.shadow_sections_drawn, cs.shadow_sections_total);
+                    const float box_w = std::max({
+                        renderer.measure_text(buf, 0.9f),
+                        renderer.measure_text(buf2, 0.85f),
+                        renderer.measure_text(buf3, 0.82f)
+                    }) + 16.0f;
+                    renderer.draw_rect(10.0f, 10.0f, box_w, 72.0f, {0.04f, 0.06f, 0.10f, 0.68f});
                     renderer.draw_text(18.0f, 14.0f, buf, {0.95f, 0.97f, 1.0f, 1.0f}, 0.9f);
                     renderer.draw_text(18.0f, 36.0f, buf2, {0.72f, 0.86f, 0.98f, 0.95f}, 0.85f);
+                    renderer.draw_text(18.0f, 58.0f, buf3, {0.65f, 0.96f, 0.72f, 0.95f}, 0.82f);
                 }
 
                 // Hotbar (9 slots)
@@ -1163,6 +1537,7 @@ int main(int argc, char** argv) {
         fp.rt_shadows = rt_shadows;
         fp.rt_reflections = rt_reflections;
         fp.rt_ao = rt_ao;
+        fp.occlusion_culling = occlusion_culling;
         fp.debug_wireframe = debug_wireframe;
         fp.debug_chunk_borders = debug_chunk_borders;
 

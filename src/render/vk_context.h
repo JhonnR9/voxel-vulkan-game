@@ -44,6 +44,7 @@ public:
 
     bool rt_supported = false;
     bool fsr4_vk_caps_ok = false;
+    bool wireframe_supported = false;
     PFN_vkGetBufferDeviceAddressKHR pfnGetBufferDeviceAddressKHR = nullptr;
     PFN_vkCreateAccelerationStructureKHR pfnCreateAccelerationStructureKHR = nullptr;
     PFN_vkDestroyAccelerationStructureKHR pfnDestroyAccelerationStructureKHR = nullptr;
