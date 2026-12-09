@@ -214,28 +214,9 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const BiomeDefinition* chosen = &land;
     {
         const auto* o = registry.overlay_at(BiomeKind::OCEAN, material_climate, s.world_seed, x, z);
-        const auto* r = registry.overlay_at(BiomeKind::RIVER, material_climate, s.world_seed, x, z);
         const auto* beach = registry.overlay_at(BiomeKind::BEACH, material_climate, s.world_seed, x, z);
         if (o && c.surface_height <= c.water_level + o->selection_height_offset && ocean >= o->selection_influence) {
             chosen = o;
-        } else if (!land.dry_coast && r) {
-            // Rivers follow low valleys instead of being restricted to columns
-            // that already happen to be below sea level. The path mask comes
-            // from a long-wavelength noise field; the elevation window keeps
-            // it from cutting across high mountain slopes.
-            const float river_path = smooth01(1.0f - std::abs(c.river_weight) / w.river_width);
-            const float river_window = smooth01(
-                (float(c.water_level + 4) - float(c.surface_height)) / 4.0f);
-            const float influence = river_path * river_window;
-            const int bed = std::min(c.surface_height, c.water_level + w.river_bed_offset);
-            if (influence > 0.02f) {
-                c.surface_height = static_cast<int32_t>(std::round(
-                    lerpf(float(c.surface_height), float(bed), influence)));
-            }
-            if (influence > r->selection_influence &&
-                c.surface_height <= c.water_level + r->selection_height_offset) {
-                chosen = r;
-            }
         }
         if (chosen == &land && !land.dry_coast && beach && ocean > beach->selection_influence) {
             const float patch = voxel::transition_patch(s.world_seed ^ 0x4245, x, z);
