@@ -691,7 +691,7 @@
 			},
 			"relief": {
 				"anchor": 0.54,
-				"base_height": 24,
+				"base_height": 23,
 				"amplitude": 8,
 				"noise": "terrain",
 				"scale": 0.22,
