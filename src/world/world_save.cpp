@@ -1,8 +1,11 @@
 #include "world_save.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
-#include <fstream>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <fstream>
 
 namespace vox {
 namespace fs = std::filesystem;
@@ -23,6 +26,31 @@ std::string WorldSaveService::saves_root() {
     return base;
 }
 
+int64_t WorldSaveService::now_unix_seconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+std::string WorldSaveService::format_last_saved(int64_t epoch_sec) {
+    if (epoch_sec <= 0) return "Unknown";
+    std::time_t tt = static_cast<std::time_t>(epoch_sec);
+    std::tm tm_local{};
+#ifdef _WIN32
+    localtime_s(&tm_local, &tt);
+#else
+    localtime_r(&tt, &tm_local);
+#endif
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%02d/%02d/%04d %02d:%02d",
+                  tm_local.tm_mday,
+                  tm_local.tm_mon + 1,
+                  tm_local.tm_year + 1900,
+                  tm_local.tm_hour,
+                  tm_local.tm_min);
+    return std::string(buf);
+}
+
 std::vector<WorldInfo> WorldSaveService::list_worlds() {
     std::vector<WorldInfo> out;
     std::error_code ec;
@@ -35,6 +63,10 @@ std::vector<WorldInfo> WorldSaveService::list_worlds() {
             out.push_back(std::move(info));
         }
     }
+    std::sort(out.begin(), out.end(), [](const WorldInfo& a, const WorldInfo& b) {
+        if (a.last_saved != b.last_saved) return a.last_saved > b.last_saved;
+        return a.id > b.id;
+    });
     return out;
 }
 
@@ -46,6 +78,7 @@ WorldInfo WorldSaveService::create_world(const std::string& name, int32_t seed, 
     info.name = name.empty() ? "New World" : name;
     info.seed = seed;
     info.creative_mode = creative_mode;
+    info.last_saved = now_unix_seconds();
     WorldSaveService svc(id);
     svc.save_meta(info);
     return info;
@@ -61,8 +94,18 @@ WorldSaveService::WorldSaveService(std::string world_id)
     fs::create_directories(world_dir_);
 }
 
+static int64_t file_mtime_unix(const std::string& path) {
+    std::error_code ec;
+    auto ftime = fs::last_write_time(path, ec);
+    if (ec) return 0;
+    auto sctp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+        ftime - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+    return std::chrono::duration_cast<std::chrono::seconds>(sctp.time_since_epoch()).count();
+}
+
 bool WorldSaveService::load_meta(WorldInfo& info) {
-    std::ifstream f(world_dir_ + "/meta.json");
+    const std::string meta_path = world_dir_ + "/meta.json";
+    std::ifstream f(meta_path);
     if (!f.is_open()) return false;
     nlohmann::json j = nlohmann::json::parse(f, nullptr, false);
     if (!j.is_object()) return false;
@@ -75,10 +118,17 @@ bool WorldSaveService::load_meta(WorldInfo& info) {
     info.player_pitch = j.value("pitch", 0.0f);
     info.time_hour = j.value("hour", 8.0f);
     info.creative_mode = j.value("creative_mode", false);
+    info.last_saved = j.value("last_saved", int64_t(0));
+    if (info.last_saved <= 0) {
+        int64_t t_meta = file_mtime_unix(meta_path);
+        int64_t t_edits = file_mtime_unix(world_dir_ + "/edits.bin");
+        info.last_saved = std::max(t_meta, t_edits);
+    }
     return true;
 }
 
 void WorldSaveService::save_meta(const WorldInfo& info) {
+    const int64_t ts = info.last_saved > 0 ? info.last_saved : now_unix_seconds();
     nlohmann::json j{
         {"name", info.name},
         {"seed", info.seed},
@@ -88,7 +138,8 @@ void WorldSaveService::save_meta(const WorldInfo& info) {
         {"yaw", info.player_yaw},
         {"pitch", info.player_pitch},
         {"hour", info.time_hour},
-        {"creative_mode", info.creative_mode}
+        {"creative_mode", info.creative_mode},
+        {"last_saved", ts}
     };
     std::ofstream f(world_dir_ + "/meta.json");
     if (f.is_open()) f << j.dump(2);
@@ -240,6 +291,28 @@ void WorldSaveService::apply_edits(const IVec3& chunk_pos, Chunk& chunk) {
             chunk.set_block(x, y, z, blk);
         }
     }
+}
+
+std::vector<BlockEditEntry> WorldSaveService::export_all_edits() {
+    std::lock_guard lock(mutex_);
+    ensure_edits_loaded();
+    std::vector<BlockEditEntry> out;
+    size_t total = 0;
+    for (const auto& [cpos, cmap] : edits_) total += cmap.size();
+    out.reserve(total);
+    for (const auto& [cpos, cmap] : edits_) {
+        for (const auto& [local, blk] : cmap) {
+            int lx, ly, lz;
+            unpack_local(local, lx, ly, lz);
+            out.push_back({
+                cpos.x * Chunk::SIZE_X + lx,
+                cpos.y * Chunk::SIZE_Y + ly,
+                cpos.z * Chunk::SIZE_Z + lz,
+                blk
+            });
+        }
+    }
+    return out;
 }
 
 void WorldSaveService::flush_edits() {

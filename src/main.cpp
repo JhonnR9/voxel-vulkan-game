@@ -4,6 +4,7 @@
 #include "game/inventory.h"
 #include "game/player.h"
 #include "game/settings.h"
+#include "net/lan_net.h"
 #include "render/renderer.h"
 #include "world/biome_registry.h"
 #include "world/block_registry.h"
@@ -23,6 +24,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -31,6 +34,7 @@ enum class AppState {
     MAIN_MENU,
     WORLD_SELECT,
     CREATE_WORLD,
+    MULTIPLAYER,
     PLAYING,
     PAUSED,
     SETTINGS
@@ -69,17 +73,173 @@ int main(int argc, char** argv) {
     bool headless_bench = false;
     bool headless_walk = false;
     bool headless_profile = false;
+    bool headless_net_test = false;
     int profile_horiz = 16;
     int profile_vert = 4;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--smoke") headless_smoke = true;
         if (std::string(argv[i]) == "--bench") headless_bench = true;
         if (std::string(argv[i]) == "--walk") headless_walk = true;
+        if (std::string(argv[i]) == "--net-test") headless_net_test = true;
         if (std::string(argv[i]) == "--profile") {
             headless_profile = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') profile_horiz = std::stoi(argv[++i]);
             if (i + 1 < argc && argv[i + 1][0] != '-') profile_vert = std::stoi(argv[++i]);
         }
+    }
+
+    if (headless_net_test) {
+        std::cout << "=== LAN MULTIPLAYER & WORLD SAVE SELF-TEST ===\n";
+        // 1. Test WorldSaveService timestamp formatting and recent-first sorting
+        {
+            auto w1 = vox::WorldSaveService::create_world("NetTest_Old", 101, false);
+            auto w2 = vox::WorldSaveService::create_world("NetTest_New", 202, true);
+            w1.last_saved = 1700000100;
+            w2.last_saved = 1700000900;
+            vox::WorldSaveService(w1.id).save_meta(w1);
+            vox::WorldSaveService(w2.id).save_meta(w2);
+
+            auto list = vox::WorldSaveService::list_worlds();
+            int idx_old = -1, idx_new = -1;
+            for (int i = 0; i < int(list.size()); ++i) {
+                if (list[i].id == w1.id) idx_old = i;
+                if (list[i].id == w2.id) idx_new = i;
+            }
+            std::string fmt = vox::WorldSaveService::format_last_saved(w2.last_saved);
+            vox::WorldSaveService::delete_world(w1.id);
+            vox::WorldSaveService::delete_world(w2.id);
+            if (idx_old < 0 || idx_new < 0 || idx_new > idx_old || fmt == "Unknown") {
+                std::cerr << "FAIL: World sorting or timestamp format failed (idx_new=" << idx_new
+                          << ", idx_old=" << idx_old << ", fmt=" << fmt << ")\n";
+                return 1;
+            }
+            std::cout << "[PASS] World sorting (recent-first) & last_saved format: " << fmt << "\n";
+        }
+
+        // 2. Test LAN UDP discovery + TCP Host/Client session + edits + players + mobs + chat
+        {
+            const uint16_t test_disc_port = 44889;
+            vox::LanDiscoveryListener listener;
+            if (!listener.start(test_disc_port)) {
+                std::cerr << "FAIL: LanDiscoveryListener failed to start\n";
+                return 1;
+            }
+
+            vox::LanHost host;
+            if (!host.start("Test LAN World", "HostUser", 7777, false, 0, test_disc_port, 8)) {
+                std::cerr << "FAIL: LanHost failed to start\n";
+                return 1;
+            }
+            host.set_world_meta("Test LAN World", false, 12.5f, 1.0f);
+            vox::NetPlayerState hs{};
+            hs.position = {10.0f, 40.0f, 12.0f};
+            hs.yaw = 0.5f;
+            hs.hp = 20;
+            host.update_host_player(hs);
+
+            std::vector<vox::BlockEditEntry> initial_edits = {{1, 50, 2, voxel::make_block(voxel::block_ids::stone)}};
+            std::vector<vox::NetMobState> host_mobs = {{42, uint8_t(vox::EntityModelType::PIG), {5.0f, 40.0f, 5.0f}, 0.0f, 0.0f, 0.0f, 0.0f, 10.0f, 10.0f, 0.0f, {1, 1, 1, 1}}};
+            std::vector<vox::NetProjectileState> host_projs;
+
+            double sim_t = 1.0;
+            bool discovered = false;
+            vox::LanServerEntry found{};
+            for (int step = 0; step < 30 && !discovered; ++step) {
+                sim_t += 0.1;
+                host.poll(sim_t, {0.5f, 42.0f, 0.5f}, [&]() { return initial_edits; }, host_mobs, host_projs);
+                listener.poll(sim_t);
+                if (!listener.servers().empty()) {
+                    found = listener.servers()[0];
+                    discovered = true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            if (!discovered || found.world_name != "Test LAN World" || found.port != host.port()) {
+                std::cerr << "FAIL: LAN discovery did not detect host\n";
+                return 1;
+            }
+            std::cout << "[PASS] LAN Discovery found '" << found.world_name << "' at " << found.ip << ":" << found.port << "\n";
+
+            vox::LanClient client;
+            std::string err;
+            if (!client.connect("127.0.0.1", found.port, "GuestUser", err)) {
+                std::cerr << "FAIL: LanClient connect failed: " << err << "\n";
+                return 1;
+            }
+
+            bool welcomed = false;
+            bool got_init_edit = false;
+            bool host_got_client_edit = false;
+            bool client_got_host_edit = false;
+            bool got_players = false;
+            bool got_mobs = false;
+            bool got_chat = false;
+            bool sent_actions = false;
+
+            for (int step = 0; step < 80; ++step) {
+                sim_t += 0.05;
+                host.poll(sim_t, {0.5f, 42.0f, 0.5f}, [&]() { return initial_edits; }, host_mobs, host_projs);
+                client.poll(sim_t);
+
+                vox::NetWelcomeData wd{};
+                if (client.take_welcome(wd)) {
+                    welcomed = (wd.seed == 7777 && wd.world_name == "Test LAN World" && wd.assigned_player_id >= 2);
+                }
+                if (welcomed && !sent_actions) {
+                    sent_actions = true;
+                    vox::NetPlayerState cs{};
+                    cs.position = {14.0f, 40.0f, 16.0f};
+                    cs.hp = 18;
+                    client.send_player_state(cs, sim_t);
+                    client.send_set_block(3, 51, 4, voxel::make_block(voxel::block_ids::oak_planks));
+                    client.send_chat("hello lan");
+                    host.broadcast_block_edit(7, 52, 8, voxel::make_block(voxel::block_ids::dirt), 1);
+                }
+                for (const auto& e : client.take_block_edits()) {
+                    if (e.wx == 1 && e.wy == 50 && e.wz == 2) got_init_edit = true;
+                    if (e.wx == 7 && e.wy == 52 && e.wz == 8) client_got_host_edit = true;
+                }
+                for (const auto& e : host.take_block_edits()) {
+                    if (e.wx == 3 && e.wy == 51 && e.wz == 4) host_got_client_edit = true;
+                }
+                if (!client.remote_players().empty() && !host.remote_players().empty()) got_players = true;
+                std::vector<vox::NetMobState> rmobs;
+                std::vector<vox::NetProjectileState> rprojs;
+                if (client.take_mob_snapshot(rmobs, rprojs) && rmobs.size() == 1 && rmobs[0].id == 42) got_mobs = true;
+                for (const auto& cm : host.take_chat_messages()) {
+                    if (cm.text == "hello lan") got_chat = true;
+                }
+                if (welcomed && got_init_edit && host_got_client_edit && client_got_host_edit &&
+                    got_players && got_mobs && got_chat) {
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+
+            host.stop("Test closing");
+            for (int step = 0; step < 20 && client.is_connected(); ++step) {
+                sim_t += 0.05;
+                client.poll(sim_t);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            const bool clean_close = !client.is_connected() && client.disconnect_reason() == "Test closing";
+            listener.stop();
+
+            if (!welcomed || !got_init_edit || !host_got_client_edit || !client_got_host_edit ||
+                !got_players || !got_mobs || !got_chat || !clean_close) {
+                std::cerr << "FAIL: LAN session checks failed: welcomed=" << welcomed
+                          << " init_edit=" << got_init_edit
+                          << " host_got_edit=" << host_got_client_edit
+                          << " client_got_edit=" << client_got_host_edit
+                          << " players=" << got_players
+                          << " mobs=" << got_mobs
+                          << " chat=" << got_chat
+                          << " clean_close=" << clean_close << "\n";
+                return 1;
+            }
+            std::cout << "[PASS] LAN TCP handshake, edits, players, mobs, chat & graceful close!\n";
+        }
+        return 0;
     }
 
     if (headless_profile) {
@@ -728,7 +888,29 @@ int main(int argc, char** argv) {
     std::string new_world_seed = "";
     bool new_world_creative = false;
     int selected_world_idx = 0;
+    int world_select_scroll = 0;
+    bool world_scrollbar_drag = false;
+    float last_world_click_time = -10.0f;
+    int last_world_click_idx = -1;
     int editing_field = 0; // 0=none, 1=name, 2=seed
+
+    // LAN Multiplayer state
+    vox::LanDiscoveryListener lan_discovery;
+    vox::LanHost lan_host;
+    vox::LanClient lan_client;
+    bool is_lan_client = false;
+    bool mp_connecting = false;
+    std::string mp_player_name = vox::default_player_name();
+    std::string mp_direct_addr = "127.0.0.1:25565";
+    int mp_selected_idx = 0;
+    int mp_scroll = 0;
+    int mp_editing_field = 0; // 0=none, 1=player_name, 2=direct_addr
+    std::string mp_status_msg;
+    bool mp_status_error = false;
+    float last_lan_click_time = -10.0f;
+    int last_lan_click_idx = -1;
+    std::unordered_map<uint32_t, vox::NetPlayerState> remote_visual_players;
+    std::vector<vox::NetPlayerState> remote_visual_list;
 
     // Start background menu world
     world.set_render_distance(6, 2);
@@ -741,10 +923,45 @@ int main(int argc, char** argv) {
         SDL_SetWindowRelativeMouseMode(window, captured);
     };
 
+    auto build_local_net_player_state = [&]() -> vox::NetPlayerState {
+        vox::NetPlayerState ps{};
+        ps.id = is_lan_client ? lan_client.player_id() : 1;
+        ps.name = mp_player_name;
+        ps.position = player.position;
+        ps.yaw = player.yaw;
+        ps.pitch = player.pitch;
+        ps.body_yaw = player.body_yaw;
+        ps.walk_phase = player.walk_phase;
+        ps.move_speed_norm = player.move_speed_norm;
+        ps.arm_swing = player.arm_swing;
+        ps.sneaking = player.sneaking;
+        ps.hurt = player.hurt_timer > 0.25f;
+        ps.hp = static_cast<int16_t>(player.hp);
+        ps.tint = vox::player_tint_for_id(ps.id);
+        return ps;
+    };
+
+    world.set_block_change_callback([&](int32_t wx, int32_t wy, int32_t wz, voxel::Block blk) {
+        if (is_lan_client && lan_client.is_connected() && lan_client.is_welcomed()) {
+            lan_client.send_set_block(wx, wy, wz, blk);
+        } else if (lan_host.is_running()) {
+            lan_host.broadcast_block_edit(wx, wy, wz, blk, 1);
+        }
+    });
+
     auto enter_world = [&](const vox::WorldInfo& info) {
+        lan_discovery.stop();
+        lan_client.disconnect();
+        lan_host.stop();
+        is_lan_client = false;
+        mp_connecting = false;
+        remote_visual_players.clear();
+        remote_visual_list.clear();
+
         active_world_info = info;
         active_save = std::make_shared<vox::WorldSaveService>(info.id);
         renderer.clear_all_chunks();
+        world.set_fluid_simulation_enabled(true);
         world.set_render_distance(horiz_dist, vert_dist);
         world.start_world(info.seed, active_save);
 
@@ -753,6 +970,9 @@ int main(int argc, char** argv) {
         if (loaded_meta) {
             active_world_info = loaded;
         }
+        active_world_info.last_saved = vox::WorldSaveService::now_unix_seconds();
+        active_save->save_meta(active_world_info);
+
         creative_mode = active_world_info.creative_mode;
         creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
         if (loaded_meta && loaded.player_pos.y != 60.0f) {
@@ -802,6 +1022,81 @@ int main(int argc, char** argv) {
         set_relative_mouse(true);
     };
 
+    auto enter_lan_world = [&](const vox::NetWelcomeData& wd) {
+        lan_discovery.stop();
+        lan_host.stop();
+        active_save.reset();
+        is_lan_client = true;
+        mp_connecting = false;
+        mp_editing_field = 0;
+        SDL_StopTextInput(window);
+        remote_visual_players.clear();
+        remote_visual_list.clear();
+
+        active_world_info = {};
+        active_world_info.id = "lan_remote";
+        active_world_info.name = wd.world_name.empty() ? "LAN World" : wd.world_name;
+        active_world_info.seed = wd.seed;
+        active_world_info.creative_mode = wd.creative_mode;
+        active_world_info.time_hour = wd.time_hour;
+
+        renderer.clear_all_chunks();
+        world.set_fluid_simulation_enabled(false);
+        world.set_render_distance(horiz_dist, vert_dist);
+        world.start_world(wd.seed, nullptr);
+
+        // Apply any initial edits already queued right after welcome
+        for (const auto& e : lan_client.take_block_edits()) {
+            world.apply_remote_block(e.wx, e.wy, e.wz, e.block);
+        }
+
+        creative_mode = wd.creative_mode;
+        creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
+        day_night.set_hour(wd.time_hour);
+        day_night.time_scale = wd.time_scale;
+        player.position = wd.spawn_pos;
+        player.yaw = 0.0f;
+        player.pitch = -0.1f;
+        player.velocity = {0, 0, 0};
+        player.mode = vox::PlayerMode::WALK;
+        player.body_yaw = player.yaw;
+        player.hp = player.max_hp;
+        player.hurt_timer = 0.0f;
+        player.hurt_flash = 0.0f;
+        player.break_progress = 0.0f;
+        player.set_status("Connected to " + active_world_info.name, 3.0f);
+        entities.clear();
+        mobs_spawned = true; // Host owns mobs
+        if (creative_mode) inventory.reset_defaults();
+        else inventory.reset_survival_defaults();
+
+        state = AppState::PLAYING;
+        mouse_unlocked = false;
+        held_item_id = 0;
+        held_item_count = 0;
+        held_item_durability = -1;
+        dragging_rmb = false;
+        drag_visited.clear();
+        for (auto& cs : craft_grid) cs.clear();
+        creative_search.clear();
+        search_focused = false;
+        creative_scroll = 0;
+        set_relative_mouse(true);
+    };
+
+    auto start_lan_connect = [&](const std::string& ip, uint16_t port) {
+        std::string err;
+        mp_status_error = false;
+        mp_status_msg = "Connecting to " + ip + ":" + std::to_string(port) + "...";
+        if (lan_client.connect(ip, port, mp_player_name, err)) {
+            mp_connecting = true;
+        } else {
+            mp_connecting = false;
+            mp_status_error = true;
+            mp_status_msg = err;
+        }
+    };
+
     auto close_inventory = [&]() {
         if (held_item_id != 0 && held_item_count > 0) {
             if (!creative_mode) inventory.add_item(held_item_id, held_item_count, held_item_durability);
@@ -826,17 +1121,54 @@ int main(int argc, char** argv) {
     };
 
     auto save_current_world = [&]() {
-        if (!active_save) return;
+        if (!active_save || is_lan_client) return;
         active_world_info.player_pos = player.position;
         active_world_info.player_yaw = player.yaw;
         active_world_info.player_pitch = player.pitch;
         active_world_info.time_hour = day_night.hour;
+        active_world_info.creative_mode = creative_mode;
+        active_world_info.last_saved = vox::WorldSaveService::now_unix_seconds();
         active_save->save_meta(active_world_info);
         active_save->flush_edits();
         inventory.save_to(*active_save);
         if (mobs_spawned) {
             active_save->save_entities(entities.export_saved(player.position, 96.0f));
         }
+    };
+
+    auto leave_world_to_menu = [&](AppState target_state, const std::string& reason = "") {
+        if (!is_lan_client) {
+            save_current_world();
+        }
+        if (lan_host.is_running()) {
+            lan_host.stop("Host closed the world.");
+        }
+        if (lan_client.is_connected()) {
+            lan_client.disconnect();
+        }
+        is_lan_client = false;
+        mp_connecting = false;
+        active_save.reset();
+        entities.clear();
+        remote_visual_players.clear();
+        remote_visual_list.clear();
+        mobs_spawned = false;
+        console_open = false;
+        mouse_unlocked = false;
+        SDL_StopTextInput(window);
+        set_relative_mouse(false);
+        renderer.clear_all_chunks();
+        world.set_fluid_simulation_enabled(true);
+        world.set_render_distance(6, 2);
+        world.start_world(4242, nullptr);
+        if (target_state == AppState::MULTIPLAYER) {
+            lan_discovery.start(vox::kLanDiscoveryPort);
+            if (!reason.empty()) {
+                mp_status_msg = reason;
+                mp_status_error = true;
+            }
+        }
+        state = target_state;
     };
 
     auto console_print = [&](const std::string& line) {
@@ -846,7 +1178,17 @@ int main(int argc, char** argv) {
     auto run_console_line = [&](std::string line) {
         if (line.empty()) return;
         console_print("> " + line);
-        if (line[0] != '/') { console_print("Chat: " + line); return; }
+        if (line[0] != '/') {
+            if (is_lan_client && lan_client.is_connected()) {
+                lan_client.send_chat(line);
+            } else if (lan_host.is_running()) {
+                lan_host.broadcast_chat(1, mp_player_name, line);
+                console_print("[" + mp_player_name + "] " + line);
+            } else {
+                console_print("Chat: " + line);
+            }
+            return;
+        }
         std::istringstream in(line.substr(1));
         std::string cmd, a, b, c;
         in >> cmd >> a >> b >> c;
@@ -934,17 +1276,21 @@ int main(int argc, char** argv) {
                     pinput.mouse_dy += ev.motion.yrel;
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
-                if (state == AppState::PLAYING && !mouse_unlocked) {
-                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
+                int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
+                if (state == AppState::WORLD_SELECT) {
+                    int max_sc = std::max(0, int(world_list.size()) - 5);
+                    world_select_scroll = std::clamp(world_select_scroll + delta, 0, max_sc);
+                } else if (state == AppState::MULTIPLAYER) {
+                    int max_sc = std::max(0, int(lan_discovery.servers().size()) - 4);
+                    mp_scroll = std::clamp(mp_scroll + delta, 0, max_sc);
+                } else if (state == AppState::PLAYING && !mouse_unlocked) {
                     inventory.selected_hotbar = (inventory.selected_hotbar + delta + 9) % 9;
                     hotbar_label_timer = 2.0f;
                 } else if (state == AppState::PLAYING && mouse_unlocked && creative_mode &&
                            creative_tab != vox::CreativeTab::SURVIVAL_INV) {
-                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
                     creative_scroll = std::max(0, creative_scroll + delta);
                 } else if (state == AppState::PLAYING && mouse_unlocked &&
                            (!creative_mode || creative_tab == vox::CreativeTab::SURVIVAL_INV)) {
-                    int delta = (ev.wheel.y > 0) ? -1 : (ev.wheel.y < 0 ? 1 : 0);
                     recipe_scroll = std::max(0, recipe_scroll + delta);
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
@@ -982,6 +1328,7 @@ int main(int argc, char** argv) {
             } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     active_slider = -1;
+                    world_scrollbar_drag = false;
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     dragging_rmb = false;
                     drag_visited.clear();
@@ -1003,6 +1350,17 @@ int main(int argc, char** argv) {
                         if ((*p >= '0' && *p <= '9') || (*p == '-' && new_world_seed.empty())) {
                             new_world_seed += *p;
                         }
+                    }
+                }
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::MULTIPLAYER && mp_editing_field != 0) {
+                for (const char* p = ev.text.text; *p; ++p) {
+                    char c = *p;
+                    if (mp_editing_field == 1 && c >= 32 && c < 127 && mp_player_name.size() < 16) {
+                        mp_player_name += c;
+                    } else if (mp_editing_field == 2 && mp_direct_addr.size() < 32 &&
+                               ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                                (c >= 'A' && c <= 'Z') || c == '.' || c == ':' || c == '-')) {
+                        mp_direct_addr += c;
                     }
                 }
             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
@@ -1027,6 +1385,56 @@ int main(int argc, char** argv) {
                         SDL_StopTextInput(window);
                     }
                     continue;
+                }
+                if (state == AppState::MULTIPLAYER) {
+                    if (mp_editing_field != 0) {
+                        if (key == SDLK_BACKSPACE) {
+                            if (mp_editing_field == 1 && !mp_player_name.empty()) mp_player_name.pop_back();
+                            if (mp_editing_field == 2 && !mp_direct_addr.empty()) mp_direct_addr.pop_back();
+                        } else if (key == SDLK_RETURN || key == SDLK_ESCAPE) {
+                            mp_editing_field = 0;
+                            SDL_StopTextInput(window);
+                        }
+                        continue;
+                    }
+                    if (key == SDLK_ESCAPE) {
+                        mp_connecting = false;
+                        lan_client.disconnect();
+                        lan_discovery.stop();
+                        state = AppState::MAIN_MENU;
+                        continue;
+                    }
+                }
+                if (state == AppState::WORLD_SELECT) {
+                    if (key == SDLK_ESCAPE) {
+                        state = AppState::MAIN_MENU;
+                        continue;
+                    } else if (!world_list.empty()) {
+                        constexpr int VIS_WORLDS = 5;
+                        int max_sc = std::max(0, int(world_list.size()) - VIS_WORLDS);
+                        if (key == SDLK_UP) {
+                            selected_world_idx = std::max(0, selected_world_idx - 1);
+                            if (selected_world_idx < world_select_scroll) world_select_scroll = selected_world_idx;
+                            continue;
+                        } else if (key == SDLK_DOWN) {
+                            selected_world_idx = std::min(int(world_list.size()) - 1, selected_world_idx + 1);
+                            if (selected_world_idx >= world_select_scroll + VIS_WORLDS) {
+                                world_select_scroll = std::min(max_sc, selected_world_idx - VIS_WORLDS + 1);
+                            }
+                            continue;
+                        } else if (key == SDLK_PAGEUP) {
+                            world_select_scroll = std::max(0, world_select_scroll - VIS_WORLDS);
+                            selected_world_idx = std::max(0, selected_world_idx - VIS_WORLDS);
+                            continue;
+                        } else if (key == SDLK_PAGEDOWN) {
+                            world_select_scroll = std::min(max_sc, world_select_scroll + VIS_WORLDS);
+                            selected_world_idx = std::min(int(world_list.size()) - 1, selected_world_idx + VIS_WORLDS);
+                            continue;
+                        } else if (key == SDLK_RETURN && selected_world_idx >= 0 && selected_world_idx < int(world_list.size())) {
+                            enter_world(world_list[selected_world_idx]);
+                            continue;
+                        }
+                    }
                 }
 
                 if (key == SDLK_F2) {
@@ -1112,58 +1520,238 @@ int main(int argc, char** argv) {
         // Update simulation & streaming
         vox::Vec3 cam_pos{0.0f, 52.0f, 0.0f};
         vox::Mat4 view_mat{1.0f};
-        if (state == AppState::MAIN_MENU || state == AppState::WORLD_SELECT || state == AppState::CREATE_WORLD ||
+        if (state == AppState::MAIN_MENU || state == AppState::WORLD_SELECT ||
+            state == AppState::CREATE_WORLD || state == AppState::MULTIPLAYER ||
             (state == AppState::SETTINGS && settings_return == AppState::MAIN_MENU)) {
-            menu_angle += dt * 0.12f;
-            float r = 28.0f;
-            cam_pos = {std::cos(menu_angle) * r, 48.0f, std::sin(menu_angle) * r};
-            view_mat = glm::lookAt(cam_pos, vox::Vec3(0.0f, 34.0f, 0.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
-            day_night.update(dt);
-            world.update(cam_pos,
-                         [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
-                         [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
-        } else {
-            if (state == AppState::PLAYING) {
-                day_night.update(dt);
-                if (!world.is_initial_loading()) {
-                    const bool is_night = day_night.state().daylight < 0.35f;
-                    if (!mobs_spawned) {
-                        std::vector<vox::SavedEntity> saved_mobs;
-                        if (active_save && active_save->load_entities(saved_mobs) && !saved_mobs.empty()) {
-                            entities.import_saved(saved_mobs, world, active_world_info.seed);
-                        } else {
-                            entities.spawn_initial_mobs(player.position, world, active_world_info.seed, is_night);
-                        }
-                        mobs_spawned = true;
-                    }
-                    pinput.creative_mode = creative_mode;
-                    if (pinput.break_block && (creative_mode || player.hp > 0)) {
-                        std::string kill_msg;
-                        float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
-                        if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg)) {
-                            audio.play(vox::SoundEffect::Swing, 0.65f);
-                            if (!kill_msg.empty()) player.set_status(kill_msg, 2.5f);
-                            if (!creative_mode && inventory.damage_selected_tool()) {
-                                audio.play(vox::SoundEffect::ToolBreak);
-                                player.set_status("Weapon broke!", 2.0f);
-                            }
-                            player.arm_swing = 1.0f;
-                            pinput.break_block = false;
-                            pinput.break_held = false;
-                        }
-                    }
-                    player.update(dt, pinput, world, inventory, audio);
-                    entities.update(dt, elapsed_time, player, world, audio, is_night, creative_mode);
-                    if (!creative_mode && player.hp <= 0) {
-                        set_relative_mouse(false);
+            if (state == AppState::MULTIPLAYER) {
+                lan_discovery.poll(elapsed_time);
+                if (mp_connecting) {
+                    lan_client.poll(elapsed_time);
+                    vox::NetWelcomeData wd{};
+                    if (lan_client.take_welcome(wd)) {
+                        enter_lan_world(wd);
+                    } else if (!lan_client.is_connected()) {
+                        mp_connecting = false;
+                        mp_status_error = true;
+                        mp_status_msg = lan_client.disconnect_reason().empty()
+                                            ? "Connection failed."
+                                            : lan_client.disconnect_reason();
                     }
                 }
             }
-            cam_pos = player.camera_position(world);
-            view_mat = player.camera_view_matrix(world);
-            world.update(player.position,
-                         [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
-                         [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+            if (state != AppState::PLAYING) {
+                menu_angle += dt * 0.12f;
+                float r = 28.0f;
+                cam_pos = {std::cos(menu_angle) * r, 48.0f, std::sin(menu_angle) * r};
+                view_mat = glm::lookAt(cam_pos, vox::Vec3(0.0f, 34.0f, 0.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
+                day_night.update(dt);
+                world.update(cam_pos,
+                             [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
+                             [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+            }
+        }
+        if (state == AppState::PLAYING || state == AppState::PAUSED ||
+            (state == AppState::SETTINGS && settings_return == AppState::PAUSED)) {
+            const bool sim_running = (state == AppState::PLAYING) || lan_host.is_running() || is_lan_client;
+            if (is_lan_client) {
+                lan_client.poll(elapsed_time);
+                if (!lan_client.is_connected()) {
+                    std::string reason = lan_client.disconnect_reason().empty()
+                                             ? "Disconnected from LAN host."
+                                             : lan_client.disconnect_reason();
+                    leave_world_to_menu(AppState::MULTIPLAYER, reason);
+                } else {
+                    for (const auto& e : lan_client.take_block_edits()) {
+                        world.apply_remote_block(e.wx, e.wy, e.wz, e.block);
+                    }
+                    float srv_hour = day_night.hour;
+                    bool srv_creative = creative_mode;
+                    if (lan_client.take_server_world_sync(srv_hour, srv_creative)) {
+                        day_night.set_hour(srv_hour);
+                        if (srv_creative != creative_mode) {
+                            creative_mode = srv_creative;
+                            active_world_info.creative_mode = creative_mode;
+                            if (!creative_mode && player.mode == vox::PlayerMode::FLY) {
+                                player.mode = vox::PlayerMode::WALK;
+                            }
+                        }
+                    }
+                    std::vector<vox::NetMobState> nmobs;
+                    std::vector<vox::NetProjectileState> nprojs;
+                    if (lan_client.take_mob_snapshot(nmobs, nprojs)) {
+                        entities.apply_net_snapshot(nmobs, nprojs);
+                    }
+                    for (const auto& ar : lan_client.take_attack_results()) {
+                        if (ar.killed) {
+                            if (ar.mob_type == uint8_t(vox::EntityModelType::PIG)) audio.play(vox::SoundEffect::MobPigDeath);
+                            else audio.play(vox::SoundEffect::MobDeath);
+                            if (ar.drop1_id != 0 && ar.drop1_count > 0) inventory.add_item(ar.drop1_id, ar.drop1_count);
+                            if (ar.drop2_id != 0 && ar.drop2_count > 0) inventory.add_item(ar.drop2_id, ar.drop2_count);
+                            audio.play(vox::SoundEffect::ItemPickup, 0.85f);
+                            if (!ar.msg.empty()) player.set_status(ar.msg, 2.5f);
+                        } else {
+                            if (ar.mob_type == uint8_t(vox::EntityModelType::COW)) audio.play(vox::SoundEffect::MobCowHurt);
+                            else audio.play(vox::SoundEffect::PlayerHurt);
+                        }
+                    }
+                    for (const auto& pd : lan_client.take_player_damages()) {
+                        if (!creative_mode) {
+                            player.take_damage(pd.damage, pd.knockback, audio);
+                        }
+                    }
+                    for (const auto& cm : lan_client.take_chat_messages()) {
+                        std::string line = "[" + cm.sender_name + "] " + cm.text;
+                        console_print(line);
+                        player.set_status(line, 3.0f);
+                    }
+
+                    if (state == AppState::PLAYING && !world.is_initial_loading()) {
+                        pinput.creative_mode = creative_mode;
+                        if (pinput.break_block && (creative_mode || player.hp > 0)) {
+                            uint32_t hit_mob_id = 0;
+                            if (entities.raycast_mob(player.eye_position(), player.forward_dir(), 4.2f, hit_mob_id)) {
+                                float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
+                                lan_client.send_attack_mob(hit_mob_id, dmg, player.forward_dir());
+                                audio.play(vox::SoundEffect::Swing, 0.65f);
+                                if (!creative_mode && inventory.damage_selected_tool()) {
+                                    audio.play(vox::SoundEffect::ToolBreak);
+                                    player.set_status("Weapon broke!", 2.0f);
+                                }
+                                player.arm_swing = 1.0f;
+                                pinput.break_block = false;
+                                pinput.break_held = false;
+                            }
+                        }
+                        player.update(dt, pinput, world, inventory, audio);
+                        if (!creative_mode && player.hp <= 0) {
+                            set_relative_mouse(false);
+                        }
+                    }
+                    entities.update_client_interpolation(dt);
+                    lan_client.send_player_state(build_local_net_player_state(), elapsed_time);
+                }
+            } else {
+                if (sim_running) {
+                    day_night.update(dt);
+                    if (!world.is_initial_loading()) {
+                        const bool is_night = day_night.state().daylight < 0.35f;
+                        if (!mobs_spawned) {
+                            std::vector<vox::SavedEntity> saved_mobs;
+                            if (active_save && active_save->load_entities(saved_mobs) && !saved_mobs.empty()) {
+                                entities.import_saved(saved_mobs, world, active_world_info.seed);
+                            } else {
+                                entities.spawn_initial_mobs(player.position, world, active_world_info.seed, is_night);
+                            }
+                            mobs_spawned = true;
+                        }
+                        if (state == AppState::PLAYING) {
+                            pinput.creative_mode = creative_mode;
+                            if (pinput.break_block && (creative_mode || player.hp > 0)) {
+                                std::string kill_msg;
+                                float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
+                                if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg)) {
+                                    audio.play(vox::SoundEffect::Swing, 0.65f);
+                                    if (!kill_msg.empty()) player.set_status(kill_msg, 2.5f);
+                                    if (!creative_mode && inventory.damage_selected_tool()) {
+                                        audio.play(vox::SoundEffect::ToolBreak);
+                                        player.set_status("Weapon broke!", 2.0f);
+                                    }
+                                    player.arm_swing = 1.0f;
+                                    pinput.break_block = false;
+                                    pinput.break_held = false;
+                                }
+                            }
+                            player.update(dt, pinput, world, inventory, audio);
+                            if (!creative_mode && player.hp <= 0) {
+                                set_relative_mouse(false);
+                            }
+                        }
+                        auto host_remotes = lan_host.is_running() ? lan_host.remote_players() : std::vector<vox::NetPlayerState>{};
+                        entities.update(dt, elapsed_time, player, world, audio, is_night, creative_mode,
+                                        host_remotes,
+                                        [&](uint32_t cid, int dmg, const vox::Vec3& kb) {
+                                            if (lan_host.is_running()) {
+                                                lan_host.send_player_damage(cid, {static_cast<int16_t>(dmg), kb});
+                                            }
+                                        });
+                    }
+                }
+                if (lan_host.is_running()) {
+                    lan_host.set_world_meta(active_world_info.name, creative_mode, day_night.hour, day_night.time_scale);
+                    lan_host.update_host_player(build_local_net_player_state());
+                    const vox::Vec3 spawn_pos = player.position + vox::Vec3(0.0f, 0.5f, 0.0f);
+                    lan_host.poll(elapsed_time, spawn_pos,
+                                  [&]() { return world.export_all_edits(); },
+                                  entities.export_net_mobs(),
+                                  entities.export_net_projectiles());
+                    for (const auto& e : lan_host.take_block_edits()) {
+                        world.apply_remote_block(e.wx, e.wy, e.wz, e.block);
+                    }
+                    for (const auto& atk : lan_host.take_attack_requests()) {
+                        vox::NetAttackMobResult res{};
+                        if (entities.apply_remote_attack(atk.mob_id, atk.ray_dir, atk.damage, res, audio)) {
+                            lan_host.send_attack_result(atk.client_id, res);
+                        }
+                    }
+                    for (const auto& cm : lan_host.take_chat_messages()) {
+                        std::string line = "[" + cm.sender_name + "] " + cm.text;
+                        console_print(line);
+                        player.set_status(line, 3.0f);
+                    }
+                    for (const auto& st : lan_host.take_status_events()) {
+                        console_print("[LAN] " + st);
+                        player.set_status(st, 3.0f);
+                    }
+                }
+            }
+
+            if (state == AppState::PLAYING || state == AppState::PAUSED ||
+                (state == AppState::SETTINGS && settings_return == AppState::PAUSED)) {
+                // Smoothly interpolate remote players for rendering & nametags
+                const auto target_remotes = is_lan_client
+                                                ? lan_client.remote_players()
+                                                : (lan_host.is_running() ? lan_host.remote_players() : std::vector<vox::NetPlayerState>{});
+                std::unordered_map<uint32_t, vox::NetPlayerState> next_vis;
+                next_vis.reserve(target_remotes.size());
+                const float interp = std::min(1.0f, dt * 15.0f);
+                for (const auto& tr : target_remotes) {
+                    auto it = remote_visual_players.find(tr.id);
+                    if (it != remote_visual_players.end()) {
+                        vox::NetPlayerState cur = it->second;
+                        if (glm::length(tr.position - cur.position) > 8.0f) {
+                            cur.position = tr.position;
+                        } else {
+                            cur.position += (tr.position - cur.position) * interp;
+                        }
+                        cur.yaw += std::remainder(tr.yaw - cur.yaw, 6.2831853f) * interp;
+                        cur.body_yaw += std::remainder(tr.body_yaw - cur.body_yaw, 6.2831853f) * interp;
+                        cur.pitch += (tr.pitch - cur.pitch) * interp;
+                        cur.walk_phase = tr.walk_phase;
+                        cur.move_speed_norm += (tr.move_speed_norm - cur.move_speed_norm) * interp;
+                        cur.arm_swing = tr.arm_swing;
+                        cur.sneaking = tr.sneaking;
+                        cur.hurt = tr.hurt;
+                        cur.hp = tr.hp;
+                        cur.name = tr.name;
+                        cur.tint = tr.tint;
+                        next_vis[tr.id] = std::move(cur);
+                    } else {
+                        next_vis[tr.id] = tr;
+                    }
+                }
+                remote_visual_players = std::move(next_vis);
+                remote_visual_list.clear();
+                remote_visual_list.reserve(remote_visual_players.size());
+                for (const auto& [rid, rps] : remote_visual_players) {
+                    remote_visual_list.push_back(rps);
+                }
+
+                cam_pos = player.camera_position(world);
+                view_mat = player.camera_view_matrix(world);
+                world.update(player.position,
+                             [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
+                             [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+            }
         }
 
         // --- Build 2D UI ---
@@ -1175,17 +1763,19 @@ int main(int argc, char** argv) {
             renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.42f});
             const std::string title = "VOXELGAMES";
             float tw = renderer.measure_text(title, 2.5f);
-            renderer.draw_text((sw - tw) * 0.5f, sh * 0.20f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 2.5f);
+            renderer.draw_text((sw - tw) * 0.5f, sh * 0.18f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 2.5f);
 
             const std::string sub = "C++20 + SDL3 + Vulkan";
             float subw = renderer.measure_text(sub, 1.0f);
-            renderer.draw_text((sw - subw) * 0.5f, sh * 0.20f + 56.0f, sub, {0.65f, 0.78f, 0.95f, 1.0f}, 1.0f);
+            renderer.draw_text((sw - subw) * 0.5f, sh * 0.18f + 56.0f, sub, {0.65f, 0.78f, 0.95f, 1.0f}, 1.0f);
 
-            float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.45f;
+            float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.41f;
             Button play_btn{bx, by, bw, bh, "Play / Worlds"};
-            Button set_btn{bx, by + 62.0f, bw, bh, "Settings"};
-            Button quit_btn{bx, by + 124.0f, bw, bh, "Quit"};
+            Button mp_btn{bx, by + 60.0f, bw, bh, "Multiplayer (LAN)"};
+            Button set_btn{bx, by + 120.0f, bw, bh, "Settings"};
+            Button quit_btn{bx, by + 180.0f, bw, bh, "Quit"};
             draw_button(renderer, play_btn, mx, my);
+            draw_button(renderer, mp_btn, mx, my);
             draw_button(renderer, set_btn, mx, my);
             draw_button(renderer, quit_btn, mx, my);
 
@@ -1193,7 +1783,18 @@ int main(int argc, char** argv) {
                 if (play_btn.contains(mx, my)) {
                     world_list = vox::WorldSaveService::list_worlds();
                     selected_world_idx = world_list.empty() ? -1 : 0;
+                    world_select_scroll = 0;
                     state = AppState::WORLD_SELECT;
+                } else if (mp_btn.contains(mx, my)) {
+                    lan_discovery.clear();
+                    lan_discovery.start(vox::kLanDiscoveryPort);
+                    mp_selected_idx = 0;
+                    mp_scroll = 0;
+                    mp_editing_field = 0;
+                    mp_connecting = false;
+                    mp_status_msg.clear();
+                    mp_status_error = false;
+                    state = AppState::MULTIPLAYER;
                 } else if (set_btn.contains(mx, my)) {
                     settings_return = AppState::MAIN_MENU;
                     state = AppState::SETTINGS;
@@ -1203,44 +1804,100 @@ int main(int argc, char** argv) {
             }
         } else if (state == AppState::WORLD_SELECT) {
             renderer.draw_rect(0, 0, sw, sh, {0.16f, 0.16f, 0.17f, 0.86f});
-            float cw = 560.0f;
-            float ch = 460.0f;
+            float cw = 620.0f;
+            float ch = 486.0f;
             float cx = (sw - cw) * 0.5f;
             float cy = (sh - ch) * 0.5f;
 
-            renderer.draw_text(cx, cy, "WORLDS", {0.96f, 0.97f, 0.99f, 1.0f}, 1.7f);
+            constexpr int VIS_WORLDS = 5;
+            const int total_worlds = int(world_list.size());
+            const int max_world_scroll = std::max(0, total_worlds - VIS_WORLDS);
+            world_select_scroll = std::clamp(world_select_scroll, 0, max_world_scroll);
 
-            // Scrollable / selectable world list
-            float ly = cy + 54.0f;
+            renderer.draw_text(cx, cy, "WORLDS", {0.96f, 0.97f, 0.99f, 1.0f}, 1.7f);
+            if (total_worlds > 0) {
+                int first_vis = world_select_scroll + 1;
+                int last_vis = std::min(total_worlds, world_select_scroll + VIS_WORLDS);
+                std::string count_lbl = "Recent first  |  " + std::to_string(first_vis) + "-" +
+                                        std::to_string(last_vis) + " of " + std::to_string(total_worlds);
+                float clw = renderer.measure_text(count_lbl, 0.72f);
+                renderer.draw_text(cx + cw - clw, cy + 16.0f, count_lbl, {0.65f, 0.70f, 0.78f, 1.0f}, 0.72f);
+            }
+
+            // Scrollable / selectable world list viewport
+            const float list_y = cy + 54.0f;
+            const float row_h = 58.0f;
+            const float row_step = 64.0f;
+            const float list_h = float(VIS_WORLDS) * row_step - 6.0f;
+            const bool show_scrollbar = total_worlds > VIS_WORLDS;
+            const float sb_w = 12.0f;
+            const float row_w = show_scrollbar ? (cw - sb_w - 8.0f) : cw;
+
             if (world_list.empty()) {
-                renderer.draw_rect(cx, ly, cw, 62.0f, {0.12f, 0.12f, 0.13f, 0.92f});
-                renderer.draw_text(cx + 16.0f, ly + 18.0f, "No worlds yet. Click 'create new' below.", {0.65f, 0.68f, 0.73f, 1.0f}, 0.85f);
+                renderer.draw_rect(cx, list_y, cw, 62.0f, {0.12f, 0.12f, 0.13f, 0.92f});
+                renderer.draw_text(cx + 16.0f, list_y + 18.0f, "No worlds yet. Click 'create new' below.", {0.65f, 0.68f, 0.73f, 1.0f}, 0.85f);
             } else {
-                if (selected_world_idx < 0 || selected_world_idx >= int(world_list.size())) {
+                if (selected_world_idx < 0 || selected_world_idx >= total_worlds) {
                     selected_world_idx = 0;
                 }
-                for (size_t i = 0; i < world_list.size() && i < 5; ++i) {
-                    const auto& w = world_list[i];
-                    bool sel = (int(i) == selected_world_idx);
-                    bool hover = (mx >= cx && mx <= cx + cw && my >= ly && my <= ly + 56.0f);
-                    renderer.draw_rect(cx, ly, cw, 56.0f,
+                float ly = list_y;
+                for (int vis = 0; vis < VIS_WORLDS && (world_select_scroll + vis) < total_worlds; ++vis) {
+                    const int i = world_select_scroll + vis;
+                    const auto& w = world_list[size_t(i)];
+                    bool sel = (i == selected_world_idx);
+                    bool hover = (mx >= cx && mx <= cx + row_w && my >= ly && my <= ly + row_h);
+                    renderer.draw_rect(cx, ly, row_w, row_h,
                                        sel ? vox::Vec4(0.20f, 0.24f, 0.30f, 0.96f)
                                            : (hover ? vox::Vec4(0.16f, 0.17f, 0.19f, 0.95f)
                                                     : vox::Vec4(0.12f, 0.12f, 0.13f, 0.92f)));
                     if (sel) {
-                        renderer.draw_rect_outline(cx, ly, cw, 56.0f, 2.0f, {0.58f, 0.72f, 0.92f, 0.95f});
+                        renderer.draw_rect_outline(cx, ly, row_w, row_h, 2.0f, {0.58f, 0.72f, 0.92f, 0.95f});
                     }
                     renderer.draw_text(cx + 14.0f, ly + 8.0f, w.name, {0.95f, 0.96f, 0.98f, 1.0f}, 0.95f);
-                    renderer.draw_text(cx + 14.0f, ly + 32.0f, "seed: " + std::to_string(w.seed),
-                                       {0.62f, 0.65f, 0.70f, 1.0f}, 0.72f);
-                    renderer.draw_text(cx + cw - 112.0f, ly + 20.0f,
-                                       w.creative_mode ? "Creative" : "Survival",
+                    std::string sub_info = "Seed: " + std::to_string(w.seed) +
+                                           "  |  Last saved: " + vox::WorldSaveService::format_last_saved(w.last_saved);
+                    renderer.draw_text(cx + 14.0f, ly + 33.0f, sub_info,
+                                       {0.64f, 0.68f, 0.75f, 1.0f}, 0.70f);
+                    const std::string mode_lbl = w.creative_mode ? "Creative" : "Survival";
+                    float mlw = renderer.measure_text(mode_lbl, 0.74f);
+                    renderer.draw_text(cx + row_w - mlw - 14.0f, ly + 18.0f,
+                                       mode_lbl,
                                        w.creative_mode ? vox::Vec4(0.72f, 0.95f, 0.68f, 1.0f)
-                                                        : vox::Vec4(0.95f, 0.78f, 0.52f, 1.0f), 0.72f);
+                                                        : vox::Vec4(0.95f, 0.78f, 0.52f, 1.0f), 0.74f);
                     if (lmb_clicked && hover) {
-                        selected_world_idx = int(i);
+                        if (last_world_click_idx == i && (elapsed_time - last_world_click_time) < 0.35f) {
+                            enter_world(world_list[size_t(i)]);
+                            last_world_click_idx = -1;
+                        } else {
+                            selected_world_idx = i;
+                            last_world_click_idx = i;
+                            last_world_click_time = elapsed_time;
+                        }
                     }
-                    ly += 62.0f;
+                    ly += row_step;
+                }
+
+                // Vertical scrollbar when list exceeds visible slots
+                if (show_scrollbar) {
+                    const float sb_x = cx + cw - sb_w;
+                    const float sb_y = list_y;
+                    renderer.draw_rect(sb_x, sb_y, sb_w, list_h, {0.09f, 0.10f, 0.12f, 0.92f});
+                    renderer.draw_rect_outline(sb_x, sb_y, sb_w, list_h, 1.0f, {0.26f, 0.30f, 0.36f, 0.85f});
+                    const float thumb_frac = float(VIS_WORLDS) / float(total_worlds);
+                    const float thumb_h = std::max(28.0f, list_h * thumb_frac);
+                    const float travel = std::max(1.0f, list_h - thumb_h);
+                    const float scroll_t = float(world_select_scroll) / float(max_world_scroll);
+                    const float thumb_y = sb_y + travel * scroll_t;
+                    const bool sb_hover = (mx >= sb_x - 4.0f && mx <= sb_x + sb_w + 4.0f && my >= sb_y && my <= sb_y + list_h);
+                    if (lmb_clicked && sb_hover) world_scrollbar_drag = true;
+                    const bool lmb_held = (mouse_buttons & SDL_BUTTON_LMASK) != 0;
+                    if (world_scrollbar_drag && lmb_held) {
+                        float rel = std::clamp((my - sb_y - thumb_h * 0.5f) / travel, 0.0f, 1.0f);
+                        world_select_scroll = std::clamp(int(std::lround(rel * float(max_world_scroll))), 0, max_world_scroll);
+                    }
+                    renderer.draw_rect(sb_x + 2.0f, thumb_y + 2.0f, sb_w - 4.0f, thumb_h - 4.0f,
+                                       (world_scrollbar_drag || sb_hover) ? vox::Vec4(0.55f, 0.72f, 0.94f, 0.95f)
+                                                                          : vox::Vec4(0.38f, 0.44f, 0.54f, 0.92f));
                 }
             }
 
@@ -1262,7 +1919,7 @@ int main(int argc, char** argv) {
             if (lmb_clicked) {
                 if (load_btn.contains(mx, my) && !world_list.empty() &&
                     selected_world_idx >= 0 && selected_world_idx < int(world_list.size())) {
-                    enter_world(world_list[selected_world_idx]);
+                    enter_world(world_list[size_t(selected_world_idx)]);
                 } else if (create_new_btn.contains(mx, my)) {
                     new_world_name = "My World";
                     new_world_seed.clear();
@@ -1272,13 +1929,174 @@ int main(int argc, char** argv) {
                     state = AppState::CREATE_WORLD;
                 } else if (delete_btn.contains(mx, my) && !world_list.empty() &&
                            selected_world_idx >= 0 && selected_world_idx < int(world_list.size())) {
-                    vox::WorldSaveService::delete_world(world_list[selected_world_idx].id);
+                    vox::WorldSaveService::delete_world(world_list[size_t(selected_world_idx)].id);
                     world_list = vox::WorldSaveService::list_worlds();
                     if (selected_world_idx >= int(world_list.size())) {
                         selected_world_idx = int(world_list.size()) - 1;
                     }
+                    world_select_scroll = std::clamp(world_select_scroll, 0, std::max(0, int(world_list.size()) - VIS_WORLDS));
                 } else if (back_btn.contains(mx, my)) {
                     state = AppState::MAIN_MENU;
+                }
+            }
+        } else if (state == AppState::MULTIPLAYER) {
+            renderer.draw_rect(0, 0, sw, sh, {0.10f, 0.12f, 0.16f, 0.88f});
+            const float cw = 640.0f;
+            const float ch = 540.0f;
+            const float cx = (sw - cw) * 0.5f;
+            const float cy = (sh - ch) * 0.5f;
+
+            renderer.draw_rect(cx - 20.0f, cy - 18.0f, cw + 40.0f, ch + 36.0f, {0.11f, 0.13f, 0.17f, 0.94f});
+            renderer.draw_rect_outline(cx - 20.0f, cy - 18.0f, cw + 40.0f, ch + 36.0f, 1.5f, {0.30f, 0.38f, 0.50f, 0.90f});
+
+            renderer.draw_text(cx, cy, "MULTIPLAYER (LAN)", {0.96f, 0.97f, 1.0f, 1.0f}, 1.55f);
+
+            const auto& servers = lan_discovery.servers();
+            int dot_cnt = (int(elapsed_time * 2.0f) % 3) + 1;
+            std::string scan_lbl = servers.empty()
+                                       ? ("Scanning local network" + std::string(size_t(dot_cnt), '.'))
+                                       : (std::to_string(servers.size()) + (servers.size() == 1 ? " LAN game found" : " LAN games found"));
+            float slw = renderer.measure_text(scan_lbl, 0.76f);
+            renderer.draw_text(cx + cw - slw, cy + 12.0f, scan_lbl,
+                               servers.empty() ? vox::Vec4(0.68f, 0.76f, 0.88f, 1.0f) : vox::Vec4(0.58f, 0.95f, 0.68f, 1.0f), 0.76f);
+
+            // Player name input bar
+            Button pname_box{cx, cy + 46.0f, cw, 36.0f,
+                             "Player Name: " + mp_player_name + (mp_editing_field == 1 ? "_" : "")};
+            draw_button(renderer, pname_box, mx, my, mp_editing_field == 1);
+
+            // Discovered LAN games list
+            constexpr int VIS_LAN = 4;
+            const int total_srv = int(servers.size());
+            const int max_mp_scroll = std::max(0, total_srv - VIS_LAN);
+            mp_scroll = std::clamp(mp_scroll, 0, max_mp_scroll);
+            const float list_y = cy + 94.0f;
+            const float row_h = 56.0f;
+            const float row_step = 62.0f;
+            const float list_box_h = float(VIS_LAN) * row_step - 6.0f;
+
+            renderer.draw_rect(cx, list_y - 4.0f, cw, list_box_h + 8.0f, {0.07f, 0.09f, 0.12f, 0.90f});
+            renderer.draw_rect_outline(cx, list_y - 4.0f, cw, list_box_h + 8.0f, 1.0f, {0.25f, 0.30f, 0.38f, 0.85f});
+
+            if (servers.empty()) {
+                renderer.draw_text(cx + 18.0f, list_y + 22.0f,
+                                   "No open LAN worlds detected on your network yet.",
+                                   {0.72f, 0.76f, 0.84f, 1.0f}, 0.84f);
+                renderer.draw_text(cx + 18.0f, list_y + 48.0f,
+                                   "Ask the host to pause in-game and click 'Open to LAN', or use Direct Connect below.",
+                                   {0.56f, 0.62f, 0.72f, 1.0f}, 0.72f);
+            } else {
+                if (mp_selected_idx < 0 || mp_selected_idx >= total_srv) mp_selected_idx = 0;
+                const bool show_sb = total_srv > VIS_LAN;
+                const float row_w = show_sb ? (cw - 24.0f) : (cw - 8.0f);
+                float ly = list_y;
+                for (int vis = 0; vis < VIS_LAN && (mp_scroll + vis) < total_srv; ++vis) {
+                    const int i = mp_scroll + vis;
+                    const auto& s = servers[size_t(i)];
+                    bool sel = (i == mp_selected_idx);
+                    bool hover = (mx >= cx + 4.0f && mx <= cx + 4.0f + row_w && my >= ly && my <= ly + row_h);
+                    renderer.draw_rect(cx + 4.0f, ly, row_w, row_h,
+                                       sel ? vox::Vec4(0.20f, 0.28f, 0.38f, 0.96f)
+                                           : (hover ? vox::Vec4(0.15f, 0.19f, 0.25f, 0.95f)
+                                                    : vox::Vec4(0.11f, 0.13f, 0.17f, 0.92f)));
+                    if (sel) {
+                        renderer.draw_rect_outline(cx + 4.0f, ly, row_w, row_h, 2.0f, {0.48f, 0.76f, 1.0f, 0.95f});
+                    }
+                    renderer.draw_text(cx + 16.0f, ly + 8.0f, s.world_name, {0.96f, 0.98f, 1.0f, 1.0f}, 0.92f);
+                    std::string sub_s = "Host: " + s.host_name + "  |  " + s.ip + ":" + std::to_string(s.port);
+                    renderer.draw_text(cx + 16.0f, ly + 32.0f, sub_s, {0.64f, 0.70f, 0.80f, 1.0f}, 0.70f);
+
+                    std::string pinfo = std::to_string(s.player_count) + "/" + std::to_string(s.max_players) + " players";
+                    float piw = renderer.measure_text(pinfo, 0.72f);
+                    renderer.draw_text(cx + row_w - piw - 10.0f, ly + 10.0f, pinfo, {0.72f, 0.88f, 1.0f, 1.0f}, 0.72f);
+                    std::string mlbl = s.creative_mode ? "Creative" : "Survival";
+                    float mlw = renderer.measure_text(mlbl, 0.70f);
+                    renderer.draw_text(cx + row_w - mlw - 10.0f, ly + 31.0f, mlbl,
+                                       s.creative_mode ? vox::Vec4(0.72f, 0.95f, 0.68f, 1.0f)
+                                                       : vox::Vec4(0.95f, 0.78f, 0.52f, 1.0f), 0.70f);
+
+                    if (lmb_clicked && hover) {
+                        if (last_lan_click_idx == i && (elapsed_time - last_lan_click_time) < 0.35f) {
+                            start_lan_connect(s.ip, s.port);
+                            last_lan_click_idx = -1;
+                        } else {
+                            mp_selected_idx = i;
+                            last_lan_click_idx = i;
+                            last_lan_click_time = elapsed_time;
+                        }
+                    }
+                    ly += row_step;
+                }
+            }
+
+            // Direct Connect row
+            const float dc_y = list_y + list_box_h + 16.0f;
+            const float dc_btn_w = 160.0f;
+            Button direct_box{cx, dc_y, cw - dc_btn_w - 8.0f, 38.0f,
+                              "Direct IP: " + mp_direct_addr + (mp_editing_field == 2 ? "_" : "")};
+            Button direct_btn{cx + cw - dc_btn_w, dc_y, dc_btn_w, 38.0f, "Direct Connect"};
+            draw_button(renderer, direct_box, mx, my, mp_editing_field == 2);
+            draw_button(renderer, direct_btn, mx, my);
+
+            // Status / Error line
+            if (!mp_status_msg.empty()) {
+                renderer.draw_text(cx, dc_y + 46.0f, mp_status_msg,
+                                   mp_status_error ? vox::Vec4(1.0f, 0.52f, 0.52f, 1.0f)
+                                                   : vox::Vec4(0.68f, 0.92f, 0.75f, 1.0f),
+                                   0.76f);
+            }
+
+            // Bottom action buttons
+            const float btn_y1 = cy + ch - 90.0f;
+            const float btn_y2 = cy + ch - 42.0f;
+            const float gap = 8.0f;
+            const float bw2 = (cw - gap) * 0.5f;
+            Button join_btn{cx, btn_y1, bw2, 40.0f, mp_connecting ? "Connecting..." : "Join Selected"};
+            Button refresh_btn{cx + bw2 + gap, btn_y1, bw2, 40.0f, "Refresh"};
+            Button back_btn{cx, btn_y2, cw, 40.0f, "Back"};
+            draw_button(renderer, join_btn, mx, my, mp_connecting);
+            draw_button(renderer, refresh_btn, mx, my);
+            draw_button(renderer, back_btn, mx, my);
+
+            if (lmb_clicked) {
+                if (pname_box.contains(mx, my)) {
+                    mp_editing_field = 1;
+                    SDL_StartTextInput(window);
+                } else if (direct_box.contains(mx, my)) {
+                    mp_editing_field = 2;
+                    SDL_StartTextInput(window);
+                } else {
+                    if (mp_editing_field != 0) {
+                        mp_editing_field = 0;
+                        SDL_StopTextInput(window);
+                    }
+                    if (join_btn.contains(mx, my) && !servers.empty() &&
+                        mp_selected_idx >= 0 && mp_selected_idx < int(servers.size())) {
+                        const auto& s = servers[size_t(mp_selected_idx)];
+                        start_lan_connect(s.ip, s.port);
+                    } else if (direct_btn.contains(mx, my) && !mp_direct_addr.empty()) {
+                        std::string host_ip = mp_direct_addr;
+                        uint16_t port = vox::kLanDefaultGamePort;
+                        auto colon = mp_direct_addr.rfind(':');
+                        if (colon != std::string::npos) {
+                            host_ip = mp_direct_addr.substr(0, colon);
+                            try {
+                                int p = std::stoi(mp_direct_addr.substr(colon + 1));
+                                if (p > 0 && p <= 65535) port = static_cast<uint16_t>(p);
+                            } catch (...) {}
+                        }
+                        start_lan_connect(host_ip, port);
+                    } else if (refresh_btn.contains(mx, my)) {
+                        lan_discovery.clear();
+                        if (!lan_discovery.is_running()) lan_discovery.start(vox::kLanDiscoveryPort);
+                        mp_status_msg.clear();
+                        mp_status_error = false;
+                    } else if (back_btn.contains(mx, my)) {
+                        mp_connecting = false;
+                        lan_client.disconnect();
+                        lan_discovery.stop();
+                        state = AppState::MAIN_MENU;
+                    }
                 }
             }
         } else if (state == AppState::CREATE_WORLD) {
@@ -2241,6 +3059,43 @@ int main(int argc, char** argv) {
                 }
             }
 
+            if (state == AppState::PLAYING && !world.is_initial_loading()) {
+                // Floating nametags above remote LAN players
+                if (!remote_visual_list.empty()) {
+                    const float max_d = float(world.horizontal_range()) * float(vox::Chunk::SIZE_X);
+                    const vox::Mat4 vp_mat =
+                        glm::perspective(glm::radians(72.0f), sw / std::max(1.0f, sh), 0.1f, max_d + 64.0f) * view_mat;
+                    for (const auto& rp : remote_visual_list) {
+                        if (rp.name.empty()) continue;
+                        vox::Vec3 head_pos = rp.position + vox::Vec3(0.0f, rp.sneaking ? 1.98f : 2.15f, 0.0f);
+                        float dist = glm::length(head_pos - cam_pos);
+                        if (dist > 64.0f) continue;
+                        vox::Vec4 clip = vp_mat * vox::Vec4(head_pos, 1.0f);
+                        if (clip.w <= 0.1f) continue;
+                        vox::Vec3 ndc = vox::Vec3(clip) / clip.w;
+                        if (ndc.z < 0.0f || ndc.z > 1.0f || std::abs(ndc.x) > 1.05f || std::abs(ndc.y) > 1.05f) continue;
+                        float sx = (ndc.x * 0.5f + 0.5f) * sw;
+                        float sy = (0.5f - ndc.y * 0.5f) * sh;
+                        float tw = renderer.measure_text(rp.name, 0.72f);
+                        float pad = 6.0f;
+                        renderer.draw_rect(sx - tw * 0.5f - pad, sy - 12.0f, tw + pad * 2.0f, 20.0f, {0.04f, 0.06f, 0.10f, 0.65f});
+                        renderer.draw_text(sx - tw * 0.5f, sy - 10.0f, rp.name, {0.95f, 0.98f, 1.0f, 0.96f}, 0.72f);
+                    }
+                }
+
+                // Subtle top-right LAN status indicator
+                if (lan_host.is_running() || is_lan_client) {
+                    std::string badge = is_lan_client
+                                            ? ("LAN Client  |  " + std::to_string(lan_client.total_player_count()) + " players")
+                                            : ("LAN Host :" + std::to_string(lan_host.port()) + "  |  " +
+                                               std::to_string(lan_host.total_player_count()) + " players");
+                    float bw_tag = renderer.measure_text(badge, 0.74f) + 18.0f;
+                    renderer.draw_rect(sw - bw_tag - 12.0f, 12.0f, bw_tag, 26.0f, {0.05f, 0.14f, 0.10f, 0.76f});
+                    renderer.draw_rect_outline(sw - bw_tag - 12.0f, 12.0f, bw_tag, 26.0f, 1.0f, {0.32f, 0.78f, 0.52f, 0.90f});
+                    renderer.draw_text(sw - bw_tag - 3.0f, 16.0f, badge, {0.78f, 0.98f, 0.85f, 1.0f}, 0.74f);
+                }
+            }
+
             if (console_open) {
                 const float panel_h = std::min(sh * 0.62f, 430.0f);
                 const float panel_y = sh - panel_h;
@@ -2257,36 +3112,88 @@ int main(int argc, char** argv) {
             }
             if (state == AppState::PAUSED) {
                 renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.65f});
-                float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.36f;
+                float bw = 280.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.30f;
                 const std::string ptitle = "PAUSED";
                 renderer.draw_text((sw - renderer.measure_text(ptitle, 1.8f)) * 0.5f, by - 64.0f, ptitle, {1, 1, 1, 1}, 1.8f);
-                Button res_btn{bx, by, bw, bh, "Resume"};
-                Button set_btn{bx, by + 60.0f, bw, bh, "Settings"};
-                Button save_btn{bx, by + 120.0f, bw, bh, "Save World (F5)"};
-                Button menu_btn{bx, by + 180.0f, bw, bh, "Save & Main Menu"};
-                draw_button(renderer, res_btn, mx, my);
-                draw_button(renderer, set_btn, mx, my);
-                draw_button(renderer, save_btn, mx, my);
-                draw_button(renderer, menu_btn, mx, my);
 
-                if (lmb_clicked) {
-                    if (res_btn.contains(mx, my)) {
-                        state = AppState::PLAYING;
-                        set_relative_mouse(!mouse_unlocked);
-                    } else if (set_btn.contains(mx, my)) {
-                        settings_return = AppState::PAUSED;
-                        state = AppState::SETTINGS;
-                    } else if (save_btn.contains(mx, my)) {
-                        save_current_world();
-                    } else if (menu_btn.contains(mx, my)) {
-                        save_current_world();
-                        active_save.reset();
-                        entities.clear();
-                        mobs_spawned = false;
-                        renderer.clear_all_chunks();
-                        world.set_render_distance(6, 2);
-                        world.start_world(4242, nullptr);
-                        state = AppState::MAIN_MENU;
+                if (is_lan_client) {
+                    std::string conn_info = "Connected: " + active_world_info.name + " (" +
+                                            lan_client.server_ip() + ":" + std::to_string(lan_client.server_port()) +
+                                            ")  |  " + std::to_string(lan_client.total_player_count()) + " players";
+                    float ciw = renderer.measure_text(conn_info, 0.78f);
+                    renderer.draw_text((sw - ciw) * 0.5f, by - 24.0f, conn_info, {0.68f, 0.88f, 1.0f, 1.0f}, 0.78f);
+
+                    Button res_btn{bx, by + 12.0f, bw, bh, "Resume"};
+                    Button set_btn{bx, by + 72.0f, bw, bh, "Settings"};
+                    Button disc_btn{bx, by + 132.0f, bw, bh, "Disconnect"};
+                    draw_button(renderer, res_btn, mx, my);
+                    draw_button(renderer, set_btn, mx, my);
+                    draw_button(renderer, disc_btn, mx, my);
+
+                    if (lmb_clicked) {
+                        if (res_btn.contains(mx, my)) {
+                            state = AppState::PLAYING;
+                            set_relative_mouse(!mouse_unlocked);
+                        } else if (set_btn.contains(mx, my)) {
+                            settings_return = AppState::PAUSED;
+                            state = AppState::SETTINGS;
+                        } else if (disc_btn.contains(mx, my)) {
+                            leave_world_to_menu(AppState::MAIN_MENU);
+                        }
+                    }
+                } else {
+                    if (lan_host.is_running()) {
+                        std::string host_info = "LAN Open: " + vox::get_local_lan_ip() + ":" +
+                                                std::to_string(lan_host.port()) + "  |  " +
+                                                std::to_string(lan_host.total_player_count()) + " players";
+                        float hiw = renderer.measure_text(host_info, 0.78f);
+                        renderer.draw_text((sw - hiw) * 0.5f, by - 24.0f, host_info, {0.58f, 0.96f, 0.68f, 1.0f}, 0.78f);
+                    }
+
+                    Button res_btn{bx, by + 12.0f, bw, bh, "Resume"};
+                    Button lan_btn{bx, by + 70.0f, bw, bh,
+                                   lan_host.is_running() ? ("Close LAN (Port " + std::to_string(lan_host.port()) + ")")
+                                                         : "Open to LAN"};
+                    Button set_btn{bx, by + 128.0f, bw, bh, "Settings"};
+                    Button save_btn{bx, by + 186.0f, bw, bh, "Save World (F6)"};
+                    Button menu_btn{bx, by + 244.0f, bw, bh, "Save & Main Menu"};
+                    draw_button(renderer, res_btn, mx, my);
+                    draw_button(renderer, lan_btn, mx, my, lan_host.is_running());
+                    draw_button(renderer, set_btn, mx, my);
+                    draw_button(renderer, save_btn, mx, my);
+                    draw_button(renderer, menu_btn, mx, my);
+
+                    if (lmb_clicked) {
+                        if (res_btn.contains(mx, my)) {
+                            state = AppState::PLAYING;
+                            set_relative_mouse(!mouse_unlocked);
+                        } else if (lan_btn.contains(mx, my)) {
+                            if (lan_host.is_running()) {
+                                lan_host.stop("Host closed LAN sharing.");
+                                remote_visual_players.clear();
+                                remote_visual_list.clear();
+                                player.set_status("LAN closed", 2.5f);
+                            } else {
+                                if (lan_host.start(active_world_info.name, mp_player_name,
+                                                   active_world_info.seed, creative_mode,
+                                                   vox::kLanDefaultGamePort, vox::kLanDiscoveryPort, 8)) {
+                                    lan_host.set_world_meta(active_world_info.name, creative_mode, day_night.hour, day_night.time_scale);
+                                    std::string msg = "LAN opened on " + vox::get_local_lan_ip() + ":" + std::to_string(lan_host.port());
+                                    player.set_status(msg, 4.0f);
+                                    console_print("[LAN] " + msg);
+                                } else {
+                                    player.set_status("Failed to open LAN server!", 3.0f);
+                                }
+                            }
+                        } else if (set_btn.contains(mx, my)) {
+                            settings_return = AppState::PAUSED;
+                            state = AppState::SETTINGS;
+                        } else if (save_btn.contains(mx, my)) {
+                            save_current_world();
+                            player.set_status("World saved!", 2.0f);
+                        } else if (menu_btn.contains(mx, my)) {
+                            leave_world_to_menu(AppState::MAIN_MENU);
+                        }
                     }
                 }
             }
@@ -2326,7 +3233,8 @@ int main(int argc, char** argv) {
             entities.build_render_poses(
                 player, elapsed_time,
                 player.camera_mode != vox::CameraMode::FIRST_PERSON,
-                fp.entities);
+                fp.entities,
+                remote_visual_list);
         }
 
         renderer.render_frame(fp);
@@ -2344,7 +3252,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (active_save) {
+    if (lan_host.is_running()) {
+        lan_host.stop("Host exited the game.");
+    }
+    lan_client.disconnect();
+    lan_discovery.stop();
+    if (active_save && !is_lan_client) {
         save_current_world();
     }
     world.stop_world();

@@ -60,6 +60,10 @@ public:
                        int32_t min_y, int32_t max_y,
                        int32_t min_z, int32_t max_z) const;
     bool set_block(int32_t wx, int32_t wy, int32_t wz, voxel::Block block);
+    void apply_remote_block(int32_t wx, int32_t wy, int32_t wz, voxel::Block block);
+    void set_block_change_callback(std::function<void(int32_t, int32_t, int32_t, voxel::Block)> cb);
+    void set_fluid_simulation_enabled(bool enabled) { fluid_sim_enabled_ = enabled; }
+    std::vector<BlockEditEntry> export_all_edits() const;
 
     bool is_water_at(const Vec3& pos) const;
     bool is_ocean_at(const Vec3& pos) const;
@@ -127,6 +131,23 @@ private:
     std::unordered_set<IVec3, IVec3Hash> lava_queued_;
     std::chrono::steady_clock::time_point last_water_tick_{};
     std::chrono::steady_clock::time_point last_lava_tick_{};
+    bool fluid_sim_enabled_ = true;
+
+    std::function<void(int32_t, int32_t, int32_t, voxel::Block)> on_block_changed_;
+    std::vector<BlockEditEntry> pending_fluid_notifs_;
+
+    mutable std::mutex remote_edits_mutex_;
+    std::unordered_map<IVec3, std::unordered_map<uint32_t, voxel::Block>, IVec3Hash> remote_edits_;
+    static uint32_t pack_remote_local(int x, int y, int z) {
+        return (static_cast<uint32_t>(x) & 1023u) |
+               ((static_cast<uint32_t>(z) & 1023u) << 10) |
+               ((static_cast<uint32_t>(y) & 1023u) << 20);
+    }
+    static void unpack_remote_local(uint32_t packed, int& x, int& y, int& z) {
+        x = static_cast<int>(packed & 1023u);
+        z = static_cast<int>((packed >> 10) & 1023u);
+        y = static_cast<int>((packed >> 20) & 1023u);
+    }
 
     void enqueue_generation(const IVec3& cpos, uint64_t epoch);
     void enqueue_meshing(const IVec3& cpos, uint64_t epoch, uint64_t rev, const ChunkNeighbors& neighbors);

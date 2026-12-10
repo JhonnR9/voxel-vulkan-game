@@ -55,6 +55,11 @@ void WorldManager::stop_world() {
         std::lock_guard lock(mesh_done_mutex_);
         mesh_done_.clear();
     }
+    {
+        std::lock_guard lock(remote_edits_mutex_);
+        remote_edits_.clear();
+    }
+    pending_fluid_notifs_.clear();
     if (save_service_) {
         save_service_->flush_edits();
     }
@@ -83,6 +88,17 @@ void WorldManager::enqueue_generation(const IVec3& cpos, uint64_t epoch) {
         auto chunk = generator_.generate_chunk(cpos);
         if (save_service_) {
             save_service_->apply_edits(cpos, *chunk);
+        }
+        {
+            std::lock_guard rlock(remote_edits_mutex_);
+            auto rit = remote_edits_.find(cpos);
+            if (rit != remote_edits_.end()) {
+                for (const auto& [packed, blk] : rit->second) {
+                    int lx, ly, lz;
+                    unpack_remote_local(packed, lx, ly, lz);
+                    chunk->set_block(lx, ly, lz, blk);
+                }
+            }
         }
         if (world_epoch_.load(std::memory_order_acquire) != epoch) return;
         std::lock_guard lock(gen_done_mutex_);
@@ -383,8 +399,18 @@ void WorldManager::update(const Vec3& focus_pos,
         if (initial_loading_ && initial_rendered_count_ >= initial_target_count_) {
             initial_loading_ = false;
         }
-        if (!initial_loading_) {
+        if (!initial_loading_ && fluid_sim_enabled_) {
             tick_fluids_locked();
+        }
+    }
+
+    if (!pending_fluid_notifs_.empty()) {
+        std::vector<BlockEditEntry> notifs;
+        notifs.swap(pending_fluid_notifs_);
+        if (on_block_changed_) {
+            for (const auto& n : notifs) {
+                on_block_changed_(n.wx, n.wy, n.wz, n.block);
+            }
         }
     }
 }
@@ -445,14 +471,74 @@ bool WorldManager::set_block(int32_t wx, int32_t wy, int32_t wz, voxel::Block bl
         if (it == chunks_.end() || !it->second.chunk) return false;
         it->second.chunk->set_block(lx, ly, lz, block);
         mark_neighbors_dirty_locked(cp, lx, ly, lz);
-        schedule_fluid_locked(wx, wy, wz);
-        schedule_fluid_neighbors_locked(wx, wy, wz);
+        if (fluid_sim_enabled_) {
+            schedule_fluid_locked(wx, wy, wz);
+            schedule_fluid_neighbors_locked(wx, wy, wz);
+        }
     }
 
     if (save_service_) {
         save_service_->record_edit(cp, lx, ly, lz, block);
+    } else {
+        std::lock_guard rlock(remote_edits_mutex_);
+        remote_edits_[cp][pack_remote_local(lx, ly, lz)] = block;
+    }
+    if (on_block_changed_) {
+        on_block_changed_(wx, wy, wz, block);
     }
     return true;
+}
+
+void WorldManager::apply_remote_block(int32_t wx, int32_t wy, int32_t wz, voxel::Block block) {
+    const IVec3 cp = world_to_chunk(wx, wy, wz);
+    if (cp.y < WORLD_MIN_CHUNK_Y || cp.y > WORLD_MAX_CHUNK_Y) return;
+    if (wy <= WORLD_BEDROCK_Y) return;
+    const int lx = wx - cp.x * Chunk::SIZE_X;
+    const int ly = wy - cp.y * Chunk::SIZE_Y;
+    const int lz = wz - cp.z * Chunk::SIZE_Z;
+
+    if (save_service_) {
+        save_service_->record_edit(cp, lx, ly, lz, block);
+    } else {
+        std::lock_guard rlock(remote_edits_mutex_);
+        remote_edits_[cp][pack_remote_local(lx, ly, lz)] = block;
+    }
+
+    std::lock_guard lock(map_mutex_);
+    auto it = chunks_.find(cp);
+    if (it != chunks_.end() && it->second.chunk) {
+        it->second.chunk->set_block(lx, ly, lz, block);
+        mark_neighbors_dirty_locked(cp, lx, ly, lz);
+        if (fluid_sim_enabled_) {
+            schedule_fluid_locked(wx, wy, wz);
+            schedule_fluid_neighbors_locked(wx, wy, wz);
+        }
+    }
+}
+
+void WorldManager::set_block_change_callback(std::function<void(int32_t, int32_t, int32_t, voxel::Block)> cb) {
+    on_block_changed_ = std::move(cb);
+}
+
+std::vector<BlockEditEntry> WorldManager::export_all_edits() const {
+    if (save_service_) {
+        return save_service_->export_all_edits();
+    }
+    std::lock_guard rlock(remote_edits_mutex_);
+    std::vector<BlockEditEntry> out;
+    for (const auto& [cpos, cmap] : remote_edits_) {
+        for (const auto& [packed, blk] : cmap) {
+            int lx, ly, lz;
+            unpack_remote_local(packed, lx, ly, lz);
+            out.push_back({
+                cpos.x * Chunk::SIZE_X + lx,
+                cpos.y * Chunk::SIZE_Y + ly,
+                cpos.z * Chunk::SIZE_Z + lz,
+                blk
+            });
+        }
+    }
+    return out;
 }
 
 bool WorldManager::is_water_at(const Vec3& pos) const {
@@ -620,6 +706,9 @@ bool WorldManager::set_block_locked(int32_t wx, int32_t wy, int32_t wz, voxel::B
     mark_neighbors_dirty_locked(cp, lx, ly, lz);
     if (save_service_) {
         save_service_->record_edit(cp, lx, ly, lz, block);
+    }
+    if (on_block_changed_) {
+        pending_fluid_notifs_.push_back({wx, wy, wz, block});
     }
     return true;
 }

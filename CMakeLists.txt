@@ -318,6 +318,10 @@ target_link_libraries(vulkan_voxel_game PRIVATE
         ${CMAKE_DL_LIBS}
 )
 
+if(WIN32)
+    target_link_libraries(vulkan_voxel_game PRIVATE ws2_32)
+endif()
+
 if(TARGET glm::glm)
     target_link_libraries(vulkan_voxel_game PRIVATE
             glm::glm

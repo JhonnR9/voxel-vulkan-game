@@ -19,6 +19,14 @@ struct WorldInfo {
     float player_pitch = 0.0f;
     float time_hour = 8.0f;
     bool creative_mode = false;
+    int64_t last_saved = 0; // Unix epoch seconds
+};
+
+struct BlockEditEntry {
+    int32_t wx = 0;
+    int32_t wy = 0;
+    int32_t wz = 0;
+    voxel::Block block = 0;
 };
 
 struct SavedInventorySlot {
@@ -39,6 +47,8 @@ public:
     static std::vector<WorldInfo> list_worlds();
     static WorldInfo create_world(const std::string& name, int32_t seed, bool creative_mode = false);
     static void delete_world(const std::string& id);
+    static int64_t now_unix_seconds();
+    static std::string format_last_saved(int64_t epoch_sec);
 
     explicit WorldSaveService(std::string world_id);
 
@@ -55,6 +65,7 @@ public:
 
     void record_edit(const IVec3& chunk_pos, int lx, int ly, int lz, voxel::Block block);
     void apply_edits(const IVec3& chunk_pos, Chunk& chunk);
+    std::vector<BlockEditEntry> export_all_edits();
     void flush_edits();
 
 private:
