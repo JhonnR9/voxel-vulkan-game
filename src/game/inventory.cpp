@@ -47,23 +47,27 @@ void Inventory::load_from_save(WorldSaveService& save) {
         return;
     }
     for (int i = 0; i < HOTBAR_SIZE; ++i) {
-        int dur = is_item_id(hb[i].item_id) && get_item_def(hb[i].item_id).max_durability > 0
-                      ? get_item_def(hb[i].item_id).max_durability
-                      : -1;
+        int dur = -1;
+        if (is_item_id(hb[i].item_id) && get_item_def(hb[i].item_id).max_durability > 0) {
+            const int max_dur = get_item_def(hb[i].item_id).max_durability;
+            dur = hb[i].durability > 0 ? std::clamp(hb[i].durability, 1, max_dur) : max_dur;
+        }
         hotbar_[i] = {hb[i].item_id, std::min(hb[i].count, item_max_stack(hb[i].item_id)), dur};
     }
     for (int i = 0; i < BACKPACK_SIZE; ++i) {
-        int dur = is_item_id(bp[i].item_id) && get_item_def(bp[i].item_id).max_durability > 0
-                      ? get_item_def(bp[i].item_id).max_durability
-                      : -1;
+        int dur = -1;
+        if (is_item_id(bp[i].item_id) && get_item_def(bp[i].item_id).max_durability > 0) {
+            const int max_dur = get_item_def(bp[i].item_id).max_durability;
+            dur = bp[i].durability > 0 ? std::clamp(bp[i].durability, 1, max_dur) : max_dur;
+        }
         backpack_[i] = {bp[i].item_id, std::min(bp[i].count, item_max_stack(bp[i].item_id)), dur};
     }
 }
 
 void Inventory::save_to(WorldSaveService& save) const {
     std::vector<SavedInventorySlot> hb(HOTBAR_SIZE), bp(BACKPACK_SIZE);
-    for (int i = 0; i < HOTBAR_SIZE; ++i) hb[i] = {hotbar_[i].item_id, hotbar_[i].count};
-    for (int i = 0; i < BACKPACK_SIZE; ++i) bp[i] = {backpack_[i].item_id, backpack_[i].count};
+    for (int i = 0; i < HOTBAR_SIZE; ++i) hb[i] = {hotbar_[i].item_id, hotbar_[i].count, hotbar_[i].durability};
+    for (int i = 0; i < BACKPACK_SIZE; ++i) bp[i] = {backpack_[i].item_id, backpack_[i].count, backpack_[i].durability};
     save.save_inventory(hb, bp);
 }
 
@@ -73,8 +77,24 @@ uint16_t Inventory::selected_block_id() const {
     return s.empty() ? 0 : s.item_id;
 }
 
+int Inventory::selected_durability() const {
+    if (selected_hotbar < 0 || selected_hotbar >= HOTBAR_SIZE) return -1;
+    const auto& slot = hotbar_[selected_hotbar];
+    return slot.empty() ? -1 : slot.durability;
+}
+
 bool Inventory::add_item(uint16_t id, int count, int durability) {
     if (id == 0 || count <= 0) return false;
+    const auto hotbar_before = hotbar_;
+    const auto backpack_before = backpack_;
+    if (add_item_count(id, count, durability) == count) return true;
+    hotbar_ = hotbar_before;
+    backpack_ = backpack_before;
+    return false;
+}
+
+int Inventory::add_item_count(uint16_t id, int count, int durability) {
+    if (id == 0 || count <= 0) return 0;
     const int max_st = std::max(1, item_max_stack(id));
     int default_dur = -1;
     if (is_item_id(id) && get_item_def(id).max_durability > 0) {
@@ -110,11 +130,11 @@ bool Inventory::add_item(uint16_t id, int count, int durability) {
         return false;
     };
 
-    if (try_merge(hotbar_)) return true;
-    if (try_merge(backpack_)) return true;
-    if (try_empty(hotbar_)) return true;
-    if (try_empty(backpack_)) return true;
-    return remaining < count;
+    if (try_merge(hotbar_)) return count - remaining;
+    if (try_merge(backpack_)) return count - remaining;
+    if (try_empty(hotbar_)) return count - remaining;
+    if (try_empty(backpack_)) return count - remaining;
+    return count - remaining;
 }
 
 InventorySlot& Inventory::slot_mut(bool is_hotbar, int idx) {
@@ -192,7 +212,7 @@ bool Inventory::damage_selected_tool() {
     auto& s = hotbar_[selected_hotbar];
     if (s.empty() || !is_item_id(s.item_id)) return false;
     const auto& def = get_item_def(s.item_id);
-    if (def.max_durability <= 0) return false;
+    if (def.max_durability <= 0 || def.category == ItemCategory::ARMOR) return false;
     if (s.durability < 0) s.durability = def.max_durability;
     --s.durability;
     if (s.durability <= 0) {
@@ -313,10 +333,6 @@ CraftingResult Inventory::evaluate_crafting(const std::array<InventorySlot, 9>& 
                id == voxel::block_ids::cherry_log || id == voxel::block_ids::palm_log ||
                id == voxel::block_ids::pine_log;
     };
-    auto is_coal_or_fuel = [&](uint16_t id) {
-        return id == item_ids::coal || id == voxel::block_ids::coal_ore || is_plank(id);
-    };
-
     // Compute bounding box of non-empty slots in 3x3
     int min_r = 3, max_r = -1, min_c = 3, max_c = -1;
     int non_empty = 0;
@@ -373,23 +389,6 @@ CraftingResult Inventory::evaluate_crafting(const std::array<InventorySlot, 9>& 
             if (is_plank(a)) return {voxel::block_ids::oak_wood, 3};
             if (a == voxel::block_ids::snow) return {voxel::block_ids::ice, 1};
         }
-    }
-
-    // Shapeless 2-item smelting/cooking (ore/raw + coal/plank)
-    if (non_empty == 2) {
-        uint16_t ids[2]{0, 0};
-        int k = 0;
-        for (const auto& s : grid) if (!s.empty()) ids[k++] = s.item_id;
-        auto pair_match = [&](uint16_t target) {
-            return (ids[0] == target && is_coal_or_fuel(ids[1])) ||
-                   (ids[1] == target && is_coal_or_fuel(ids[0]));
-        };
-        if (pair_match(item_ids::raw_iron) || pair_match(voxel::block_ids::iron_ore)) return {item_ids::iron_ingot, 1};
-        if (pair_match(item_ids::raw_gold) || pair_match(voxel::block_ids::gold_ore)) return {item_ids::gold_ingot, 1};
-        if (pair_match(item_ids::raw_copper) || pair_match(voxel::block_ids::copper_ore)) return {item_ids::copper_ingot, 1};
-        if (pair_match(item_ids::beef_raw)) return {item_ids::beef_cooked, 1};
-        if (pair_match(item_ids::porkchop_raw)) return {item_ids::porkchop_cooked, 1};
-        if (pair_match(item_ids::mutton_raw)) return {item_ids::mutton_cooked, 1};
     }
 
     // Tool & Weapon recipes (using material tiers)
@@ -462,16 +461,24 @@ const std::vector<RecipeInfo>& Inventory::all_recipes() const {
         {item_ids::stone_axe,          1, {{voxel::block_ids::stone, 3}, {item_ids::stick, 2}}},
         {item_ids::stone_shovel,       1, {{voxel::block_ids::stone, 1}, {item_ids::stick, 2}}},
         {item_ids::stone_sword,        1, {{voxel::block_ids::stone, 2}, {item_ids::stick, 1}}},
-        {item_ids::iron_ingot,         1, {{item_ids::raw_iron, 1}, {item_ids::coal, 1}}},
         {item_ids::iron_pickaxe,       1, {{item_ids::iron_ingot, 3}, {item_ids::stick, 2}}},
         {item_ids::iron_axe,           1, {{item_ids::iron_ingot, 3}, {item_ids::stick, 2}}},
         {item_ids::iron_shovel,        1, {{item_ids::iron_ingot, 1}, {item_ids::stick, 2}}},
         {item_ids::iron_sword,         1, {{item_ids::iron_ingot, 2}, {item_ids::stick, 1}}},
         {item_ids::diamond_pickaxe,    1, {{item_ids::diamond, 3}, {item_ids::stick, 2}}},
         {item_ids::diamond_sword,      1, {{item_ids::diamond, 2}, {item_ids::stick, 1}}},
-        {item_ids::beef_cooked,        1, {{item_ids::beef_raw, 1}, {item_ids::coal, 1}}},
-        {item_ids::porkchop_cooked,    1, {{item_ids::porkchop_raw, 1}, {item_ids::coal, 1}}},
-        {item_ids::mutton_cooked,      1, {{item_ids::mutton_raw, 1}, {item_ids::coal, 1}}},
+        {item_ids::leather_helmet,1,{{item_ids::leather,5}}}, {item_ids::leather_chestplate,1,{{item_ids::leather,8}}},
+        {item_ids::leather_leggings,1,{{item_ids::leather,7}}}, {item_ids::leather_boots,1,{{item_ids::leather,4}}},
+        {item_ids::iron_helmet,1,{{item_ids::iron_ingot,5}}}, {item_ids::iron_chestplate,1,{{item_ids::iron_ingot,8}}},
+        {item_ids::iron_leggings,1,{{item_ids::iron_ingot,7}}}, {item_ids::iron_boots,1,{{item_ids::iron_ingot,4}}},
+        {item_ids::diamond_helmet,1,{{item_ids::diamond,5}}}, {item_ids::diamond_chestplate,1,{{item_ids::diamond,8}}},
+        {item_ids::diamond_leggings,1,{{item_ids::diamond,7}}}, {item_ids::diamond_boots,1,{{item_ids::diamond,4}}},
+        {item_ids::mushroom_stew,1,{{voxel::block_ids::mushroom_red,1},{voxel::block_ids::mushroom_brown,1}}},
+        {voxel::block_ids::bed,1,{{item_ids::wool,3},{voxel::block_ids::oak_planks,3}}},
+        {voxel::block_ids::chest,1,{{voxel::block_ids::oak_planks,8}}},
+        {voxel::block_ids::furnace,1,{{voxel::block_ids::stone,8}}},
+        {voxel::block_ids::crafting_table,1,{{voxel::block_ids::oak_planks,4}}},
+        {item_ids::empty_bucket,1,{{item_ids::iron_ingot,3}}},
     };
     return recipes;
 }
@@ -485,10 +492,16 @@ bool Inventory::can_craft_recipe(const RecipeInfo& r) const {
 
 bool Inventory::craft_recipe(const RecipeInfo& r) {
     if (!can_craft_recipe(r)) return false;
+    const auto hotbar_before = hotbar_;
+    const auto backpack_before = backpack_;
     for (const auto& [ing_id, req] : r.ingredients) {
         consume_item(ing_id, req);
     }
-    add_item(r.output_id, r.output_count);
+    if (!add_item(r.output_id, r.output_count)) {
+        hotbar_ = hotbar_before;
+        backpack_ = backpack_before;
+        return false;
+    }
     return true;
 }
 

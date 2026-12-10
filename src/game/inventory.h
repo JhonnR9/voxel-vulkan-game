@@ -54,8 +54,10 @@ public:
 
     int selected_hotbar = 0;
     uint16_t selected_block_id() const;
+    int selected_durability() const;
 
     bool add_item(uint16_t id, int count = 1, int durability = -1);
+    int add_item_count(uint16_t id, int count = 1, int durability = -1);
     void set_slot(bool is_hotbar, int idx, uint16_t id, int count, int durability = -1);
     void swap_or_merge(bool a_hotbar, int a_idx, bool b_hotbar, int b_idx);
     bool quick_move(bool from_hotbar, int idx);

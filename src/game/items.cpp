@@ -18,17 +18,17 @@ const std::vector<ItemDef>& all_items() {
         {item_ids::leather,         "leather",         "Leather",         "leather",         ItemCategory::MATERIAL, 64},
         {item_ids::bone,            "bone",            "Bone",            "bone",            ItemCategory::MATERIAL, 64},
         {item_ids::string,          "string",          "String",          "string",          ItemCategory::MATERIAL, 64},
-        {item_ids::spider_eye,      "spider_eye",      "Spider Eye",      "spider_eye",      ItemCategory::MATERIAL, 64},
+        {item_ids::spider_eye,      "spider_eye",      "Spider Eye",      "spider_eye",      ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 2, -1, 0, 3.2f},
         {item_ids::arrow,           "arrow",           "Arrow",           "arrow",           ItemCategory::MATERIAL, 64},
 
-        {item_ids::apple,           "apple",           "Apple",           "apple",           ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 4},
-        {item_ids::bread,           "bread",           "Bread",           "bread",           ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 5},
-        {item_ids::beef_raw,        "beef_raw",        "Raw Beef",        "beef_raw",        ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 2},
-        {item_ids::beef_cooked,     "beef_cooked",     "Steak",           "beef_cooked",     ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 7},
-        {item_ids::porkchop_raw,    "porkchop_raw",    "Raw Porkchop",    "porkchop_raw",    ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 2},
-        {item_ids::porkchop_cooked, "porkchop_cooked", "Cooked Porkchop", "porkchop_cooked", ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 7},
-        {item_ids::mutton_raw,      "mutton_raw",      "Raw Mutton",      "mutton_raw",      ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 2},
-        {item_ids::mutton_cooked,   "mutton_cooked",   "Cooked Mutton",   "mutton_cooked",   ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 6},
+        {item_ids::apple,           "apple",           "Apple",           "apple",           ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 4, -1, 0, 2.4f},
+        {item_ids::bread,           "bread",           "Bread",           "bread",           ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 5, -1, 0, 6.0f},
+        {item_ids::beef_raw,        "beef_raw",        "Raw Beef",        "beef_raw",        ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 3, -1, 0, 1.8f},
+        {item_ids::beef_cooked,     "beef_cooked",     "Steak",           "beef_cooked",     ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 8, -1, 0, 12.8f},
+        {item_ids::porkchop_raw,    "porkchop_raw",    "Raw Porkchop",    "porkchop_raw",    ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 3, -1, 0, 1.8f},
+        {item_ids::porkchop_cooked, "porkchop_cooked", "Cooked Porkchop", "porkchop_cooked", ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 8, -1, 0, 12.8f},
+        {item_ids::mutton_raw,      "mutton_raw",      "Raw Mutton",      "mutton_raw",      ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 2, -1, 0, 1.2f},
+        {item_ids::mutton_cooked,   "mutton_cooked",   "Cooked Mutton",   "mutton_cooked",   ItemCategory::FOOD,     64, ToolType::NONE, ToolTier::NONE, 1.0f, 1.0f, 0, 6, -1, 0, 9.6f},
 
         {item_ids::wood_pickaxe,    "wood_pickaxe",    "Wooden Pickaxe",  "wood_pickaxe",    ItemCategory::TOOL,   1, ToolType::PICKAXE, ToolTier::WOOD,    2.5f, 2.5f, 60},
         {item_ids::wood_axe,        "wood_axe",        "Wooden Axe",      "wood_axe",        ItemCategory::TOOL,   1, ToolType::AXE,     ToolTier::WOOD,    2.5f, 3.5f, 60},
@@ -49,6 +49,27 @@ const std::vector<ItemDef>& all_items() {
         {item_ids::diamond_axe,     "diamond_axe",     "Diamond Axe",     "diamond_axe",     ItemCategory::TOOL,   1, ToolType::AXE,     ToolTier::DIAMOND, 8.5f, 6.5f, 1562},
         {item_ids::diamond_shovel,  "diamond_shovel",  "Diamond Shovel",  "diamond_shovel",  ItemCategory::TOOL,   1, ToolType::SHOVEL,  ToolTier::DIAMOND, 8.5f, 3.5f, 1562},
         {item_ids::diamond_sword,   "diamond_sword",   "Diamond Sword",   "diamond_sword",   ItemCategory::WEAPON, 1, ToolType::SWORD,   ToolTier::DIAMOND, 1.5f, 8.0f, 1562},
+        {item_ids::leather_helmet,"leather_helmet","Leather Helmet","leather",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,55,0,0,1},
+        {item_ids::leather_chestplate,"leather_chestplate","Leather Chestplate","leather",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,80,0,1,3},
+        {item_ids::leather_leggings,"leather_leggings","Leather Leggings","leather",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,75,0,2,2},
+        {item_ids::leather_boots,"leather_boots","Leather Boots","leather",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,65,0,3,1},
+        {item_ids::iron_helmet,"iron_helmet","Iron Helmet","iron_ingot",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,165,0,0,2},
+        {item_ids::iron_chestplate,"iron_chestplate","Iron Chestplate","iron_ingot",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,240,0,1,6},
+        {item_ids::iron_leggings,"iron_leggings","Iron Leggings","iron_ingot",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,225,0,2,5},
+        {item_ids::iron_boots,"iron_boots","Iron Boots","iron_ingot",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,195,0,3,2},
+        {item_ids::diamond_helmet,"diamond_helmet","Diamond Helmet","diamond",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,363,0,0,3},
+        {item_ids::diamond_chestplate,"diamond_chestplate","Diamond Chestplate","diamond",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,528,0,1,8},
+        {item_ids::diamond_leggings,"diamond_leggings","Diamond Leggings","diamond",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,495,0,2,6},
+        {item_ids::diamond_boots,"diamond_boots","Diamond Boots","diamond",ItemCategory::ARMOR,1,ToolType::NONE,ToolTier::NONE,1,1,429,0,3,3},
+        {item_ids::chicken_raw,"chicken_raw","Raw Chicken","porkchop_raw",ItemCategory::FOOD,64,ToolType::NONE,ToolTier::NONE,1,1,0,2,-1,0,1.2f},
+        {item_ids::chicken_cooked,"chicken_cooked","Cooked Chicken","porkchop_cooked",ItemCategory::FOOD,64,ToolType::NONE,ToolTier::NONE,1,1,0,6,-1,0,7.2f},
+        {item_ids::fish_raw,"fish_raw","Raw Fish","mutton_raw",ItemCategory::FOOD,64,ToolType::NONE,ToolTier::NONE,1,1,0,2,-1,0,0.4f},
+        {item_ids::fish_cooked,"fish_cooked","Cooked Fish","mutton_cooked",ItemCategory::FOOD,64,ToolType::NONE,ToolTier::NONE,1,1,0,5,-1,0,6.0f},
+        {item_ids::mushroom_stew,"mushroom_stew","Mushroom Stew","mutton_cooked",ItemCategory::FOOD,1,ToolType::NONE,ToolTier::NONE,1,1,0,6,-1,0,7.2f},
+        {item_ids::wool,"wool","Wool","mutton_raw",ItemCategory::MATERIAL,64},
+        {item_ids::empty_bucket,"empty_bucket","Bucket","iron_ingot",ItemCategory::MATERIAL,16},
+        {item_ids::water_bucket,"water_bucket","Water Bucket","iron_ingot",ItemCategory::MATERIAL,1},
+        {item_ids::lava_bucket,"lava_bucket","Lava Bucket","iron_ingot",ItemCategory::MATERIAL,1},
     };
     return items;
 }
@@ -70,8 +91,12 @@ std::string item_tooltip(uint16_t id, int durability, const BlockRegistry& reg) 
     if (!is_item_id(id)) return reg.get(id).display_name;
     const auto& def = get_item_def(id);
     std::string tip = def.display_name;
-    if (def.category == ItemCategory::FOOD && def.heal_hp > 0) {
-        tip += " (+" + std::to_string(def.heal_hp) + " HP, RMB to eat)";
+    if (def.category == ItemCategory::FOOD) {
+        tip += def.food_points > 0
+            ? " (+" + std::to_string(def.food_points) + " hunger, RMB to eat)"
+            : " (poisonous, RMB to eat)";
+    } else if (def.category == ItemCategory::ARMOR) {
+        tip += " (" + std::to_string(def.armor_points) + " armor points, RMB to equip)";
     } else if (def.tool_type == ToolType::SWORD) {
         tip += " (" + std::to_string(int(def.attack_damage)) + " DMG)";
     } else if (def.tool_type != ToolType::NONE) {

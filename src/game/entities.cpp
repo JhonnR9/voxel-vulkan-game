@@ -58,9 +58,31 @@ float EntityManager::rand_float() {
 void EntityManager::clear() {
     mobs_.clear();
     projectiles_.clear();
+    dropped_items_.clear();
     passive_spawn_timer_ = 0.0f;
     night_spawn_timer_ = 0.0f;
     region_cooldowns_.clear();
+}
+
+void EntityManager::drop_item(uint16_t id, int count, const Vec3& pos, const Vec3& impulse) {
+    if (id == 0 || count <= 0) return;
+    dropped_items_.push_back({id, count, pos, impulse + Vec3((rand_float()-0.5f)*1.6f, 2.2f+rand_float(), (rand_float()-0.5f)*1.6f)});
+}
+
+bool EntityManager::feed_animal_ray(const Vec3& origin, const Vec3& direction, float range, Inventory& inventory) {
+    const uint16_t food = inventory.selected_block_id();
+    if (!is_item_id(food) || get_item_def(food).category != ItemCategory::FOOD) return false;
+    int best=-1; float best_t=range;
+    for(int i=0;i<int(mobs_.size());++i) {
+        const auto& m=mobs_[size_t(i)];
+        if(m.type!=EntityModelType::PIG && m.type!=EntityModelType::COW && m.type!=EntityModelType::SHEEP) continue;
+        const MobDims d=mob_dims(m.type); float t=0.0f;
+        if(ray_aabb(origin,direction,m.position-Vec3(d.radius,0,d.radius),m.position+Vec3(d.radius,d.height,d.radius),t)&&t<best_t){best=i;best_t=t;}
+    }
+    if(best<0 || mobs_[size_t(best)].love_timer>0.0f || mobs_[size_t(best)].breed_cooldown>0.0f) return false;
+    mobs_[size_t(best)].love_timer=30.0f;
+    inventory.consume_selected_one();
+    return true;
 }
 
 uint64_t EntityManager::region_key(int wx, int wz) {
@@ -174,12 +196,17 @@ std::vector<SavedEntity> EntityManager::export_saved(const Vec3& center, float m
             out.push_back(se);
         }
     }
+    for (const auto& d : dropped_items_) {
+        Vec3 delta=d.position-center;
+        if(glm::dot(delta,delta)<=r2){ SavedEntity se; se.type=0xff; se.position=d.position; se.item_id=d.item_id; se.item_count=uint16_t(std::clamp(d.count,1,65535)); out.push_back(se); }
+    }
     return out;
 }
 
 void EntityManager::import_saved(const std::vector<SavedEntity>& saved, const WorldManager& world, uint32_t seed) {
     mobs_.clear();
     projectiles_.clear();
+    dropped_items_.clear();
     passive_spawn_timer_ = 2.0f;
     night_spawn_timer_ = 1.5f;
     region_cooldowns_.clear();
@@ -187,6 +214,7 @@ void EntityManager::import_saved(const std::vector<SavedEntity>& saved, const Wo
     if (rng_state_ == 0) rng_state_ = 1337u;
 
     for (const auto& se : saved) {
+        if (se.type == 0xff) { if(is_item_id(se.item_id)&&se.item_count>0) dropped_items_.push_back({se.item_id,se.item_count,se.position,Vec3(0.0f)}); continue; }
         if (se.type == 0 || se.type >= static_cast<uint8_t>(EntityModelType::COUNT)) continue;
         MobEntity m;
         m.id = next_mob_id_++;
@@ -314,26 +342,26 @@ bool EntityManager::attack_mob_ray(const Vec3& ray_origin, const Vec3& ray_dir, 
         rand_float();
         switch (m.type) {
             case EntityModelType::PIG:
-                inv.add_item(item_ids::porkchop_raw, n1);
+                drop_item(item_ids::porkchop_raw, n1, m.position);
                 out_msg = "Killed Pig: +" + std::to_string(n1) + " Raw Porkchop";
                 break;
             case EntityModelType::COW:
-                inv.add_item(item_ids::beef_raw, n1);
-                inv.add_item(item_ids::leather, 1);
+                drop_item(item_ids::beef_raw, n1, m.position); drop_item(item_ids::leather, 1, m.position);
                 out_msg = "Killed Cow: +" + std::to_string(n1) + " Raw Beef, +1 Leather";
                 break;
             case EntityModelType::SHEEP:
-                inv.add_item(item_ids::mutton_raw, n1);
-                out_msg = "Killed Sheep: +" + std::to_string(n1) + " Raw Mutton";
+                drop_item(item_ids::mutton_raw, n1, m.position);
+                drop_item(item_ids::wool, 1 + int(rand_float() * 2.0f), m.position);
+                out_msg = "Killed Sheep: +" + std::to_string(n1) + " Raw Mutton, +Wool";
                 break;
             case EntityModelType::SPIDER:
-                inv.add_item(item_ids::string, n1);
-                if (rand_float() < 0.5f) inv.add_item(item_ids::spider_eye, 1);
+                drop_item(item_ids::string, n1, m.position);
+                if (rand_float() < 0.5f) drop_item(item_ids::spider_eye, 1, m.position);
                 out_msg = "Killed Spider: +" + std::to_string(n1) + " String";
                 break;
             case EntityModelType::SKELETON:
-                inv.add_item(item_ids::bone, n1);
-                inv.add_item(item_ids::arrow, 1 + (rng_state_ & 1));
+                drop_item(item_ids::bone, n1, m.position);
+                drop_item(item_ids::arrow, 1 + (rng_state_ & 1), m.position);
                 out_msg = "Killed Skeleton: +" + std::to_string(n1) + " Bone";
                 break;
             default:
@@ -532,10 +560,37 @@ void EntityManager::update_client_interpolation(float dt) {
 }
 
 void EntityManager::update(float dt, float elapsed_time, Player& player, const WorldManager& world,
-                           AudioSystem& audio, bool is_night, bool creative_mode,
+                           AudioSystem& audio, Inventory& inventory, bool is_night, bool creative_mode, int difficulty,
                            const std::vector<NetPlayerState>& remote_players,
                            const std::function<void(uint32_t, int, const Vec3&)>& on_remote_player_damage) {
     const Vec3 player_pos = player.position;
+    for(auto& m:mobs_){m.love_timer=std::max(0.0f,m.love_timer-dt);m.breed_cooldown=std::max(0.0f,m.breed_cooldown-dt);}
+    for(size_t i=0;i<mobs_.size();++i) for(size_t j=i+1;j<mobs_.size();++j){
+        auto& a=mobs_[i]; auto& b=mobs_[j];
+        const bool animal=a.type==EntityModelType::PIG||a.type==EntityModelType::COW||a.type==EntityModelType::SHEEP;
+        if(animal&&a.type==b.type&&a.love_timer>0&&b.love_timer>0&&a.breed_cooldown<=0&&b.breed_cooldown<=0&&glm::length(a.position-b.position)<2.5f){
+            const auto child_type=a.type; const Vec3 child_pos=(a.position+b.position)*0.5f;
+            a.love_timer=b.love_timer=0; a.breed_cooldown=b.breed_cooldown=300.0f;
+            if(mobs_.size()<size_t(MAX_PASSIVE_MOBS+MAX_HOSTILE_MOBS)) spawn_mob_at(child_type,child_pos,world);
+            break;
+        }
+    }
+    for (auto it=dropped_items_.begin(); it!=dropped_items_.end();) {
+        it->velocity.y -= 12.0f*dt; it->position += it->velocity*dt;
+        if (voxel::is_collidable(world.get_block(int(std::floor(it->position.x)),int(std::floor(it->position.y-0.08f)),int(std::floor(it->position.z))))) {
+            it->position.y = std::floor(it->position.y)+1.01f; it->velocity.y=0.0f; it->velocity.x*=0.82f; it->velocity.z*=0.82f;
+        }
+        const Vec3 delta=it->position-player_pos;
+        if (glm::length(delta)<1.25f) {
+            const int added = inventory.add_item_count(it->item_id, it->count);
+            if (added > 0) {
+                it->count -= added;
+                audio.play(SoundEffect::ItemPickup,0.65f);
+                if (it->count <= 0) { it=dropped_items_.erase(it); continue; }
+            }
+        }
+        ++it;
+    }
     auto is_hostile = [](EntityModelType t) {
         return t == EntityModelType::SPIDER || t == EntityModelType::SKELETON;
     };
@@ -549,7 +604,7 @@ void EntityManager::update(float dt, float elapsed_time, Player& player, const W
     // Despawn mobs beyond DESPAWN_RADIUS from ALL players or hostile mobs during daytime
     const float despawn_r2 = DESPAWN_RADIUS * DESPAWN_RADIUS;
     mobs_.erase(std::remove_if(mobs_.begin(), mobs_.end(), [&](const MobEntity& m) {
-        if (!is_night && is_hostile(m.type)) return true;
+        if ((!is_night || difficulty == 0) && is_hostile(m.type)) return true;
         Vec3 d = m.position - player_pos;
         if (glm::dot(d, d) <= despawn_r2) return false;
         for (const auto& rp : remote_players) {
@@ -592,7 +647,7 @@ void EntityManager::update(float dt, float elapsed_time, Player& player, const W
     }
 
     // Hostile spawning at night in 14m..42m ring so monsters actually threaten player
-    if (is_night) {
+    if (is_night && difficulty > 0) {
         night_spawn_timer_ -= dt;
         if (hostile_count < MAX_HOSTILE_MOBS && night_spawn_timer_ <= 0.0f) {
             night_spawn_timer_ = 1.6f;
@@ -656,10 +711,10 @@ void EntityManager::update(float dt, float elapsed_time, Player& player, const W
             if (m.type == EntityModelType::SPIDER) {
                 if (target_dist < 1.85f && m.attack_cooldown <= 0.0f) {
                     Vec3 kb = target_dist > 0.01f ? glm::normalize(to_target) : Vec3(0.0f, 0.0f, 1.0f);
-                    if (target_remote_id == 0) {
-                        player.take_damage(3, kb, audio);
-                    } else if (on_remote_player_damage) {
-                        on_remote_player_damage(target_remote_id, 3, kb);
+                    if (difficulty > 0) {
+                        const int damage = difficulty == 1 ? 1 : difficulty == 2 ? 3 : 5;
+                        if (target_remote_id == 0) player.take_damage(damage, kb, audio);
+                        else if (on_remote_player_damage) on_remote_player_damage(target_remote_id, damage, kb);
                     }
                     m.attack_cooldown = 1.1f;
                 }
@@ -762,12 +817,13 @@ void EntityManager::update(float dt, float elapsed_time, Player& player, const W
 
         if (hit_player) {
             Vec3 kb = glm::length(it->velocity) > 0.01f ? glm::normalize(it->velocity) : Vec3(0, 0, 1);
-            player.take_damage(it->damage, kb, audio);
+            if (difficulty > 0) player.take_damage(difficulty == 1 ? 1 : difficulty == 2 ? it->damage : it->damage + 2, kb, audio);
             it = projectiles_.erase(it);
         } else if (hit_remote_id != 0) {
-            if (on_remote_player_damage) {
+            if (on_remote_player_damage && difficulty > 0) {
                 Vec3 kb = glm::length(it->velocity) > 0.01f ? glm::normalize(it->velocity) : Vec3(0, 0, 1);
-                on_remote_player_damage(hit_remote_id, it->damage, kb);
+                const int dmg = difficulty == 1 ? 1 : difficulty == 2 ? it->damage : it->damage + 2;
+                on_remote_player_damage(hit_remote_id, dmg, kb);
             }
             it = projectiles_.erase(it);
         } else if (hit_world || it->life <= 0.0f) {
