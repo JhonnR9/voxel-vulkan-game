@@ -2,6 +2,11 @@
 build/
 build-*/
 cmake-build-*/
+out/
+Debug/
+Release/
+x64/
+x86/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
@@ -34,6 +39,13 @@ generated/
 # IDE settings
 .idea/
 .vscode/
+.vs/
+*.sln
+*.vcxproj.user
+*.sdf
+*.opensdf
+ipch/
+cmake-build-*/
 *.user
 *.suo
 *.userosscache
@@ -62,5 +74,19 @@ ehthumbs.db
 $RECYCLE.BIN/
 System Volume Information/
 
-# Visual Studio workspace cache
-.vs/
+# Nested repositories and local workspace data
+**/.git/
+*.suo
+*.VC.db
+*.VC.VC.opendb
+*.opendb
+*.pdb
+*.ilk
+*.idb
+*.pch
+*.tlog/
+*.lastbuildstate
+*.recipe
+*.manifest
+*.tmp
+*.temp
