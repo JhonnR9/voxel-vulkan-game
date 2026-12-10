@@ -264,7 +264,7 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     sneaking = (mode == PlayerMode::WALK && input.sneak && !in_water_body);
 
     if (mode == PlayerMode::WALK) {
-        float spd = 4.317f * (sprinting_ ? 1.35f : 1.0f);
+        float spd = sprinting_ ? run_speed : walk_speed;
         if (sneaking) spd *= 0.35f;
         if (in_water_body) spd *= 0.65f;
 
@@ -297,15 +297,15 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             velocity.y = std::max(velocity.y, -4.0f);
             was_falling_ = false;
         } else {
-            velocity.y -= 28.0f * dt;
+            velocity.y -= gravity * dt;
             if (on_ground && input.jump_held) {
-                velocity.y = 8.9f;
+                velocity.y = jump_force;
                 on_ground = false;
             }
             velocity.y = std::max(velocity.y, -50.0f);
         }
     } else {
-        float base = (mode == PlayerMode::FLY) ? 10.9f : 14.0f;
+        float base = (mode == PlayerMode::FLY) ? fly_speed : 14.0f;
         float spd = base * (sprinting_ ? 2.0f : 1.0f);
         float blend = std::min(1.0f, dt * 14.0f);
         velocity.x += (move_dir.x * spd - velocity.x) * blend;

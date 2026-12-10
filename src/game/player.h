@@ -52,6 +52,11 @@ public:
     float underwater_amount = 0.0f;
     float walk_phase = 0.0f;
     float move_speed_norm = 0.0f;
+    float walk_speed = 4.317f;
+    float run_speed = 5.83f;
+    float fly_speed = 10.9f;
+    float jump_force = 8.9f;
+    float gravity = 28.0f;
     float arm_swing = 0.0f;
     float body_yaw = 0.0f;
     RaycastHit target_hit{};

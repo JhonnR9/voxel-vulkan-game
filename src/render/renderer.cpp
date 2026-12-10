@@ -3,6 +3,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <filesystem>
 
 namespace vox {
 namespace {
@@ -29,7 +30,11 @@ bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std
     fsr4_.load_library();
     if (!tex_array_.load(ctx_, assets_dir, *block_reg_)) return false;
     if (!block_icons_.build(ctx_, assets_dir, *block_reg_)) return false;
-    if (!font_.load(ctx_, assets_dir + "/fonts/rainyhearts.ttf", 24.0f)) return false;
+    std::string font_path = assets_dir + "/fonts/rainyhearts.ttf";
+#ifdef _WIN32
+    if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) font_path = "C:/Windows/Fonts/segoeui.ttf";
+#endif
+    if (!font_.load(ctx_, font_path, 24.0f)) return false;
     if (!create_descriptors()) return false;
     if (!create_pipelines(shaders_dir)) return false;
     init_entity_models(assets_dir);

@@ -53,6 +53,8 @@ bool GameSettings::load() {
     master_volume = std::clamp(j.value("master_volume", master_volume), 0.0f, 1.0f);
     music_volume = std::clamp(j.value("music_volume", music_volume), 0.0f, 1.0f);
     sfx_volume = std::clamp(j.value("sfx_volume", sfx_volume), 0.0f, 1.0f);
+    cheats = j.value("cheats", cheats);
+    console_opacity = std::clamp(j.value("console_opacity", console_opacity), 0.1f, 1.0f);
     return true;
 }
 
@@ -77,7 +79,9 @@ bool GameSettings::save() const {
         {"res_index", res_index},
         {"master_volume", master_volume},
         {"music_volume", music_volume},
-        {"sfx_volume", sfx_volume}
+        {"sfx_volume", sfx_volume},
+        {"cheats", cheats},
+        {"console_opacity", console_opacity}
     };
     std::ofstream f(file_path());
     if (!f.is_open()) return false;

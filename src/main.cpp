@@ -20,6 +20,8 @@
 #include <iostream>
 #include <memory>
 #include <random>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -657,6 +659,9 @@ int main(int argc, char** argv) {
     bool rt_shadows = settings.rt_shadows && renderer.rt_supported();
     bool rt_reflections = settings.rt_reflections && renderer.rt_supported();
     bool rt_ao = settings.rt_ao && renderer.rt_supported();
+    bool cheats = settings.cheats;
+    float console_opacity = settings.console_opacity;
+    bool keep_inventory = false;
     bool fullscreen = settings.fullscreen;
     int res_index = settings.res_index;
     float music_volume = settings.music_volume;
@@ -687,6 +692,8 @@ int main(int argc, char** argv) {
         settings.master_volume = audio.master_volume();
         settings.music_volume = music_volume;
         settings.sfx_volume = audio.sfx_volume();
+        settings.cheats = cheats;
+        settings.console_opacity = console_opacity;
         settings.save();
     };
 
@@ -696,6 +703,11 @@ int main(int argc, char** argv) {
     int settings_tab = 1; // 0=Display, 1=Graphics, 2=Audio (matches settings_panel.tscn)
     int active_slider = -1;
     bool mouse_unlocked = false;
+    bool console_open = false;
+    std::string console_input;
+    std::vector<std::string> console_lines;
+    std::vector<std::string> console_history;
+    int console_history_pos = -1;
     bool creative_mode = false;
     vox::CreativeTab creative_tab = vox::CreativeTab::SURVIVAL_INV;
     int creative_scroll = 0;
@@ -827,6 +839,62 @@ int main(int argc, char** argv) {
         }
     };
 
+    auto console_print = [&](const std::string& line) {
+        console_lines.push_back(line);
+        if (console_lines.size() > 32) console_lines.erase(console_lines.begin());
+    };
+    auto run_console_line = [&](std::string line) {
+        if (line.empty()) return;
+        console_print("> " + line);
+        if (line[0] != '/') { console_print("Chat: " + line); return; }
+        std::istringstream in(line.substr(1));
+        std::string cmd, a, b, c;
+        in >> cmd >> a >> b >> c;
+        if (cmd == "help") { for (const char* item : {"/help - list commands", "/clear - clear console", "/time set <0-24|day|night>", "/time speed <n>", "/gamemode <0|1>", "/tgm - toggle game mode", "/seed - show world seed", "/tp <x y z|spawn>", "/world [regenerate]", "/noclip", "/fly", "/kill all", "/player.<walk_speed|run_speed|fly_speed|jump_force|gravity> <n>", "/gamerule keepinventory <true|false>"}) console_print(item); return; }
+        if (cmd == "clear") { console_lines.clear(); return; }
+        if (cmd == "seed") { console_print("Seed: " + std::to_string(active_world_info.seed)); return; }
+        if (cmd == "world") {
+            if (a == "regenerate") {
+                if (!active_save) { console_print("No active world"); return; }
+                const std::string id = active_world_info.id; const int32_t seed = active_world_info.seed;
+                world.stop_world(); vox::WorldSaveService::delete_world(id);
+                active_save = std::make_shared<vox::WorldSaveService>(id);
+                renderer.clear_all_chunks(); world.start_world(seed, active_save); entities.clear(); mobs_spawned = false;
+                player.position = {0.5f, float(world.find_spawn_y(0, 0)), 0.5f}; player.velocity = {0,0,0};
+                console_print("World regenerated with seed " + std::to_string(seed)); return;
+            }
+            console_print("World options: seed=" + std::to_string(active_world_info.seed) + ", mode=" + (creative_mode ? "creative" : "survival") + ", time=" + std::to_string(day_night.hour)); return;
+        }
+        if (cmd == "time" && a == "set") {
+            if (b == "day") day_night.set_hour(10.0f);
+            else if (b == "night") day_night.set_hour(20.0f);
+            else { try { float h = std::stof(b); if (h < 0 || h > 24) throw std::out_of_range("hour"); day_night.set_hour(h); } catch (...) { console_print("Usage: /time set <0-24|day|night>"); return; } }
+            console_print("Time updated"); return;
+        }
+        if (cmd == "time" && a == "speed") { try { float v=std::stof(b); if(v<0.1f||v>100.0f) throw std::out_of_range("speed"); day_night.time_scale=v; console_print("Day/night cycle speed = "+std::to_string(v)); } catch (...) { console_print("Usage: /time speed <0.1-100>"); } return; }
+        if (!cheats) { console_print("Cheats are disabled in Settings."); return; }
+        if (cmd == "gamemode" && (a == "0" || a == "1")) { creative_mode = (a == "1"); active_world_info.creative_mode = creative_mode; player.hp = player.max_hp; player.mode = vox::PlayerMode::WALK; console_print(creative_mode ? "Creative mode" : "Survival mode"); return; }
+        if (cmd == "tgm") { creative_mode = !creative_mode; active_world_info.creative_mode = creative_mode; player.mode = vox::PlayerMode::WALK; console_print(creative_mode ? "Creative mode" : "Survival mode"); return; }
+        if (cmd == "noclip") { player.mode = player.mode == vox::PlayerMode::NOCLIP ? vox::PlayerMode::WALK : vox::PlayerMode::NOCLIP; console_print("Noclip toggled"); return; }
+        if (cmd == "fly") { player.mode = player.mode == vox::PlayerMode::FLY ? vox::PlayerMode::WALK : vox::PlayerMode::FLY; console_print("Fly toggled"); return; }
+        if (cmd == "kill" && a == "all") { entities.kill_all(); console_print("All mobs removed"); return; }
+        if (cmd == "gamerule" && a == "keepinventory" && (b == "true" || b == "false")) { keep_inventory = b == "true"; console_print(std::string("keepinventory = ") + (keep_inventory ? "true" : "false")); return; }
+        if (cmd.rfind("player.", 0) == 0) {
+            float v; try { v = std::stof(a); if (!(v > 0.0f) || v > 100.0f) throw std::out_of_range("value"); }
+            catch (...) { console_print("Provide a positive value up to 100."); return; }
+            if (cmd == "player.walk_speed") player.walk_speed = v;
+            else if (cmd == "player.run_speed") player.run_speed = v;
+            else if (cmd == "player.fly_speed") player.fly_speed = v;
+            else if (cmd == "player.jump_force") player.jump_force = v;
+            else if (cmd == "player.gravity") player.gravity = v;
+            else { console_print("Unknown player property"); return; }
+            console_print(cmd + " = " + std::to_string(v)); return;
+        }
+        if (cmd == "tp" && a == "spawn") { player.position = {0.5f, float(world.find_spawn_y(0, 0)), 0.5f}; player.velocity = {0,0,0}; console_print("Teleported to spawn"); return; }
+        if (cmd == "tp") { float x,y,z; try { x=std::stof(a); y=std::stof(b); std::string zs; in >> zs; z=std::stof(zs); player.position={x,y,z}; player.velocity={0,0,0}; console_print("Teleported"); } catch (...) { console_print("Usage: /tp x y z"); } return; }
+        console_print("Unknown or not yet implemented command: /" + cmd);
+    };
+
     Uint64 last_ticks = SDL_GetTicksNS();
     float elapsed_time = 0.0f;
     float fps_timer = 0.0f;
@@ -918,6 +986,8 @@ int main(int argc, char** argv) {
                     dragging_rmb = false;
                     drag_visited.clear();
                 }
+            } else if (ev.type == SDL_EVENT_TEXT_INPUT && console_open) {
+                console_input += ev.text.text;
             } else if (ev.type == SDL_EVENT_TEXT_INPUT && state == AppState::PLAYING && mouse_unlocked && search_focused) {
                 for (const char* p = ev.text.text; *p; ++p) {
                     if (*p >= 32 && *p < 127 && creative_search.size() < 24) {
@@ -937,6 +1007,17 @@ int main(int argc, char** argv) {
                 }
             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
                 SDL_Keycode key = ev.key.key;
+                if (state == AppState::PLAYING && key == SDLK_SLASH && !console_open) {
+                    console_open = true; console_input.clear(); mouse_unlocked = true; set_relative_mouse(false); SDL_StartTextInput(window); continue;
+                }
+                if (console_open) {
+                    if (key == SDLK_ESCAPE) { console_open = false; mouse_unlocked = false; SDL_StopTextInput(window); set_relative_mouse(true); }
+                    else if (key == SDLK_BACKSPACE && !console_input.empty()) console_input.pop_back();
+                    else if (key == SDLK_UP && !console_history.empty()) { if(console_history_pos<0) console_history_pos=int(console_history.size()); console_history_pos=std::max(0,console_history_pos-1); console_input=console_history[size_t(console_history_pos)]; }
+                    else if (key == SDLK_TAB) { static const std::vector<std::string> suggestions={"/help","/clear","/time set ","/time speed ","/gamemode ","/tgm","/seed","/tp ","/world","/noclip","/fly","/kill all","/player.walk_speed ","/player.run_speed ","/player.fly_speed ","/player.jump_force ","/player.gravity ","/gamerule keepinventory "}; for(const auto& s:suggestions) if(s.rfind(console_input,0)==0){console_input=s;break;} }
+                    else if (key == SDLK_RETURN) { if(!console_input.empty()) console_history.push_back(console_input); run_console_line(console_input); console_input.clear(); console_open=false; mouse_unlocked=false; SDL_StopTextInput(window); set_relative_mouse(true); }
+                    continue;
+                }
                 if (state == AppState::CREATE_WORLD && editing_field != 0) {
                     if (key == SDLK_BACKSPACE) {
                         if (editing_field == 1 && !new_world_name.empty()) new_world_name.pop_back();
@@ -1275,12 +1356,12 @@ int main(int argc, char** argv) {
             renderer.draw_text(mx_in, py + 24.0f, "Settings", {0.95f, 0.96f, 0.98f, 1.0f}, 1.15f);
             renderer.draw_text(mx_in, py + 60.0f, "Changes are saved automatically.", {0.68f, 0.72f, 0.78f, 1.0f}, 0.75f);
 
-            // Tabs: Display | Graphics | Audio
-            const char* tab_names[3] = {"Display", "Graphics", "Audio"};
+            // Tabs: Display | Graphics | Audio | General
+            const char* tab_names[4] = {"Display", "Graphics", "Audio", "General"};
             float tab_y = py + 94.0f;
             float tab_h = 34.0f;
             float tab_w = 116.0f;
-            for (int t = 0; t < 3; ++t) {
+            for (int t = 0; t < 4; ++t) {
                 float tx = mx_in + t * (tab_w + 4.0f);
                 bool active = (settings_tab == t);
                 bool hover = (mx >= tx && mx <= tx + tab_w && my >= tab_y && my <= tab_y + tab_h);
@@ -1520,7 +1601,7 @@ int main(int argc, char** argv) {
                     fog_start_ratio = fs / 100.0f;
                     settings_changed = true;
                 }
-            } else {
+            } else if (settings_tab == 2) {
                 float mv = draw_slider(3, "Master volume", audio.master_volume() * 100.0f, 0.0f, 100.0f, 1.0f,
                                        std::to_string(int(std::round(audio.master_volume() * 100.0f))) + "%");
                 if (std::abs(mv / 100.0f - audio.master_volume()) > 0.001f) {
@@ -1539,6 +1620,11 @@ int main(int argc, char** argv) {
                     audio.set_sfx_volume(sv / 100.0f);
                     settings_changed = true;
                 }
+            } else {
+                if (draw_check("Cheats / comandos", cheats)) { cheats = !cheats; settings_changed = true; }
+                float op = draw_slider(6, "Console opacity", console_opacity * 100.0f, 10.0f, 100.0f, 5.0f,
+                                       std::to_string(int(std::round(console_opacity * 100.0f))) + "%");
+                if (std::abs(op / 100.0f - console_opacity) > 0.001f) { console_opacity = op / 100.0f; settings_changed = true; }
             }
 
             if (settings_changed) {
@@ -1674,15 +1760,14 @@ int main(int argc, char** argv) {
                     // Survival Health Bar above hotbar
                     if (!creative_mode) {
                         float hp_y = hb_y - 26.0f;
+                        static constexpr const char* heart[6] = {"0110110", "1111111", "1111111", "0111110", "0011100", "0001000"};
                         for (int h = 0; h < 10; ++h) {
                             float hx = hb_x + 8.0f + h * 18.0f;
                             int seg = player.hp - h * 2;
-                            renderer.draw_rect(hx, hp_y, 14.0f, 12.0f, {0.10f, 0.08f, 0.10f, 0.88f});
-                            renderer.draw_rect_outline(hx, hp_y, 14.0f, 12.0f, 1.0f, {0.35f, 0.15f, 0.18f, 0.9f});
-                            if (seg >= 2) {
-                                renderer.draw_rect(hx + 2.0f, hp_y + 2.0f, 10.0f, 8.0f, {0.92f, 0.18f, 0.22f, 1.0f});
-                            } else if (seg == 1) {
-                                renderer.draw_rect(hx + 2.0f, hp_y + 2.0f, 5.0f, 8.0f, {0.92f, 0.18f, 0.22f, 1.0f});
+                            for (int yy=0; yy<6; ++yy) for (int xx=0; xx<7; ++xx) if (heart[yy][xx]=='1') {
+                                const bool filled = seg >= 2 || (seg == 1 && xx < 4);
+                                renderer.draw_rect(hx + xx*2.0f, hp_y + yy*2.0f, 2.0f, 2.0f,
+                                    filled ? vox::Vec4(0.95f,0.16f,0.24f,1.0f) : vox::Vec4(0.19f,0.12f,0.15f,0.95f));
                             }
                         }
                         char hp_buf[32];
@@ -1717,6 +1802,7 @@ int main(int argc, char** argv) {
                     draw_button(renderer, respawn_btn, mx, my);
                     if (lmb_clicked && respawn_btn.contains(mx, my)) {
                         int sy = world.find_spawn_y(0, 0);
+                        if (!keep_inventory) inventory.clear_all();
                         player.respawn({0.5f, float(sy), 0.5f}, audio);
                         mouse_unlocked = false;
                         set_relative_mouse(true);
@@ -2155,6 +2241,20 @@ int main(int argc, char** argv) {
                 }
             }
 
+            if (console_open) {
+                const float panel_h = std::min(sh * 0.62f, 430.0f);
+                const float panel_y = sh - panel_h;
+                renderer.draw_rect(0, panel_y, sw, panel_h, {0.015f, 0.02f, 0.03f, console_opacity});
+                renderer.draw_rect(0, panel_y, sw, 2.0f, {0.30f, 0.72f, 0.92f, 0.95f});
+                renderer.draw_text(16.0f, panel_y + 10.0f, "Console  |  Tab autocomplete  |  Up history  |  Esc closes", {0.72f, 0.88f, 1.0f, 1.0f}, 0.9f);
+                float ty = panel_y + 40.0f;
+                const size_t visible = size_t(std::max(1.0f, (panel_h - 82.0f) / 20.0f));
+                const size_t first = console_lines.size() > visible ? console_lines.size() - visible : 0;
+                for (size_t i = first; i < console_lines.size(); ++i, ty += 20.0f)
+                    renderer.draw_text(16.0f, ty, console_lines[i], {0.96f, 0.97f, 0.98f, 1.0f}, 0.9f);
+                renderer.draw_rect(10.0f, sh - 34.0f, sw - 20.0f, 26.0f, {0.08f, 0.10f, 0.13f, 0.96f});
+                renderer.draw_text(18.0f, sh - 30.0f, "> " + console_input + "_", {1.0f, 1.0f, 1.0f, 1.0f}, 0.95f);
+            }
             if (state == AppState::PAUSED) {
                 renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.65f});
                 float bw = 260.0f, bh = 46.0f, bx = (sw - bw) * 0.5f, by = sh * 0.36f;

@@ -66,6 +66,7 @@ public:
                             std::vector<EntityPose>& out_poses) const;
 
     size_t mob_count() const { return mobs_.size(); }
+    void kill_all() { mobs_.clear(); projectiles_.clear(); }
 
 private:
     std::vector<MobEntity> mobs_;

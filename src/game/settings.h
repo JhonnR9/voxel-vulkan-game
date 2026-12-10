@@ -26,6 +26,8 @@ struct GameSettings {
     float master_volume = 1.0f;
     float music_volume = 1.0f;
     float sfx_volume = 1.0f;
+    bool cheats = false;
+    float console_opacity = 0.5f;
 
     static std::string file_path();
     bool load();
