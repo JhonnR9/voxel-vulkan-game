@@ -22,7 +22,15 @@ enum class FSRMode : int {
     Quality = 2,          // 0.67x
     Balanced = 3,         // 0.59x
     Performance = 4,      // 0.50x
-    UltraPerformance = 5  // 0.33x
+    UltraPerformance = 5, // 0.33x
+    DLAA = 6
+};
+
+enum class AAMode : int {
+    Off = 0,
+    FSR3 = 1,
+    FSR4 = 2,
+    DLSS = 3
 };
 
 inline float fsr_render_scale(FSRMode m) {
@@ -79,6 +87,7 @@ struct FrameRenderParams {
     bool render_world = true;
     bool shadows_enabled = true;
     FSRMode fsr_mode = FSRMode::Off;
+    AAMode aa_mode = AAMode::Off;
     bool use_fsr4 = false;
     bool frame_gen = false;
     float delta_time = 0.016f;
@@ -97,6 +106,7 @@ struct FrameRenderParams {
 
 class Renderer {
 public:
+    bool prepare_vulkan() { return ctx_.prepare_vulkan(); }
     bool init(SDL_Window* window, const std::string& assets_dir, const std::string& shaders_dir,
               std::shared_ptr<const BlockRegistry> block_reg, bool vsync = true);
     void shutdown();
@@ -105,6 +115,8 @@ public:
     bool vsync_enabled() const { return ctx_.vsync_enabled(); }
     bool rt_supported() const { return ctx_.rt_supported; }
     bool fsr4_available() const { return fsr4_.is_loaded() && ctx_.fsr4_vk_caps_ok; }
+    bool dlss_available() const { return ctx_.dlss.available(); }
+    std::string dlss_status() const { return ctx_.dlss.status(); }
     void on_window_resized() { ctx_.framebuffer_resized = true; }
 
     uint32_t screen_width() const { return ctx_.swapchain_extent.width; }
@@ -274,6 +286,7 @@ private:
     bool has_prev_vp_ = false;
     bool has_fg_prev_ = false;
     FSRMode last_fsr_mode_ = FSRMode::Off;
+    AAMode last_aa_mode_ = AAMode::Off;
 
     VkAccelerationStructureKHR tlas_ = VK_NULL_HANDLE;
     VkBufferAlloc tlas_buf_;

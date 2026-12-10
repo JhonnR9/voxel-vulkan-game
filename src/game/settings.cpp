@@ -34,8 +34,16 @@ bool GameSettings::load() {
     vsync = j.value("vsync", vsync);
     max_fps = std::clamp(j.value("max_fps", max_fps), 0, 240);
     shadows_enabled = j.value("shadows_enabled", shadows_enabled);
-    fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 5);
+    fsr_mode = std::clamp(j.value("fsr_mode", fsr_mode), 0, 6);
     use_fsr4 = j.value("use_fsr4", use_fsr4);
+    fsr_level = std::clamp(j.value("fsr_level", fsr_mode == static_cast<int>(FSRMode::DLAA) ? static_cast<int>(FSRMode::NativeAA) : fsr_mode), 1, 5);
+    if (j.contains("aa_mode")) {
+        aa_mode = std::clamp(j.value("aa_mode", aa_mode), 0, 3);
+    } else {
+        aa_mode = fsr_mode == static_cast<int>(FSRMode::DLAA) ? static_cast<int>(AAMode::DLSS)
+                 : use_fsr4 ? static_cast<int>(AAMode::FSR4)
+                 : static_cast<int>(AAMode::FSR3);
+    }
     frame_gen = j.value("frame_gen", frame_gen);
     rt_shadows = j.value("rt_shadows", rt_shadows);
     rt_reflections = j.value("rt_reflections", rt_reflections);
@@ -58,6 +66,8 @@ bool GameSettings::save() const {
         {"max_fps", max_fps},
         {"shadows_enabled", shadows_enabled},
         {"fsr_mode", fsr_mode},
+        {"fsr_level", fsr_level},
+        {"aa_mode", aa_mode},
         {"use_fsr4", use_fsr4},
         {"frame_gen", frame_gen},
         {"rt_shadows", rt_shadows},

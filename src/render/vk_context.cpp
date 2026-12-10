@@ -6,53 +6,94 @@
 
 namespace vox {
 
+bool VkContext::prepare_vulkan() {
+    if (!dlss.initialize_before_vulkan()) {
+        dlss.unload_vulkan_library();
+        return false;
+    }
+    return true;
+}
+
 bool VkContext::init(SDL_Window* win, bool vsync) {
     window = win;
     vsync_ = vsync;
-    if (!create_instance()) return false;
+    if (!prepare_vulkan()) return false;
+    auto fail_initialization = [this]() {
+        shutdown();
+        return false;
+    };
+    if (!create_instance()) return fail_initialization();
+    dlss.after_instance(instance);
     if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface)) {
         std::cerr << "SDL_Vulkan_CreateSurface failed: " << SDL_GetError() << "\n";
-        return false;
+        return fail_initialization();
     }
-    if (!pick_physical_device()) return false;
-    if (!create_logical_device()) return false;
-    if (!create_command_pool()) return false;
-    if (!create_render_passes()) return false;
-    if (!create_swapchain_resources()) return false;
-    if (!create_sync_objects()) return false;
+    if (!pick_physical_device()) return fail_initialization();
+    if (!create_logical_device()) return fail_initialization();
+    if (!create_command_pool()) return fail_initialization();
+    if (!create_render_passes()) return fail_initialization();
+    if (!create_swapchain_resources()) return fail_initialization();
+    if (!create_sync_objects()) return fail_initialization();
     return true;
 }
 
 void VkContext::shutdown() {
-    if (device != VK_NULL_HANDLE) vkDeviceWaitIdle(device);
+    if (device != VK_NULL_HANDLE) dlss.wait_idle(device);
 
     destroy_swapchain_resources();
+    if (surface != VK_NULL_HANDLE) {
+        SDL_Vulkan_DestroySurface(instance, surface, nullptr);
+        surface = VK_NULL_HANDLE;
+    }
 
     for (size_t i = 0; i < image_available_sems.size(); ++i) {
-        vkDestroySemaphore(device, image_available_sems[i], nullptr);
-        vkDestroySemaphore(device, render_finished_sems[i], nullptr);
-        vkDestroySemaphore(device, fg_image_available_sems[i], nullptr);
-        vkDestroySemaphore(device, fg_render_finished_sems[i], nullptr);
-        vkDestroyFence(device, in_flight_fences[i], nullptr);
+        if (image_available_sems[i] != VK_NULL_HANDLE) vkDestroySemaphore(device, image_available_sems[i], nullptr);
+        if (render_finished_sems[i] != VK_NULL_HANDLE) vkDestroySemaphore(device, render_finished_sems[i], nullptr);
+        if (fg_image_available_sems[i] != VK_NULL_HANDLE) vkDestroySemaphore(device, fg_image_available_sems[i], nullptr);
+        if (fg_render_finished_sems[i] != VK_NULL_HANDLE) vkDestroySemaphore(device, fg_render_finished_sems[i], nullptr);
+        if (in_flight_fences[i] != VK_NULL_HANDLE) vkDestroyFence(device, in_flight_fences[i], nullptr);
     }
+    image_available_sems.clear();
+    render_finished_sems.clear();
+    fg_image_available_sems.clear();
+    fg_render_finished_sems.clear();
+    in_flight_fences.clear();
     if (scene_sampler != VK_NULL_HANDLE) vkDestroySampler(device, scene_sampler, nullptr);
+    scene_sampler = VK_NULL_HANDLE;
     if (shadow_sampler != VK_NULL_HANDLE) vkDestroySampler(device, shadow_sampler, nullptr);
+    shadow_sampler = VK_NULL_HANDLE;
     if (shadow_framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device, shadow_framebuffer, nullptr);
+    shadow_framebuffer = VK_NULL_HANDLE;
     if (shadow_depth.view != VK_NULL_HANDLE) vkDestroyImageView(device, shadow_depth.view, nullptr);
     if (shadow_depth.image != VK_NULL_HANDLE) vkDestroyImage(device, shadow_depth.image, nullptr);
     if (shadow_depth.memory != VK_NULL_HANDLE) vkFreeMemory(device, shadow_depth.memory, nullptr);
+    shadow_depth = {};
     for (auto& slab : slabs_) {
         if (slab.memory != VK_NULL_HANDLE) vkFreeMemory(device, slab.memory, nullptr);
     }
     slabs_.clear();
     if (shadow_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, shadow_render_pass, nullptr);
+    shadow_render_pass = VK_NULL_HANDLE;
     if (scene_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, scene_render_pass, nullptr);
+    scene_render_pass = VK_NULL_HANDLE;
     if (upscaled_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, upscaled_render_pass, nullptr);
+    upscaled_render_pass = VK_NULL_HANDLE;
     if (swapchain_render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, swapchain_render_pass, nullptr);
+    swapchain_render_pass = VK_NULL_HANDLE;
     if (command_pool != VK_NULL_HANDLE) vkDestroyCommandPool(device, command_pool, nullptr);
+    command_pool = VK_NULL_HANDLE;
+    dlss.shutdown_before_device();
     if (device != VK_NULL_HANDLE) vkDestroyDevice(device, nullptr);
-    if (surface != VK_NULL_HANDLE) SDL_Vulkan_DestroySurface(instance, surface, nullptr);
+    device = VK_NULL_HANDLE;
     if (instance != VK_NULL_HANDLE) vkDestroyInstance(instance, nullptr);
+    instance = VK_NULL_HANDLE;
+    physical_device = VK_NULL_HANDLE;
+    graphics_queue = VK_NULL_HANDLE;
+    present_queue = VK_NULL_HANDLE;
+    command_buffers.clear();
+    fg_command_buffers.clear();
+    present_command_buffers.clear();
+    dlss.unload_vulkan_library();
 }
 
 bool VkContext::create_instance() {
@@ -74,7 +115,7 @@ bool VkContext::create_instance() {
     ci.enabledExtensionCount = static_cast<uint32_t>(exts.size());
     ci.ppEnabledExtensionNames = exts.data();
 
-    if (vkCreateInstance(&ci, nullptr, &instance) != VK_SUCCESS) {
+    if (dlss.create_instance(&ci, nullptr, &instance) != VK_SUCCESS) {
         std::cerr << "vkCreateInstance failed\n";
         return false;
     }
@@ -90,6 +131,9 @@ bool VkContext::pick_physical_device() {
     }
     std::vector<VkPhysicalDevice> devs(count);
     vkEnumeratePhysicalDevices(instance, &count, devs.data());
+    VkPhysicalDevice fallback_device = VK_NULL_HANDLE;
+    uint32_t fallback_graphics_family = 0;
+    uint32_t fallback_present_family = 0;
 
     for (auto dev : devs) {
         uint32_t qcount = 0;
@@ -106,17 +150,32 @@ bool VkContext::pick_physical_device() {
             if (g >= 0 && p >= 0) break;
         }
         if (g >= 0 && p >= 0) {
-            physical_device = dev;
-            graphics_family = uint32_t(g);
-            present_family = uint32_t(p);
-            VkPhysicalDeviceProperties props{};
-            vkGetPhysicalDeviceProperties(dev, &props);
-            std::cout << "Vulkan GPU: " << props.deviceName << "\n";
-            return true;
+            if (fallback_device == VK_NULL_HANDLE) {
+                fallback_device = dev;
+                fallback_graphics_family = uint32_t(g);
+                fallback_present_family = uint32_t(p);
+            }
+            if (dlss.supports_device(dev)) {
+                physical_device = dev;
+                graphics_family = uint32_t(g);
+                present_family = uint32_t(p);
+                break;
+            }
         }
     }
-    std::cerr << "No suitable Vulkan GPU found\n";
-    return false;
+    if (physical_device == VK_NULL_HANDLE) {
+        physical_device = fallback_device;
+        graphics_family = fallback_graphics_family;
+        present_family = fallback_present_family;
+    }
+    if (physical_device == VK_NULL_HANDLE) {
+        std::cerr << "No suitable Vulkan GPU found\n";
+        return false;
+    }
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(physical_device, &props);
+    std::cout << "Vulkan GPU: " << props.deviceName << "\n";
+    return true;
 }
 
 bool VkContext::create_logical_device() {
@@ -139,6 +198,11 @@ bool VkContext::create_logical_device() {
     const bool has_desc_buf = has_ext(VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME);
     const bool has_coop_mat = has_ext(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
     const bool has_float8 = has_ext(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+    const bool has_nvx_binary_import = has_ext(VK_NVX_BINARY_IMPORT_EXTENSION_NAME);
+    const bool has_nvx_image_view_handle = has_ext(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME);
+    const bool has_ext_buffer_address = has_ext(VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+    const bool has_timeline_semaphore = has_ext(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+    const bool has_push_descriptor = has_ext(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
 
     std::set<uint32_t> families = {graphics_family, present_family};
     std::vector<VkDeviceQueueCreateInfo> qcis;
@@ -164,6 +228,11 @@ bool VkContext::create_logical_device() {
     if (rt_supported) features.shaderInt64 = VK_TRUE;
 
     std::vector<const char*> dev_exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    if (has_nvx_binary_import) dev_exts.push_back(VK_NVX_BINARY_IMPORT_EXTENSION_NAME);
+    if (has_nvx_image_view_handle) dev_exts.push_back(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME);
+    if (has_ext_buffer_address) dev_exts.push_back(VK_EXT_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+    if (has_timeline_semaphore) dev_exts.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+    if (has_push_descriptor) dev_exts.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
 
     // Query supported 1.2 / 1.3 / ext features cleanly
     VkPhysicalDeviceVulkan12Features vk12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
@@ -210,20 +279,26 @@ bool VkContext::create_logical_device() {
         rt_supported = false;
     }
 
+    VkPhysicalDeviceFeatures2 enabled_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+    enabled_features.features = features;
+    enabled_features.pNext = &vk12;
+
     VkDeviceCreateInfo dci{};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    dci.pNext = &vk12;
+    dci.pNext = &enabled_features;
     dci.queueCreateInfoCount = static_cast<uint32_t>(qcis.size());
     dci.pQueueCreateInfos = qcis.data();
     dci.enabledExtensionCount = static_cast<uint32_t>(dev_exts.size());
     dci.ppEnabledExtensionNames = dev_exts.data();
-    dci.pEnabledFeatures = &features;
+    dci.pEnabledFeatures = nullptr;
 
-    if (vkCreateDevice(physical_device, &dci, nullptr, &device) != VK_SUCCESS) {
+    if (dlss.create_device(physical_device, &dci, nullptr, &device) != VK_SUCCESS) {
         std::cerr << "vkCreateDevice failed\n";
         return false;
     }
     vkGetDeviceQueue(device, graphics_family, 0, &graphics_queue);
+    dlss.after_device(device, physical_device, graphics_family);
+    if (!dlss.status().empty()) std::cerr << "DLAA backend: " << dlss.status() << '\n';
     vkGetDeviceQueue(device, present_family, 0, &present_queue);
 
     if (rt_supported) {
@@ -588,12 +663,12 @@ bool VkContext::create_swapchain_resources() {
     sci.presentMode = present_mode;
     sci.clipped = VK_TRUE;
 
-    if (vkCreateSwapchainKHR(device, &sci, nullptr, &swapchain) != VK_SUCCESS) return false;
+    if (dlss.create_swapchain(device, &sci, nullptr, &swapchain) != VK_SUCCESS) return false;
 
     uint32_t count = 0;
-    vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr);
+    dlss.get_swapchain_images(device, swapchain, &count, nullptr);
     swapchain_images.resize(count);
-    vkGetSwapchainImagesKHR(device, swapchain, &count, swapchain_images.data());
+    dlss.get_swapchain_images(device, swapchain, &count, swapchain_images.data());
 
     swapchain_views.resize(count);
     swapchain_framebuffers.resize(count);
@@ -676,6 +751,7 @@ bool VkContext::create_swapchain_resources() {
 
     transition_image_layout(history_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
     transition_image_layout(fg_prev_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
+    transition_image_layout(upscaled_color.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
     {
         VkCommandBuffer cmd = begin_single_time_commands();
         VkClearColorValue zero_col{{0.0f, 0.0f, 0.0f, 1.0f}};
@@ -738,7 +814,7 @@ void VkContext::destroy_swapchain_resources() {
     swapchain_framebuffers.clear();
     swapchain_views.clear();
     if (swapchain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(device, swapchain, nullptr);
+        dlss.destroy_swapchain(device, swapchain, nullptr);
         swapchain = VK_NULL_HANDLE;
     }
 }
@@ -748,7 +824,7 @@ void VkContext::recreate_swapchain(bool vsync) {
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     if (w == 0 || h == 0) return;
-    vkDeviceWaitIdle(device);
+    dlss.wait_idle(device);
     destroy_swapchain_resources();
     create_swapchain_resources();
 }

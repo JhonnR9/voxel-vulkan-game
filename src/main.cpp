@@ -589,12 +589,20 @@ int main(int argc, char** argv) {
     vox::GameSettings settings;
     settings.load();
 
+    vox::Renderer renderer;
+    if (!renderer.prepare_vulkan()) {
+        std::cerr << "Vulkan library initialization failed\n";
+        SDL_Quit();
+        return 1;
+    }
+
     SDL_Window* window = SDL_CreateWindow(
         "VoxelGames (C++20 / SDL3 / Vulkan)",
         1280, 720,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
     if (!window) {
         std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        renderer.shutdown();
         SDL_Quit();
         return 1;
     }
@@ -606,9 +614,9 @@ int main(int argc, char** argv) {
         SDL_SetWindowSize(window, resolutions[settings.res_index].first, resolutions[settings.res_index].second);
     }
 
-    vox::Renderer renderer;
     if (!renderer.init(window, assets_dir, shaders_dir, block_reg, settings.vsync)) {
         std::cerr << "Renderer init failed\n";
+        renderer.shutdown();
         SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
@@ -637,8 +645,14 @@ int main(int argc, char** argv) {
     bool vsync = settings.vsync;
     int max_fps = settings.max_fps;
     bool shadows_enabled = settings.shadows_enabled && !(settings.rt_shadows && renderer.rt_supported());
-    vox::FSRMode fsr_mode = static_cast<vox::FSRMode>(settings.fsr_mode);
-    bool use_fsr4 = settings.use_fsr4 && renderer.fsr4_available();
+    vox::AAMode aa_mode = static_cast<vox::AAMode>(settings.aa_mode);
+    vox::FSRMode fsr_level = static_cast<vox::FSRMode>(std::clamp(settings.fsr_level, 1, 5));
+    if (aa_mode == vox::AAMode::DLSS && !renderer.dlss_available()) aa_mode = vox::AAMode::FSR3;
+    if (aa_mode == vox::AAMode::FSR4 && !renderer.fsr4_available()) aa_mode = vox::AAMode::FSR3;
+    vox::FSRMode fsr_mode = aa_mode == vox::AAMode::Off ? vox::FSRMode::Off
+                          : aa_mode == vox::AAMode::DLSS && fsr_level == vox::FSRMode::NativeAA ? vox::FSRMode::DLAA
+                          : fsr_level;
+    bool use_fsr4 = aa_mode == vox::AAMode::FSR4;
     bool frame_gen = settings.frame_gen;
     bool rt_shadows = settings.rt_shadows && renderer.rt_supported();
     bool rt_reflections = settings.rt_reflections && renderer.rt_supported();
@@ -661,6 +675,8 @@ int main(int argc, char** argv) {
         settings.max_fps = max_fps;
         settings.shadows_enabled = shadows_enabled;
         settings.fsr_mode = int(fsr_mode);
+        settings.fsr_level = int(fsr_level);
+        settings.aa_mode = int(aa_mode);
         settings.use_fsr4 = use_fsr4;
         settings.frame_gen = frame_gen;
         settings.rt_shadows = rt_shadows;
@@ -1389,24 +1405,68 @@ int main(int argc, char** argv) {
                     settings_changed = true;
                 }
             } else if (settings_tab == 1) {
-                const char* fsr_names[6] = {
-                    "Off (Native 100%)",
-                    "Native AA (100%)",
+                const bool has_dlss = renderer.dlss_available();
+                const bool has_fsr4 = renderer.fsr4_available();
+
+                std::vector<vox::AAMode> aa_options{vox::AAMode::Off, vox::AAMode::FSR3};
+                if (has_fsr4) aa_options.push_back(vox::AAMode::FSR4);
+                if (has_dlss) aa_options.push_back(vox::AAMode::DLSS);
+
+                auto aa_name = [](vox::AAMode mode) -> const char* {
+                    switch (mode) {
+                        case vox::AAMode::Off: return "Desativado";
+                        case vox::AAMode::FSR3: return "FSR 3 / TAAU";
+                        case vox::AAMode::FSR4: return "FSR 4.1 (Vulkan ML)";
+                        case vox::AAMode::DLSS: return "NVIDIA DLSS / DLAA";
+                    }
+                    return "Desativado";
+                };
+                if (draw_option("Antisserrilhamento", aa_name(aa_mode))) {
+                    auto it = std::find(aa_options.begin(), aa_options.end(), aa_mode);
+                    const size_t next = it == aa_options.end() ? 0 : (std::distance(aa_options.begin(), it) + 1) % aa_options.size();
+                    aa_mode = aa_options[next];
+                    if (aa_mode == vox::AAMode::FSR4) use_fsr4 = true;
+                    if (aa_mode == vox::AAMode::FSR3 || aa_mode == vox::AAMode::Off) use_fsr4 = false;
+                    if (aa_mode == vox::AAMode::Off) fsr_mode = vox::FSRMode::Off;
+                    else if (aa_mode == vox::AAMode::DLSS && fsr_level == vox::FSRMode::NativeAA) fsr_mode = vox::FSRMode::DLAA;
+                    else fsr_mode = fsr_level;
+                    settings_changed = true;
+                }
+
+                const char* level_names_fsr[] = {
+                    "Nativo (100%)",
                     "Quality (67%)",
                     "Balanced (59%)",
                     "Performance (50%)",
                     "Ultra Performance (33%)"
                 };
-                if (draw_option("Upscaling / AA", fsr_names[int(fsr_mode)])) {
-                    fsr_mode = static_cast<vox::FSRMode>((int(fsr_mode) + 1) % 6);
+                const char* level_names_dlss[] = {
+                    "DLAA (100%)",
+                    "Quality (67%)",
+                    "Balanced (59%)",
+                    "Performance (50%)",
+                    "Ultra Performance (33%)"
+                };
+                const char* const* level_names = aa_mode == vox::AAMode::DLSS ? level_names_dlss : level_names_fsr;
+                if (draw_option("Nivel do upscaling",
+                                aa_mode == vox::AAMode::Off ? "Não utilizado"
+                                : level_names[std::clamp(int(fsr_level) - 1, 0, 4)],
+                                aa_mode != vox::AAMode::Off)) {
+                    const int next_level = (std::clamp(int(fsr_level), 1, 5) % 5) + 1;
+                    fsr_level = static_cast<vox::FSRMode>(next_level);
+                    if (aa_mode == vox::AAMode::DLSS && fsr_level == vox::FSRMode::NativeAA) fsr_mode = vox::FSRMode::DLAA;
+                    else if (aa_mode != vox::AAMode::Off) fsr_mode = fsr_level;
                     settings_changed = true;
                 }
-                const bool has_fsr4 = renderer.fsr4_available();
-                if (draw_option("Upscaler Backend",
-                                (use_fsr4 && has_fsr4) ? "FSR 4.1.1 (Vulkan ML)" : "Built-in TAAU (FSR 3)",
-                                has_fsr4)) {
-                    use_fsr4 = !use_fsr4;
-                    settings_changed = true;
+
+                if (!has_dlss) {
+                    const std::string dlss_status = renderer.dlss_status();
+                    const std::string dlss_ui_status = dlss_status.find("ARM64") != std::string::npos
+                        ? "ARM64 DLLs; x64 needed"
+                        : dlss_status.find("runtime not found") != std::string::npos
+                            ? "Streamline runtime not found"
+                            : "Unavailable (see startup log)";
+                    draw_option("NVIDIA DLSS", dlss_ui_status, false);
                 }
                 if (draw_check("Frame Generation (2x)", frame_gen, true, "Off")) {
                     frame_gen = !frame_gen;
@@ -2149,6 +2209,7 @@ int main(int argc, char** argv) {
         fp.render_world = true;
         fp.shadows_enabled = shadows_enabled;
         fp.fsr_mode = fsr_mode;
+        fp.aa_mode = aa_mode;
         fp.use_fsr4 = use_fsr4;
         fp.frame_gen = frame_gen;
         fp.delta_time = dt;

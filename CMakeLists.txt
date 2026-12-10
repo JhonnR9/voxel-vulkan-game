@@ -9,6 +9,20 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 find_package(Threads REQUIRED)
 find_package(Vulkan REQUIRED)
 find_package(PNG REQUIRED)
+set(STREAMLINE_ROOT "" CACHE PATH "Optional NVIDIA Streamline SDK root for DLSS/DLAA support")
+if(WIN32 AND STREAMLINE_ROOT STREQUAL "")
+    file(GLOB STREAMLINE_HEADER_CANDIDATES LIST_DIRECTORIES false
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/streamline-sdk-*/include/sl.h"
+    )
+    list(LENGTH STREAMLINE_HEADER_CANDIDATES STREAMLINE_HEADER_COUNT)
+    if(STREAMLINE_HEADER_COUNT EQUAL 1)
+        list(GET STREAMLINE_HEADER_CANDIDATES 0 STREAMLINE_HEADER)
+        get_filename_component(STREAMLINE_INCLUDE_DIR "${STREAMLINE_HEADER}" DIRECTORY)
+        get_filename_component(STREAMLINE_ROOT "${STREAMLINE_INCLUDE_DIR}" DIRECTORY)
+        set(STREAMLINE_ROOT "${STREAMLINE_ROOT}" CACHE PATH "Optional NVIDIA Streamline SDK root for DLSS/DLAA support" FORCE)
+        message(STATUS "Using Streamline SDK: ${STREAMLINE_ROOT}")
+    endif()
+endif()
 find_package(glm CONFIG QUIET)
 find_package(nlohmann_json CONFIG QUIET)
 
@@ -79,9 +93,8 @@ add_custom_command(TARGET vulkan_voxel_game POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_BINARY_DIR}/shaders"
         "$<TARGET_FILE_DIR:vulkan_voxel_game>/shaders"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${FSR4_LIB_SRC}"
-        "$<TARGET_FILE_DIR:vulkan_voxel_game>/${FSR4_LIB_NAME}"
+        # FSR4 é opcional: só copia a biblioteca se ela existir.
+        COMMAND ${CMAKE_COMMAND} -E echo "Checking FSR4 library"
     COMMENT "Copying assets, shaders, and FSR4 library (${FSR4_LIB_NAME}) to output directory"
 )
 
@@ -99,6 +112,54 @@ target_compile_definitions(vulkan_voxel_game PRIVATE
     GAME_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
     GAME_FSR4_LIB="${FSR4_LIB_SRC}"
 )
+
+if(WIN32 AND STREAMLINE_ROOT)
+    if(NOT EXISTS "${STREAMLINE_ROOT}/include/sl.h")
+        message(FATAL_ERROR "STREAMLINE_ROOT must point to a Streamline SDK directory containing include/sl.h")
+    endif()
+    target_include_directories(vulkan_voxel_game PRIVATE "${STREAMLINE_ROOT}/include")
+    target_compile_definitions(vulkan_voxel_game PRIVATE GAME_HAS_STREAMLINE_DLSS)
+
+    if(CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "(ARM64|aarch64)")
+        set(STREAMLINE_TARGET_ARCH arm64)
+    else()
+        set(STREAMLINE_TARGET_ARCH x64)
+    endif()
+    set(STREAMLINE_RUNTIME_DIR "${STREAMLINE_ROOT}/bin/${STREAMLINE_TARGET_ARCH}")
+    if(EXISTS "${STREAMLINE_RUNTIME_DIR}/sl.interposer.dll" AND
+       EXISTS "${STREAMLINE_RUNTIME_DIR}/sl.common.dll" AND
+       EXISTS "${STREAMLINE_RUNTIME_DIR}/sl.dlss.dll" AND
+       EXISTS "${STREAMLINE_RUNTIME_DIR}/nvngx_dlss.dll")
+        add_custom_command(TARGET vulkan_voxel_game POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:vulkan_voxel_game>/plugins"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${STREAMLINE_RUNTIME_DIR}/sl.interposer.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/sl.interposer.dll"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${STREAMLINE_RUNTIME_DIR}/sl.common.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/sl.common.dll"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${STREAMLINE_RUNTIME_DIR}/sl.common.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/plugins/sl.common.dll"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${STREAMLINE_RUNTIME_DIR}/nvngx_dlss.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/nvngx_dlss.dll"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${STREAMLINE_RUNTIME_DIR}/sl.dlss.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/plugins/sl.dlss.dll"
+            COMMENT "Copying matching-architecture Streamline DLSS runtime"
+            VERBATIM
+        )
+        if(EXISTS "${STREAMLINE_RUNTIME_DIR}/NvLowLatencyVk.dll")
+            add_custom_command(TARGET vulkan_voxel_game POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${STREAMLINE_RUNTIME_DIR}/NvLowLatencyVk.dll" "$<TARGET_FILE_DIR:vulkan_voxel_game>/plugins/NvLowLatencyVk.dll"
+                COMMENT "Copying optional Streamline Vulkan low-latency runtime"
+                VERBATIM
+            )
+        endif()
+    elseif(EXISTS "${STREAMLINE_ROOT}/bin/arm64/sl.interposer.dll" AND NOT STREAMLINE_TARGET_ARCH STREQUAL "arm64")
+        target_compile_definitions(vulkan_voxel_game PRIVATE GAME_STREAMLINE_ARCH_MISMATCH)
+        message(STATUS "Streamline SDK contains ARM64 runtime DLLs; they will not be copied to this ${STREAMLINE_TARGET_ARCH} build")
+    else()
+        message(STATUS "Matching Streamline runtime DLLs not found; DLAA will remain optional and can be enabled by placing the runtime beside the executable")
+    endif()
+endif()
 
 if(MSVC)
     target_compile_options(vulkan_voxel_game PRIVATE

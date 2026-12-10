@@ -14,6 +14,8 @@ struct GameSettings {
     int max_fps = 0; // 0 = Unlimited
     bool shadows_enabled = true;
     int fsr_mode = static_cast<int>(FSRMode::NativeAA);
+    int fsr_level = static_cast<int>(FSRMode::NativeAA);
+    int aa_mode = static_cast<int>(AAMode::FSR3);
     bool use_fsr4 = true;
     bool frame_gen = false;
     bool rt_shadows = false;

@@ -47,7 +47,7 @@ void main() {
     vec2 suv = to_scene_uv(v_uv);
     vec3 curr = sample_scene(suv);
 
-    if (pc.fsr_mode == 0) {
+    if (pc.fsr_mode == 0 || pc.fsr_mode == 1) {
         out_color = vec4(curr, 1.0);
         return;
     }
@@ -92,7 +92,7 @@ void main() {
         vec3 hist_clipped = ycocg_to_rgb(hist_ycc);
 
         float vel_len = length(motion) * 64.0;
-        float alpha = mix((pc.fsr_mode == 1) ? 0.12 : 0.16, 0.35, clamp(vel_len, 0.0, 1.0));
+        float alpha = mix(0.10, 0.55, clamp(vel_len, 0.0, 1.0));
         resolved = mix(hist_clipped, curr, alpha);
     }
 
@@ -100,7 +100,7 @@ void main() {
     vec3 mn = min(resolved, min(min(n_col, s_col), min(w_col, e_col)));
     vec3 mx = max(resolved, max(max(n_col, s_col), max(w_col, e_col)));
     vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
-    float sharp = (pc.fsr_mode == 1) ? 0.08 : 0.12;
+    float sharp = 0.16;
     vec3 weight = -sharp * sqrt(amp);
     vec3 sharp_res = (resolved + (n_col + s_col + w_col + e_col) * weight) / (1.0 + 4.0 * weight);
     out_color = vec4(clamp(sharp_res, mn, mx), 1.0);

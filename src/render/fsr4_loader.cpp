@@ -237,15 +237,15 @@ bool FSR4Backend::dispatch(const VkContext& vk, VkCommandBuffer cmd,
     ffxDispatchDescUpscale dd{};
     dd.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
     dd.commandList = reinterpret_cast<void*>(cmd);
-    dd.color = make_vk_res(vk.scene_color.image, display_w, display_h,
+    dd.color = make_vk_res(vk.scene_color.image, render_w, render_h,
                            FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT,
                            FFX_API_RESOURCE_USAGE_RENDERTARGET,
                            FFX_API_RESOURCE_STATE_COMPUTE_READ);
-    dd.depth = make_vk_res(vk.scene_depth.image, display_w, display_h,
+    dd.depth = make_vk_res(vk.scene_depth.image, render_w, render_h,
                            FFX_API_SURFACE_FORMAT_R32_FLOAT,
                            FFX_API_RESOURCE_USAGE_DEPTHTARGET,
                            FFX_API_RESOURCE_STATE_COMPUTE_READ);
-    dd.motionVectors = make_vk_res(vk.motion_vectors.image, display_w, display_h,
+    dd.motionVectors = make_vk_res(vk.motion_vectors.image, render_w, render_h,
                                    FFX_API_SURFACE_FORMAT_R16G16_FLOAT,
                                    FFX_API_RESOURCE_USAGE_RENDERTARGET,
                                    FFX_API_RESOURCE_STATE_COMPUTE_READ);

@@ -126,5 +126,6 @@ void main() {
     vec4 prev_clip = ubo.prev_view_proj * vec4(world_far, 1.0);
     vec2 prev_ndc = prev_clip.xy / prev_clip.w;
     vec2 curr_ndc = v_ndc - ubo.jitter_params.xy;
-    out_motion = (prev_ndc - curr_ndc) * 0.5;
+    vec2 motion = vec2(0.0);
+    out_motion = motion;
 }

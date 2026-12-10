@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan.h>
+#include "dlss_backend.h"
 #include <vector>
 #include <cstdint>
 
@@ -29,6 +30,7 @@ class VkContext {
 public:
     static constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
+    bool prepare_vulkan();
     bool init(SDL_Window* window, bool vsync = true);
     void shutdown();
 
@@ -45,6 +47,7 @@ public:
     bool rt_supported = false;
     bool fsr4_vk_caps_ok = false;
     bool wireframe_supported = false;
+    NvidiaDlssBackend dlss;
     PFN_vkGetBufferDeviceAddressKHR pfnGetBufferDeviceAddressKHR = nullptr;
     PFN_vkCreateAccelerationStructureKHR pfnCreateAccelerationStructureKHR = nullptr;
     PFN_vkDestroyAccelerationStructureKHR pfnDestroyAccelerationStructureKHR = nullptr;

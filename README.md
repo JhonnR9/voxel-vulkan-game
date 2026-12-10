@@ -59,3 +59,11 @@ At startup, `FSR4Backend::load_library()` searches in order:
 3. `GAME_FSR4_LIB` (fallback path to `third_party/fsr4/lib/...` injected by CMake)
 
 If the library is missing or the GPU/driver does not meet FSR 4 Vulkan requirements, the renderer automatically falls back to the built-in TAAU upscaler without crashing.
+
+## Optional NVIDIA DLAA (Windows)
+
+DLAA is an optional Streamline integration and is never required to start the game. On Windows, CMake automatically uses a single `third_party/streamline-sdk-*/` SDK; alternatively, set `-DSTREAMLINE_ROOT=<Streamline SDK directory>`. Matching-architecture runtime DLLs are copied to the build output when present, including the optional `NvLowLatencyVk.dll` helper when the SDK provides it. Otherwise, provide `sl.interposer.dll`, `sl.common.dll`, and `nvngx_dlss.dll` beside the executable, plus `sl.common.dll` and `sl.dlss.dll` in the executable's `plugins` folder; include `NvLowLatencyVk.dll` there if supplied by the SDK, together with any licensed runtime files. Without a compatible SDK/runtime or supported NVIDIA GPU/driver, DLAA is unavailable and the existing built-in AA modes remain usable. The checked-in `streamline-sdk-v2.14.16-aarch64` payload contains ARM64 DLLs and cannot run with the project's x64 Windows build; obtain an x64 Streamline SDK/runtime to test DLAA on this configuration.
+
+The Vulkan integration uses Streamline's manual device-registration path. It creates the native Vulkan instance and device first, then registers the device with `slSetVulkanInfo`; it does not replace `vkCreateDevice` or require proxy DLLs. Supported Streamline device extensions are added only when they are exposed by the selected GPU.
+
+The graphics settings separate antialiasing backend (disabled, FSR 3/TAAU, FSR 4, or DLSS/DLAA) from upscale level (native/DLAA, Quality, Balanced, Performance, Ultra Performance). These choices are saved independently.

@@ -61,3 +61,6 @@ ehthumbs.db
 *.lnk
 $RECYCLE.BIN/
 System Volume Information/
+
+# Visual Studio workspace cache
+.vs/

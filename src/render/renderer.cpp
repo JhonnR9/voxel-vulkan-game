@@ -49,7 +49,7 @@ bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std
 }
 
 void Renderer::shutdown() {
-    if (ctx_.device != VK_NULL_HANDLE) vkDeviceWaitIdle(ctx_.device);
+    if (ctx_.device != VK_NULL_HANDLE) ctx_.dlss.wait_idle(ctx_.device);
 
     fsr4_.shutdown();
     for (auto& pu : pending_uploads_) {
@@ -809,7 +809,7 @@ void Renderer::rebuild_tlas(const Vec3& center) {
     }
 
     // Wait for in-flight frames before modifying shared TLAS buffers and descriptor sets
-    vkDeviceWaitIdle(ctx_.device);
+    ctx_.dlss.wait_idle(ctx_.device);
 
     const VkDeviceSize addr_size = addrs.size() * sizeof(ChunkRTAddr);
     if (tlas_addr_buf_.size < addr_size) {
@@ -1190,12 +1190,12 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                         fg_pipeline_ != VK_NULL_HANDLE && ctx_.swapchain_images.size() >= 2;
     uint32_t img_idx = 0;
     if (!use_fg) {
-        VkResult res = vkAcquireNextImageKHR(
+        VkResult res = ctx_.dlss.acquire_next_image(
             ctx_.device, ctx_.swapchain, UINT64_MAX,
             ctx_.image_available_sems[current_frame_], VK_NULL_HANDLE, &img_idx);
 
         if (res == VK_ERROR_OUT_OF_DATE_KHR) {
-            vkDeviceWaitIdle(ctx_.device);
+            ctx_.dlss.wait_idle(ctx_.device);
             fsr4_.destroy_context();
             ctx_.recreate_swapchain(ctx_.vsync_enabled());
             update_post_descriptor();
@@ -1249,9 +1249,11 @@ void Renderer::render_frame(const FrameRenderParams& params) {
 
     Mat4 proj = params.proj;
     proj[1][1] *= -1.0f; // Vulkan Y-flip
-    Mat4 unjittered_vp = proj * params.view;
+    const Mat4 unjittered_proj = proj;
+    Mat4 unjittered_vp = unjittered_proj * params.view;
 
-    const bool want_fsr4 = params.use_fsr4 && (params.fsr_mode != FSRMode::Off) && fsr4_available();
+    const bool want_fsr4 = params.aa_mode == AAMode::FSR4 && params.fsr_mode != FSRMode::Off &&
+                           params.fsr_mode != FSRMode::DLAA && fsr4_available();
     const bool fsr4_ready = want_fsr4 && fsr4_.ensure_context(ctx_, ctx_.swapchain_extent.width, ctx_.swapchain_extent.height);
 
     Vec2 jitter_px(0.0f);
@@ -1855,11 +1857,19 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         vkCmdEndRenderPass(cmd);
     }
 
-    // --- Pass 2: FSR 4.1.1 or Built-in Temporal Upscale / TAAU (Full Resolution) ---
-    const bool reset_hist = !has_prev_vp_ || (last_fsr_mode_ != params.fsr_mode);
+    // --- Pass 2: Optional DLAA, FSR 4.1.1, or Built-in Temporal AA/Upscale ---
+    const bool reset_hist = !has_prev_vp_ || (last_fsr_mode_ != params.fsr_mode) || (last_aa_mode_ != params.aa_mode);
     bool fsr4_dispatched = false;
+    bool dlss_dispatched = false;
     if (params.render_world) {
-        if (fsr4_ready) {
+        if (params.aa_mode == AAMode::DLSS && ctx_.dlss.available()) {
+            dlss_dispatched = ctx_.dlss.dispatch(
+                ctx_, cmd, params.view, unjittered_proj, unjittered_vp, prev_view_proj_, params.camera_pos,
+                render_w, render_h,
+                ctx_.swapchain_extent.width, ctx_.swapchain_extent.height,
+                jitter_px.x, jitter_px.y, params.near_z, params.far_z, params.fov_y_rad,
+                frame_index_, reset_hist, int(params.fsr_mode));
+        } else if (fsr4_ready) {
             fsr4_dispatched = fsr4_.dispatch(
                 ctx_, cmd, render_w, render_h,
                 ctx_.swapchain_extent.width, ctx_.swapchain_extent.height,
@@ -1867,7 +1877,7 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                 params.delta_time * 1000.0f, params.near_z, params.far_z, params.fov_y_rad,
                 reset_hist);
         }
-        if (!fsr4_dispatched) {
+        if (!fsr4_dispatched && !dlss_dispatched) {
             VkRenderPassBeginInfo rpbi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
             rpbi.renderPass = ctx_.upscaled_render_pass;
             rpbi.framebuffer = ctx_.upscaled_framebuffer;
@@ -1890,7 +1900,7 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                 float(render_h) / float(ctx_.swapchain_extent.height),
                 1.0f / float(ctx_.swapchain_extent.width),
                 1.0f / float(ctx_.swapchain_extent.height),
-                int32_t(params.fsr_mode),
+                int32_t(params.fsr_mode == FSRMode::DLAA ? FSRMode::NativeAA : params.fsr_mode),
                 reset_hist ? 1 : 0
             };
             vkCmdPushConstants(cmd, taau_pipe_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(taau_pc), &taau_pc);
@@ -1986,11 +1996,12 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         hiz_pipeline_ != VK_NULL_HANDLE && hiz_sets_[current_frame_] != VK_NULL_HANDLE) {
         VkImageMemoryBarrier hiz_pre{};
         hiz_pre.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        hiz_pre.oldLayout = fsr4_dispatched ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                                            : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        const bool depth_is_read_only = fsr4_dispatched || dlss_dispatched;
+        hiz_pre.oldLayout = depth_is_read_only ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                               : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         hiz_pre.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        hiz_pre.srcAccessMask = fsr4_dispatched ? VK_ACCESS_SHADER_READ_BIT
-                                                : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        hiz_pre.srcAccessMask = depth_is_read_only ? VK_ACCESS_SHADER_READ_BIT
+                                                   : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         hiz_pre.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         hiz_pre.image = ctx_.scene_depth.image;
         hiz_pre.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
@@ -2037,11 +2048,12 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         if (!depth_in_shader_read) {
             auto& b = fg_pre[fg_barrier_count++];
             b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-            b.oldLayout = fsr4_dispatched ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-                                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            const bool depth_is_read_only = fsr4_dispatched || dlss_dispatched;
+            b.oldLayout = depth_is_read_only ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                             : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
             b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            b.srcAccessMask = fsr4_dispatched ? VK_ACCESS_SHADER_READ_BIT
-                                              : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            b.srcAccessMask = depth_is_read_only ? VK_ACCESS_SHADER_READ_BIT
+                                                 : VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
             b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
             b.image = ctx_.scene_depth.image;
             b.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
@@ -2146,7 +2158,7 @@ void Renderer::render_frame(const FrameRenderParams& params) {
 
         // Present 1: Generated intermediate frame (N - 0.5)
         uint32_t fg_img_idx = 0;
-        VkResult fg_res = vkAcquireNextImageKHR(
+        VkResult fg_res = ctx_.dlss.acquire_next_image(
             ctx_.device, ctx_.swapchain, UINT64_MAX,
             ctx_.fg_image_available_sems[current_frame_], VK_NULL_HANDLE, &fg_img_idx);
         if (fg_res != VK_ERROR_OUT_OF_DATE_KHR) {
@@ -2174,14 +2186,14 @@ void Renderer::render_frame(const FrameRenderParams& params) {
             fpi.swapchainCount = 1;
             fpi.pSwapchains = &ctx_.swapchain;
             fpi.pImageIndices = &fg_img_idx;
-            res = vkQueuePresentKHR(ctx_.present_queue, &fpi);
+            res = ctx_.dlss.queue_present(ctx_.present_queue, &fpi);
         } else {
             res = fg_res;
         }
 
         // Present 2: Real rendered frame (N)
         if (res != VK_ERROR_OUT_OF_DATE_KHR) {
-            VkResult real_acq = vkAcquireNextImageKHR(
+            VkResult real_acq = ctx_.dlss.acquire_next_image(
                 ctx_.device, ctx_.swapchain, UINT64_MAX,
                 ctx_.image_available_sems[current_frame_], VK_NULL_HANDLE, &img_idx);
             if (real_acq != VK_ERROR_OUT_OF_DATE_KHR) {
@@ -2210,7 +2222,7 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                 pi.swapchainCount = 1;
                 pi.pSwapchains = &ctx_.swapchain;
                 pi.pImageIndices = &img_idx;
-                VkResult pres2 = vkQueuePresentKHR(ctx_.present_queue, &pi);
+                VkResult pres2 = ctx_.dlss.queue_present(ctx_.present_queue, &pi);
                 if (res == VK_SUCCESS) res = pres2;
             } else {
                 res = real_acq;
@@ -2242,12 +2254,12 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         pi.pSwapchains = &ctx_.swapchain;
         pi.pImageIndices = &img_idx;
 
-        res = vkQueuePresentKHR(ctx_.present_queue, &pi);
+        res = ctx_.dlss.queue_present(ctx_.present_queue, &pi);
     }
 
     if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR || ctx_.framebuffer_resized) {
         ctx_.framebuffer_resized = false;
-        vkDeviceWaitIdle(ctx_.device);
+        ctx_.dlss.wait_idle(ctx_.device);
         fsr4_.destroy_context();
         ctx_.recreate_swapchain(ctx_.vsync_enabled());
         update_post_descriptor();
@@ -2258,6 +2270,7 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         has_prev_vp_ = true;
     }
     last_fsr_mode_ = params.fsr_mode;
+    last_aa_mode_ = params.aa_mode;
     ++frame_index_;
     current_frame_ = (current_frame_ + 1) % VkContext::MAX_FRAMES_IN_FLIGHT;
 }
