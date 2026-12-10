@@ -37,6 +37,7 @@ generated/
 *.cache
 
 # IDE settings
+third_party/streamline-sdk-v2.14.16/external/
 .idea/
 .vscode/
 .vs/

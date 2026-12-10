@@ -388,6 +388,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
     constexpr int GRID_W = CELLS_PER_REGION + 2 * PAD; // 20
     constexpr int NODE_COUNT = GRID_W * GRID_W;     // 400
     constexpr float FLOW_THRESHOLD = 1.6f;
+    constexpr float MOUNTAIN_FLOW_THRESHOLD = 7.5f;
 
     struct HydroNode {
         int32_t px = 0;
@@ -397,7 +398,7 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
         float resolved_h = 0.0f;
         uint32_t tie = 0;
         bool is_ocean = false;
-        bool is_highland_plateau = false;
+        bool is_mountain = false;
         float base_runoff = 1.0f;
         int32_t downstream = -1;
         int32_t flood_parent = -1;
@@ -433,9 +434,11 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
                                       s_n.surface_height + s_s.surface_height);
             n.tie = static_cast<uint32_t>(h >> 32);
             n.is_ocean = (center.surface_height <= settings_.water_level);
-            n.is_highland_plateau = (center.definition && center.definition->name == "highland_plateaus");
-            n.base_runoff = n.is_highland_plateau
-                          ? 0.03f
+            n.is_mountain = (center.definition &&
+                             (center.definition->name == "mountains" ||
+                              center.definition->name == "highland_plateaus"));
+            n.base_runoff = n.is_mountain
+                          ? 0.01f
                           : (center.climate_weight > 0.78f ? 0.45f
                              : (center.climate_weight < 0.35f ? 0.90f : 1.15f));
             n.flow = n.is_ocean ? 0.0f : n.base_runoff;
@@ -523,9 +526,9 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
                         const float slope = (nodes[v].resolved_h - nodes[u].resolved_h) / dist;
                         const float meander_bias = 0.025f * settings_.river_noise.get_noise_2d(
                             float(nodes[v].px), float(nodes[v].pz));
-                        const float plateau_penalty = (!nodes[u].is_highland_plateau && nodes[v].is_highland_plateau)
-                            ? 0.35f : 0.0f;
-                        const float score = slope + meander_bias + plateau_penalty;
+                        const float mountain_penalty = (!nodes[u].is_mountain && nodes[v].is_mountain)
+                            ? 0.45f : 0.0f;
+                        const float score = slope + meander_bias + mountain_penalty;
                         if (score < best_score) {
                             best_score = score;
                             best = v;
@@ -556,10 +559,14 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
         if (v >= 0) nodes[v].flow += nodes[u].flow;
     }
 
+    auto flow_threshold = [&](int idx) {
+        return nodes[idx].is_mountain ? MOUNTAIN_FLOW_THRESHOLD : FLOW_THRESHOLD;
+    };
+
     std::vector<uint8_t> has_active_upstream(NODE_COUNT, 0);
     for (int u = 0; u < NODE_COUNT; ++u) {
         const int v = nodes[u].downstream;
-        if (v >= 0 && !nodes[u].is_ocean && nodes[u].flow >= FLOW_THRESHOLD) {
+        if (v >= 0 && !nodes[u].is_ocean && nodes[u].flow >= flow_threshold(u)) {
             has_active_upstream[v] = 1;
         }
     }
@@ -586,7 +593,8 @@ WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz
         for (int lx = PAD; lx < PAD + CELLS_PER_REGION; ++lx) {
             const int u = node_idx(lx, lz);
             const int v = nodes[u].downstream;
-            if (v < 0 || nodes[u].is_ocean || nodes[u].flow < FLOW_THRESHOLD) continue;
+            const float thresh_u = flow_threshold(u);
+            if (v < 0 || nodes[u].is_ocean || nodes[u].flow < thresh_u) continue;
 
             const auto& nu = nodes[u];
             const auto& nv = nodes[v];
@@ -1020,7 +1028,91 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         }
     }
 
-    // 6. Trees
+    // 6. Hydrology layer. Rivers and their natural valley banks are applied
+    // after terrain, caves and ores so channels remain continuous and banks
+    // blend smoothly with the surrounding terrain before vegetation and trees.
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
+            if (!river.in_channel && !river.has_bank) continue;
+
+            const auto& c = col(x, z);
+            const float sand_patch = voxel::transition_patch(settings_.world_seed ^ 0x5A4D, ox + x, oz + z);
+            if (river.in_channel) {
+                const int bed_y = river.bed_y;
+                const int water_y = std::max(river.water_y, bed_y + 1);
+                for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                    const int wy = oy + y;
+                    if (wy <= bed_y || wy <= WORLD_BEDROCK_Y) continue;
+                    if (wy <= water_y) {
+                        chunk->set_block(x, y, z, voxel::make_block(
+                            voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
+                    } else {
+                        chunk->set_block(x, y, z, 0);
+                    }
+                }
+                const int bed_local = bed_y - oy;
+                if (bed_local >= 0 && bed_local < Chunk::SIZE_Y) {
+                    const voxel::Block bed_block = (sand_patch > 0.58f)
+                        ? voxel::make_block(voxel::block_ids::sand)
+                        : c.subsurface_block;
+                    chunk->set_block(x, bed_local, z, bed_block);
+                }
+            } else {
+                const int32_t orig_y = c.surface_height;
+                const int32_t fit_y = river.fitted_surface_y;
+                const voxel::Block shore_block = (fit_y <= river.water_y + 1 && sand_patch > 0.68f)
+                    ? voxel::make_block(voxel::block_ids::sand)
+                    : c.surface_block;
+
+                if (fit_y < orig_y) {
+                    for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                        const int wy = oy + y;
+                        if (wy <= WORLD_BEDROCK_Y) continue;
+                        if (wy > fit_y) {
+                            chunk->set_block(x, y, z, 0);
+                        } else if (wy == fit_y) {
+                            chunk->set_block(x, y, z, shore_block);
+                        } else if (wy >= fit_y - 3 && voxel::is_air(chunk->get_block(x, y, z))) {
+                            chunk->set_block(x, y, z, c.subsurface_block);
+                        }
+                    }
+                } else if (fit_y <= river.water_y + 1 && sand_patch > 0.68f) {
+                    const int ly = fit_y - oy;
+                    if (ly >= 0 && ly < Chunk::SIZE_Y && !voxel::is_air(chunk->get_block(x, ly, z))) {
+                        chunk->set_block(x, ly, z, shore_block);
+                    }
+                }
+            }
+        }
+    }
+
+    // 7. Surface vegetation
+    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
+        for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
+            if (river.in_channel) continue;
+            const auto& c = col(x, z);
+            const int32_t effective_surface = river.has_bank ? river.fitted_surface_y : c.surface_height;
+            if (!c.definition || effective_surface + 1 <= c.water_level) continue;
+            if (river.has_bank && effective_surface <= river.water_y + 1) continue;
+            const auto& p = c.definition->vegetation;
+            if (p.coverage_max == 0 || c.climate_weight < p.climate_min ||
+                (c.climate_weight >= p.climate_max && p.climate_max < 1.0f)) continue;
+            const auto plant = voxel::sample_surface_plant(p, settings_.world_seed, ox + x, oz + z);
+            if (plant.block == voxel::block_ids::air) continue;
+            const int ground = effective_surface - oy;
+            if (!river.has_bank && ground >= 0 && ground < Chunk::SIZE_Y && chunk->get_block(x, ground, z) != c.surface_block) continue;
+            for (int dy = 1; dy <= plant.height; ++dy) {
+                const int y = ground + dy;
+                if (y >= 0 && y < Chunk::SIZE_Y && voxel::is_air(chunk->get_block(x, y, z))) {
+                    chunk->set_block(x, y, z, voxel::make_block(plant.block));
+                }
+            }
+        }
+    }
+
+    // 8. Trees (runs after hydrology so river channels and fitted banks are respected)
     if (!settings_.biome_registry || settings_.biome_registry->max_tree_candidates() > 0) {
         auto put = [&](int32_t wx, int32_t wy, int32_t wz, voxel::Block block, bool replace_leaves, bool replace_ground = false) {
             const int32_t lx = wx - ox, ly = wy - oy, lz = wz - oz;
@@ -1038,19 +1130,25 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
             for (int dcz = -1; dcz <= 1; ++dcz) {
                 const auto cands = get_tree_candidates(chunk_pos.x + dcx, chunk_pos.z + dcz);
                 for (const auto& cand : *cands) {
-                    const int32_t wx = cand.x, wz = cand.z, base_y = cand.base_y;
+                    const int32_t wx = cand.x, wz = cand.z;
+                    int32_t base_y = cand.base_y;
                     const int trunk_h = cand.trunk_height, crown = cand.profile.crown_radius;
                     const uint64_t shape_seed = cand.shape_seed;
                     const auto log_block = voxel::make_block(cand.profile.trunk);
                     const auto leaves_block = voxel::make_block(cand.profile.leaves);
 
-                    if (base_y + trunk_h + 2 < oy || base_y - 1 > oy + Chunk::MAX_Y) continue;
-                    if (wx + crown < ox || wx - crown >= ox + Chunk::SIZE_X ||
-                        wz + crown < oz || wz - crown >= oz + Chunk::SIZE_Z) continue;
                     if (wx >= ox && wx < ox + Chunk::SIZE_X && wz >= oz && wz < oz + Chunk::SIZE_Z) {
                         const auto& rs = river_stamps[(wz - oz) * Chunk::SIZE_X + (wx - ox)];
                         if (rs.in_channel || (rs.has_bank && rs.bank_t < 0.35f)) continue;
+                        if (rs.has_bank) {
+                            base_y = rs.fitted_surface_y + 1;
+                            if (base_y <= rs.water_y + 1) continue;
+                        }
                     }
+
+                    if (base_y + trunk_h + 2 < oy || base_y - 1 > oy + Chunk::MAX_Y) continue;
+                    if (wx + crown < ox || wx - crown >= ox + Chunk::SIZE_X ||
+                        wz + crown < oz || wz - crown >= oz + Chunk::SIZE_Z) continue;
 
                     if (cand.profile.shape == TreeProfile::Shape::PINE) {
                         const int first = std::max(2, trunk_h / 3);
@@ -1115,90 +1213,6 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
                         }
                     }
                     for (int dy = -1; dy < trunk_h + 2; ++dy) put(wx, base_y + dy, wz, log_block, true, dy == -1);
-                }
-            }
-        }
-    }
-
-    // 7. Surface vegetation
-    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
-        for (int x = 0; x < Chunk::SIZE_X; ++x) {
-            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
-            if (river.in_channel) continue;
-            const auto& c = col(x, z);
-            const int32_t effective_surface = river.has_bank ? river.fitted_surface_y : c.surface_height;
-            if (!c.definition || effective_surface + 1 <= c.water_level) continue;
-            if (river.has_bank && effective_surface <= river.water_y + 1) continue;
-            const auto& p = c.definition->vegetation;
-            if (p.coverage_max == 0 || c.climate_weight < p.climate_min ||
-                (c.climate_weight >= p.climate_max && p.climate_max < 1.0f)) continue;
-            const auto plant = voxel::sample_surface_plant(p, settings_.world_seed, ox + x, oz + z);
-            if (plant.block == voxel::block_ids::air) continue;
-            const int ground = effective_surface - oy;
-            if (!river.has_bank && ground >= 0 && ground < Chunk::SIZE_Y && chunk->get_block(x, ground, z) != c.surface_block) continue;
-            for (int dy = 1; dy <= plant.height; ++dy) {
-                const int y = ground + dy;
-                if (y >= 0 && y < Chunk::SIZE_Y && voxel::is_air(chunk->get_block(x, y, z))) {
-                    chunk->set_block(x, y, z, voxel::make_block(plant.block));
-                }
-            }
-        }
-    }
-
-    // 8. Hydrology layer. Rivers and their natural valley banks are applied
-    // after terrain, caves, ores and vegetation so channels remain continuous
-    // and banks blend smoothly with the surrounding terrain.
-    for (int z = 0; z < Chunk::SIZE_Z; ++z) {
-        for (int x = 0; x < Chunk::SIZE_X; ++x) {
-            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
-            if (!river.in_channel && !river.has_bank) continue;
-
-            const auto& c = col(x, z);
-            const float sand_patch = voxel::transition_patch(settings_.world_seed ^ 0x5A4D, ox + x, oz + z);
-            if (river.in_channel) {
-                const int bed_y = river.bed_y;
-                const int water_y = std::max(river.water_y, bed_y + 1);
-                for (int y = 0; y < Chunk::SIZE_Y; ++y) {
-                    const int wy = oy + y;
-                    if (wy <= bed_y || wy <= WORLD_BEDROCK_Y) continue;
-                    if (wy <= water_y) {
-                        chunk->set_block(x, y, z, voxel::make_block(
-                            voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
-                    } else {
-                        chunk->set_block(x, y, z, 0);
-                    }
-                }
-                const int bed_local = bed_y - oy;
-                if (bed_local >= 0 && bed_local < Chunk::SIZE_Y) {
-                    const voxel::Block bed_block = (sand_patch > 0.58f)
-                        ? voxel::make_block(voxel::block_ids::sand)
-                        : c.subsurface_block;
-                    chunk->set_block(x, bed_local, z, bed_block);
-                }
-            } else {
-                const int32_t orig_y = c.surface_height;
-                const int32_t fit_y = river.fitted_surface_y;
-                const voxel::Block shore_block = (fit_y <= river.water_y + 1 && sand_patch > 0.68f)
-                    ? voxel::make_block(voxel::block_ids::sand)
-                    : c.surface_block;
-
-                if (fit_y < orig_y) {
-                    for (int y = 0; y < Chunk::SIZE_Y; ++y) {
-                        const int wy = oy + y;
-                        if (wy <= WORLD_BEDROCK_Y) continue;
-                        if (wy > fit_y) {
-                            chunk->set_block(x, y, z, 0);
-                        } else if (wy == fit_y) {
-                            chunk->set_block(x, y, z, shore_block);
-                        } else if (wy >= fit_y - 3 && voxel::is_air(chunk->get_block(x, y, z))) {
-                            chunk->set_block(x, y, z, c.subsurface_block);
-                        }
-                    }
-                } else if (fit_y <= river.water_y + 1 && sand_patch > 0.68f) {
-                    const int ly = fit_y - oy;
-                    if (ly >= 0 && ly < Chunk::SIZE_Y && !voxel::is_air(chunk->get_block(x, ly, z))) {
-                        chunk->set_block(x, ly, z, shore_block);
-                    }
                 }
             }
         }

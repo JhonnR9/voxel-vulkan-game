@@ -717,7 +717,7 @@
 			],
 			"trees": {
 				"shape": "oak",
-				"max_per_chunk": 1,
+				"max_per_chunk": 0,
 				"min_height": 4,
 				"max_height": 6,
 				"crown_radius": 2,
