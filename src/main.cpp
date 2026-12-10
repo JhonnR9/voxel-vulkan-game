@@ -833,6 +833,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    SDL_ShowWindow(window);
+    SDL_RaiseWindow(window);
+    std::cerr << "SDL window shown: " << SDL_GetWindowTitle(window) << "\n";
+
     vox::AudioSystem audio;
     audio.init(assets_dir);
     audio.set_master_volume(settings.master_volume);
@@ -1508,8 +1512,10 @@ int main(int argc, char** argv) {
     int fps_frames = 0;
     int current_fps = 0;
     bool running = true;
+    bool first_render_debug = true;
 
     while (running) {
+        if (first_render_debug) std::cerr << "Entering main loop\n";
         Uint64 now_ticks = SDL_GetTicksNS();
         float dt = std::clamp(float(now_ticks - last_ticks) / 1e9f, 0.0001f, 0.05f);
         last_ticks = now_ticks;
@@ -1534,6 +1540,7 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_EVENT_QUIT) {
+                std::cerr << "Received SDL_EVENT_QUIT; leaving main loop\n";
                 running = false;
             } else if (ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
                 renderer.on_window_resized();
@@ -1823,6 +1830,7 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (first_render_debug) std::cerr << "Initial SDL event pump completed; state=" << int(state) << "\n";
         // Continuous keyboard & mouse state
         const bool* keys = SDL_GetKeyboardState(nullptr);
         if (state == AppState::PLAYING && !mouse_unlocked && !world.is_initial_loading() && (creative_mode || player.hp > 0)) {
@@ -1847,9 +1855,8 @@ int main(int argc, char** argv) {
             cam_pos = {std::cos(menu_angle) * r, 48.0f, std::sin(menu_angle) * r};
             view_mat = glm::lookAt(cam_pos, vox::Vec3(0.0f, 34.0f, 0.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
             day_night.update(dt);
-            world.update(cam_pos,
-                         [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
-                         [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+            if (first_render_debug) std::cerr << "Menu simulation branch completed\n";
+            // Keep the menu responsive: world streaming begins only after a world is opened.
         } else {
             if (state == AppState::PLAYING) {
                 day_night.update(dt);
@@ -1992,11 +1999,10 @@ int main(int argc, char** argv) {
                 cam_pos = {std::cos(menu_angle) * r, 48.0f, std::sin(menu_angle) * r};
                 view_mat = glm::lookAt(cam_pos, vox::Vec3(0.0f, 34.0f, 0.0f), vox::Vec3(0.0f, 1.0f, 0.0f));
                 day_night.update(dt);
-                world.update(cam_pos,
-                             [&](const vox::IVec3& cp, const vox::ChunkMeshData& m) { renderer.upload_chunk_mesh(cp, m); },
-                             [&](const vox::IVec3& cp) { renderer.remove_chunk_mesh(cp); });
+                // Preview/menu states must not start chunk generation.
             }
         }
+        if (first_render_debug) std::cerr << "Before gameplay update; state=" << int(state) << "\n";
         if (state == AppState::PLAYING || state == AppState::PAUSED ||
             (state == AppState::SETTINGS && settings_return == AppState::PAUSED)) {
             const bool sim_running = (state == AppState::PLAYING) || lan_host.is_running() || is_lan_client;
@@ -2201,12 +2207,15 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (first_render_debug) std::cerr << "After gameplay update\n";
+        if (first_render_debug) std::cerr << "Initial simulation update completed\n";
         // --- Build 2D UI ---
         renderer.begin_ui();
         const float sw = float(renderer.screen_width());
         const float sh = float(renderer.screen_height());
 
         if (state == AppState::MAIN_MENU) {
+            if (first_render_debug) std::cerr << "Drawing main menu UI\n";
             renderer.draw_rect(0, 0, sw, sh, {0.03f, 0.05f, 0.09f, 0.42f});
             const std::string title = "VOXELGAMES";
             float tw = renderer.measure_text(title, 2.5f);
@@ -2246,6 +2255,7 @@ int main(int argc, char** argv) {
                     settings_return = AppState::MAIN_MENU;
                     state = AppState::SETTINGS;
                 } else if (quit_btn.contains(mx, my)) {
+                    std::cerr << "Quit menu button selected; leaving main loop\n";
                     running = false;
                 }
             }
@@ -3979,6 +3989,7 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (first_render_debug) std::cerr << "Initial UI construction completed\n";
         // Render 3D + 2D Frame
         const float max_dist_m = float(world.horizontal_range()) * float(vox::Chunk::SIZE_X);
         vox::FrameRenderParams fp{};
@@ -4017,7 +4028,12 @@ int main(int argc, char** argv) {
                 remote_visual_list);
         }
 
+        if (first_render_debug) std::cerr << "First renderer frame started\n";
         renderer.render_frame(fp);
+        if (first_render_debug) {
+            std::cerr << "First renderer frame completed\n";
+            first_render_debug = false;
+        }
 
         if (max_fps > 0) {
             const Uint64 target_ns = 1'000'000'000ull / Uint64(max_fps);
