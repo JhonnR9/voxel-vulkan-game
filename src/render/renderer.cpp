@@ -355,7 +355,7 @@ bool Renderer::create_pipelines(const std::string& shaders_dir) {
         vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &taau_pipe_layout_);
     }
     {
-        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) * 3};
+        VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float) * 4};
         VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &post_set_layout_, 1, &pcr};
         vkCreatePipelineLayout(ctx_.device, &plci, nullptr, &post_pipe_layout_);
     }
@@ -1976,7 +1976,8 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         if (params.render_world) {
             vkCmdBindPipeline(pcmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipeline_);
             vkCmdBindDescriptorSets(pcmd, VK_PIPELINE_BIND_POINT_GRAPHICS, post_pipe_layout_, 0, 1, &pset, 0, nullptr);
-            float post_pc[3] = {params.time, params.underwater_amount, params.hdr_exposure};
+            float post_pc[4] = {params.time, params.underwater_amount, params.hdr_exposure,
+                                params.fsr_mode == FSRMode::DLAA ? 0.28f : 0.0f};
             vkCmdPushConstants(pcmd, post_pipe_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(post_pc), post_pc);
             vkCmdDraw(pcmd, 3, 1, 0, 0);
         }
