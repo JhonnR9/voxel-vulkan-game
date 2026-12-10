@@ -28,7 +28,7 @@ Requirements:
   vcpkg install sdl3 sdl3-ttf libpng glm nlohmann-json
   ```
 
-Generate the Visual Studio solution (`.sln`) and build:
+VGenerate the isual Studio solution (`.sln`) and build:
 
 ```powershell
 cmake -B build-vs -G "Visual Studio 17 2022" -A x64 ^
