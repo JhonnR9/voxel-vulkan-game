@@ -643,10 +643,36 @@ void WorldManager::schedule_chunk_fluids_locked(const IVec3& cp, const Chunk& ch
     const int32_t ox = cp.x * Chunk::SIZE_X;
     const int32_t oy = cp.y * Chunk::SIZE_Y;
     const int32_t oz = cp.z * Chunk::SIZE_Z;
+    auto is_replaceable = [](voxel::Block b) {
+        return voxel::is_air(b) || (!voxel::is_collidable(b) && !voxel::is_fluid(b));
+    };
+    auto neighbor_at = [&](int x, int y, int z) -> voxel::Block {
+        if (x >= 0 && x < Chunk::SIZE_X &&
+            y >= 0 && y < Chunk::SIZE_Y &&
+            z >= 0 && z < Chunk::SIZE_Z) {
+            return chunk.get_block(x, y, z);
+        }
+        const IVec3 ncp = world_to_chunk(ox + x, oy + y, oz + z);
+        auto it = chunks_.find(ncp);
+        if (it == chunks_.end() || !it->second.chunk) {
+            return voxel::make_block(voxel::block_ids::stone);
+        }
+        return it->second.chunk->get_block(
+            ox + x - ncp.x * Chunk::SIZE_X,
+            oy + y - ncp.y * Chunk::SIZE_Y,
+            oz + z - ncp.z * Chunk::SIZE_Z);
+    };
     for (int z = 0; z < Chunk::SIZE_Z; ++z) {
         for (int y = 0; y < Chunk::SIZE_Y; ++y) {
             for (int x = 0; x < Chunk::SIZE_X; ++x) {
-                if (voxel::type(chunk.get_block(x, y, z)) == voxel::block_ids::water) {
+                if (voxel::type(chunk.get_block(x, y, z)) != voxel::block_ids::water) continue;
+                const bool can_flow =
+                    is_replaceable(neighbor_at(x, y - 1, z)) ||
+                    is_replaceable(neighbor_at(x + 1, y, z)) ||
+                    is_replaceable(neighbor_at(x - 1, y, z)) ||
+                    is_replaceable(neighbor_at(x, y, z + 1)) ||
+                    is_replaceable(neighbor_at(x, y, z - 1));
+                if (can_flow) {
                     schedule_fluid_locked(ox + x, oy + y, oz + z);
                 }
             }
@@ -670,7 +696,7 @@ void WorldManager::tick_fluids_locked() {
         if (last_water_tick_.time_since_epoch().count() == 0 ||
             std::chrono::duration<double>(now - last_water_tick_).count() >= 0.20) {
             last_water_tick_ = now;
-            const size_t count = std::min<size_t>(water_queue_.size(), 256);
+            const size_t count = std::min<size_t>(water_queue_.size(), 1024);
             for (size_t i = 0; i < count; ++i) {
                 const IVec3 pos = water_queue_.front();
                 water_queue_.pop_front();

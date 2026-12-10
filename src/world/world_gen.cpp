@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <queue>
 
 namespace vox {
 namespace {
@@ -381,83 +382,283 @@ WorldGenerator::CandidateListPtr WorldGenerator::get_tree_candidates(int32_t cx,
 
 WorldGenerator::RiverPath WorldGenerator::calc_river_path(int32_t rx, int32_t rz) const {
     constexpr int REGION = 512;
-    constexpr int SEARCH_STEP = 96;
-    constexpr int MAX_LENGTH = 3200;
-    const int32_t origin_x = rx * REGION;
-    const int32_t origin_z = rz * REGION;
+    constexpr int CELL = 64;
+    constexpr int CELLS_PER_REGION = REGION / CELL; // 8
+    constexpr int PAD = 6;                          // 384-block upstream/downstream margin
+    constexpr int GRID_W = CELLS_PER_REGION + 2 * PAD; // 20
+    constexpr int NODE_COUNT = GRID_W * GRID_W;     // 400
+    constexpr float FLOW_THRESHOLD = 1.6f;
 
-    // Choose one high, deterministic source per macro-region. The small
-    // search grid avoids placing every source on the exact region center.
-    int32_t source_x = origin_x + REGION / 2;
-    int32_t source_z = origin_z + REGION / 2;
-    int32_t source_y = WORLD_BEDROCK_Y;
-    for (int gz = 64; gz < REGION - 32; gz += SEARCH_STEP) {
-        for (int gx = 64; gx < REGION - 32; gx += SEARCH_STEP) {
-            const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x524956455253ULL,
-                                          rx * 31 + gx, 0, rz * 37 + gz);
-            const int32_t x = origin_x + gx + int32_t(h % 33) - 16;
-            const int32_t z = origin_z + gz + int32_t((h >> 8) % 33) - 16;
-            const auto sample = TerrainSampler::sample(settings_, x, z);
-            if (sample.surface_height > source_y) {
-                source_x = x;
-                source_z = z;
-                source_y = sample.surface_height;
+    struct HydroNode {
+        int32_t px = 0;
+        int32_t pz = 0;
+        int32_t center_h = 0;
+        float macro_h = 0.0f;
+        float resolved_h = 0.0f;
+        uint32_t tie = 0;
+        bool is_ocean = false;
+        bool is_highland_plateau = false;
+        float base_runoff = 1.0f;
+        int32_t downstream = -1;
+        int32_t flood_parent = -1;
+        float flow = 0.0f;
+        float water_y = 0.0f;
+    };
+
+    std::vector<HydroNode> nodes(NODE_COUNT);
+    auto node_idx = [&](int lx, int lz) { return lz * GRID_W + lx; };
+
+    // 1. Build 2D jittered hydrographic node grid and sample macro terrain elevation.
+    for (int lz = 0; lz < GRID_W; ++lz) {
+        const int32_t gz = rz * CELLS_PER_REGION + (lz - PAD);
+        for (int lx = 0; lx < GRID_W; ++lx) {
+            const int32_t gx = rx * CELLS_PER_REGION + (lx - PAD);
+            const uint64_t h = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x485944524FULL,
+                                         gx, 0, gz);
+            const int32_t px = gx * CELL + 12 + int32_t(h % (CELL - 24));
+            const int32_t pz = gz * CELL + 12 + int32_t((h >> 16) % (CELL - 24));
+
+            const auto center = TerrainSampler::sample(settings_, px, pz);
+            const auto s_e = TerrainSampler::sample(settings_, px + 18, pz);
+            const auto s_w = TerrainSampler::sample(settings_, px - 18, pz);
+            const auto s_n = TerrainSampler::sample(settings_, px, pz + 18);
+            const auto s_s = TerrainSampler::sample(settings_, px, pz - 18);
+
+            HydroNode& n = nodes[node_idx(lx, lz)];
+            n.px = px;
+            n.pz = pz;
+            n.center_h = center.surface_height;
+            n.macro_h = 0.40f * float(center.surface_height) +
+                        0.15f * float(s_e.surface_height + s_w.surface_height +
+                                      s_n.surface_height + s_s.surface_height);
+            n.tie = static_cast<uint32_t>(h >> 32);
+            n.is_ocean = (center.surface_height <= settings_.water_level);
+            n.is_highland_plateau = (center.definition && center.definition->name == "highland_plateaus");
+            n.base_runoff = n.is_highland_plateau
+                          ? 0.03f
+                          : (center.climate_weight > 0.78f ? 0.45f
+                             : (center.climate_weight < 0.35f ? 0.90f : 1.15f));
+            n.flow = n.is_ocean ? 0.0f : n.base_runoff;
+        }
+    }
+
+    // 2. Condition terrain with Priority-Flood from oceans and grid borders so
+    // local depressions never trap rivers into isolated dead-end sinks.
+    {
+        struct FloodEntry {
+            float h;
+            uint32_t tie;
+            int idx;
+            bool operator>(const FloodEntry& o) const {
+                if (h != o.h) return h > o.h;
+                return tie > o.tie;
+            }
+        };
+        std::priority_queue<FloodEntry, std::vector<FloodEntry>, std::greater<FloodEntry>> pq;
+        std::vector<uint8_t> visited(NODE_COUNT, 0);
+
+        for (int lz = 0; lz < GRID_W; ++lz) {
+            for (int lx = 0; lx < GRID_W; ++lx) {
+                const int idx = node_idx(lx, lz);
+                nodes[idx].resolved_h = nodes[idx].macro_h;
+                const bool is_border = (lx == 0 || lx == GRID_W - 1 || lz == 0 || lz == GRID_W - 1);
+                if (nodes[idx].is_ocean || is_border) {
+                    visited[idx] = 1;
+                    pq.push({nodes[idx].resolved_h, nodes[idx].tie, idx});
+                }
+            }
+        }
+
+        while (!pq.empty()) {
+            const auto cur = pq.top();
+            pq.pop();
+            const int vx = cur.idx % GRID_W;
+            const int vz = cur.idx / GRID_W;
+            for (int dz = -1; dz <= 1; ++dz) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dz == 0) continue;
+                    const int nx = vx + dx;
+                    const int nz = vz + dz;
+                    if (nx < 0 || nx >= GRID_W || nz < 0 || nz >= GRID_W) continue;
+                    const int u = node_idx(nx, nz);
+                    if (visited[u]) continue;
+                    visited[u] = 1;
+                    nodes[u].flood_parent = cur.idx;
+                    nodes[u].resolved_h = std::max(nodes[u].macro_h, cur.h + 1e-3f);
+                    pq.push({nodes[u].resolved_h, nodes[u].tie, u});
+                }
             }
         }
     }
-    if (source_y < settings_.water_level + 10) return std::make_shared<const std::vector<RiverPoint>>();
 
+    auto is_strictly_lower = [&](int a, int b) {
+        if (nodes[a].resolved_h != nodes[b].resolved_h) return nodes[a].resolved_h < nodes[b].resolved_h;
+        return nodes[a].tie < nodes[b].tie;
+    };
+
+    // 3. Connect each 2D node to its steepest-descent downstream neighbor (strictly acyclic),
+    // falling back to the Priority-Flood spill parent so every river connects to another river or the ocean.
+    for (int lz = 1; lz < GRID_W - 1; ++lz) {
+        for (int lx = 1; lx < GRID_W - 1; ++lx) {
+            const int u = node_idx(lx, lz);
+            if (nodes[u].is_ocean) continue;
+
+            int best = -1;
+            float best_score = std::numeric_limits<float>::max();
+
+            auto consider_ring = [&](int radius) {
+                for (int dz = -radius; dz <= radius; ++dz) {
+                    for (int dx = -radius; dx <= radius; ++dx) {
+                        if (dx == 0 && dz == 0) continue;
+                        if (radius > 1 && std::abs(dx) < radius && std::abs(dz) < radius) continue;
+                        const int nx = lx + dx;
+                        const int nz = lz + dz;
+                        if (nx < 0 || nx >= GRID_W || nz < 0 || nz >= GRID_W) continue;
+                        const int v = node_idx(nx, nz);
+                        if (!is_strictly_lower(v, u)) continue;
+
+                        const float ddx = float(nodes[v].px - nodes[u].px);
+                        const float ddz = float(nodes[v].pz - nodes[u].pz);
+                        const float dist = std::max(1.0f, std::sqrt(ddx * ddx + ddz * ddz));
+                        const float slope = (nodes[v].resolved_h - nodes[u].resolved_h) / dist;
+                        const float meander_bias = 0.025f * settings_.river_noise.get_noise_2d(
+                            float(nodes[v].px), float(nodes[v].pz));
+                        const float plateau_penalty = (!nodes[u].is_highland_plateau && nodes[v].is_highland_plateau)
+                            ? 0.35f : 0.0f;
+                        const float score = slope + meander_bias + plateau_penalty;
+                        if (score < best_score) {
+                            best_score = score;
+                            best = v;
+                        }
+                    }
+                }
+            };
+
+            consider_ring(1);
+            if (best < 0) consider_ring(2);
+            if (best < 0 && nodes[u].flood_parent >= 0 && is_strictly_lower(nodes[u].flood_parent, u)) {
+                best = nodes[u].flood_parent;
+            }
+            nodes[u].downstream = best;
+        }
+    }
+
+    // 4. Topological sort (highest -> lowest) to accumulate 2D drainage flow.
+    std::vector<int> order(NODE_COUNT);
+    for (int i = 0; i < NODE_COUNT; ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        if (nodes[a].resolved_h != nodes[b].resolved_h) return nodes[a].resolved_h > nodes[b].resolved_h;
+        return nodes[a].tie > nodes[b].tie;
+    });
+
+    for (int u : order) {
+        const int v = nodes[u].downstream;
+        if (v >= 0) nodes[v].flow += nodes[u].flow;
+    }
+
+    std::vector<uint8_t> has_active_upstream(NODE_COUNT, 0);
+    for (int u = 0; u < NODE_COUNT; ++u) {
+        const int v = nodes[u].downstream;
+        if (v >= 0 && !nodes[u].is_ocean && nodes[u].flow >= FLOW_THRESHOLD) {
+            has_active_upstream[v] = 1;
+        }
+    }
+
+    // 5. Reverse topological pass (lowest -> highest) for monotonic water elevation,
+    // always kept strictly below the local terrain surface.
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        const int u = *it;
+        const int v = nodes[u].downstream;
+        if (nodes[u].is_ocean || v < 0) {
+            nodes[u].water_y = std::min(float(nodes[u].center_h), float(settings_.water_level));
+        } else {
+            const float local_cap = std::max(float(settings_.water_level), float(nodes[u].center_h) - 2.0f);
+            const float local_target = std::min(float(nodes[u].center_h), nodes[u].macro_h) - 2.5f;
+            const float desired = std::max(nodes[v].water_y,
+                                           std::max(float(settings_.water_level), local_target));
+            nodes[u].water_y = std::min(desired, local_cap);
+        }
+    }
+
+    // 6. Emit organic meandering 2D river curves with tapered headwaters and wide cross-river width variation.
     auto path = std::make_shared<std::vector<RiverPoint>>();
-    path->reserve(MAX_LENGTH);
-    int32_t x = source_x, z = source_z;
-    int32_t previous_x = x, previous_z = z;
-    float dir_x = 0.0f, dir_z = 0.0f;
-    constexpr int dirs[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+    for (int lz = PAD; lz < PAD + CELLS_PER_REGION; ++lz) {
+        for (int lx = PAD; lx < PAD + CELLS_PER_REGION; ++lx) {
+            const int u = node_idx(lx, lz);
+            const int v = nodes[u].downstream;
+            if (v < 0 || nodes[u].is_ocean || nodes[u].flow < FLOW_THRESHOLD) continue;
 
-    for (int step = 0; step < MAX_LENGTH; ++step) {
-        const auto current = TerrainSampler::sample(settings_, x, z);
-        const int32_t terrain_y = current.surface_height;
-        if (step > 120 && terrain_y <= settings_.water_level + 1) break;
+            const auto& nu = nodes[u];
+            const auto& nv = nodes[v];
+            const bool is_headwater = (has_active_upstream[u] == 0);
 
-        const float progress = std::clamp(float(step) / 2400.0f, 0.0f, 1.0f);
-        const float flow = std::pow(progress, 0.58f);
-        path->push_back({x, z, terrain_y, 3.0f + 5.0f * flow, 0.35f + 1.15f * flow});
+            auto node_width_scale = [&](const HydroNode& n) {
+                const float c_noise = settings_.river_noise.get_noise_2d(
+                    float(n.px) * 0.25f + 500.0f, float(n.pz) * 0.25f - 500.0f);
+                return std::clamp(1.05f + c_noise * 0.45f, 0.60f, 1.55f);
+            };
+            auto flow_width = [&](float f, const HydroNode& n) {
+                const float excess = std::max(0.0f, f - FLOW_THRESHOLD);
+                const float base_w = 1.8f + 2.85f * std::pow(excess, 0.62f);
+                return std::clamp(base_w * node_width_scale(n), 1.3f, 24.0f);
+            };
+            auto flow_depth = [&](float f) {
+                const float excess = std::max(0.0f, f - FLOW_THRESHOLD);
+                return std::clamp(1.2f + 0.58f * std::pow(excess, 0.50f), 1.2f, 4.8f);
+            };
 
-        int best = -1;
-        float best_score = std::numeric_limits<float>::max();
-        for (int i = 0; i < 8; ++i) {
-            const int32_t nx = x + dirs[i][0];
-            const int32_t nz = z + dirs[i][1];
-            if (nx == previous_x && nz == previous_z) continue;
-            const auto next = TerrainSampler::sample(settings_, nx, nz);
-            const float forward = float(dirs[i][0]) * dir_x + float(dirs[i][1]) * dir_z;
-            const uint64_t nh = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x52495645524EULL,
-                                           nx, 0, nz);
-            const float lateral = float(nh & 0xffffu) / 65535.0f;
-            const float uphill = std::max(0.0f, float(next.surface_height - terrain_y));
-            // Downhill dominates, while heading inertia and a tiny lateral
-            // perturbation create long, curved channels instead of zigzags.
-            const float score = float(next.surface_height) + uphill * 7.0f - forward * 2.0f + lateral * 0.35f;
-            if (score < best_score) {
-                best_score = score;
-                best = i;
+            const float w_u = is_headwater ? 1.15f : flow_width(nu.flow, nu);
+            const float w_v = flow_width(nv.flow, nv);
+            const float d_u = is_headwater ? 1.0f : flow_depth(nu.flow);
+            const float d_v = flow_depth(nv.flow);
+
+            const float dx = float(nv.px - nu.px);
+            const float dz = float(nv.pz - nu.pz);
+            const float seg_len = std::max(1.0f, std::sqrt(dx * dx + dz * dz));
+            const float nx = -dz / seg_len;
+            const float nz = dx / seg_len;
+
+            const uint64_t eh = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0x4D45414E44ULL,
+                                          nu.px ^ nv.px, 0, nu.pz ^ nv.pz);
+            const float amp1 = (float(eh & 0xffffu) / 65535.0f - 0.5f) * 0.42f * seg_len;
+            const float amp2 = (float((eh >> 16) & 0xffffu) / 65535.0f - 0.5f) * 0.28f * seg_len;
+
+            const int steps = std::max(10, int(std::ceil(seg_len / 2.5f)));
+            constexpr float PI = 3.14159265358979323846f;
+            for (int s = 0; s <= steps; ++s) {
+                const float t = float(s) / float(steps);
+                const float base_x = lerpf(float(nu.px), float(nv.px), t);
+                const float base_z = lerpf(float(nu.pz), float(nv.pz), t);
+
+                // Smooth S-bend + bow + continuous noise lateral displacement that vanishes at endpoints
+                const float env = std::sin(PI * t);
+                const float n_lat = settings_.river_noise.get_noise_2d(base_x * 1.4f, base_z * 1.4f);
+                const float lat = env * (amp1 + amp2 * std::cos(PI * t) + n_lat * 14.0f);
+
+                const float px_f = base_x + nx * lat;
+                const float pz_f = base_z + nz * lat;
+
+                // Organic width variation along the channel (pools and narrows),
+                // with a gentle taper at headwater tips
+                const float w_noise = settings_.river_noise.get_noise_2d(px_f * 1.9f + 137.0f, pz_f * 1.9f - 91.0f);
+                const float w_mod = std::clamp(1.0f + w_noise * 0.42f, 0.58f, 1.48f);
+                const float w_blend = is_headwater ? smooth01(t) : t;
+                const float w_t = std::max(1.0f, lerpf(w_u, w_v, w_blend) * lerpf(is_headwater ? 0.85f : w_mod, w_mod, w_blend));
+                const float d_t = lerpf(d_u, d_v, w_blend) * std::clamp(1.0f + w_noise * 0.18f, 0.80f, 1.25f);
+                const float b_t = w_t + 6.5f + w_t * 0.80f;
+
+                path->push_back({
+                    static_cast<int32_t>(std::round(px_f)),
+                    static_cast<int32_t>(std::round(pz_f)),
+                    lerpf(nu.water_y, nv.water_y, t),
+                    w_t,
+                    d_t,
+                    b_t
+                });
             }
         }
-        if (best < 0) break;
-        const int32_t nx = x + dirs[best][0];
-        const int32_t nz = z + dirs[best][1];
-        const auto next = TerrainSampler::sample(settings_, nx, nz);
-        if (step > 120 && next.surface_height > terrain_y + 2) break;
-        previous_x = x;
-        previous_z = z;
-        x = nx;
-        z = nz;
-        const float len = std::sqrt(float(dirs[best][0] * dirs[best][0] + dirs[best][1] * dirs[best][1]));
-        dir_x = (dir_x * 0.78f) + (float(dirs[best][0]) / len) * 0.22f;
-        dir_z = (dir_z * 0.78f) + (float(dirs[best][1]) / len) * 0.22f;
     }
 
-    if (path->size() < 120) path->clear();
     return path;
 }
 
@@ -485,8 +686,10 @@ WorldGenerator::RiverPath WorldGenerator::get_river_path(int32_t rx, int32_t rz)
 
 void WorldGenerator::gather_river_stamps(
     int32_t ox, int32_t oz,
+    const std::vector<ColumnGenerationData>& columns,
     std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const {
     constexpr int REGION = 512;
+    constexpr int MARGIN = 64;
     auto floor_region = [](int32_t v) {
         int32_t q = v / REGION;
         if (v < 0 && v % REGION != 0) --q;
@@ -498,24 +701,51 @@ void WorldGenerator::gather_river_stamps(
         for (int drz = -1; drz <= 1; ++drz) {
             const auto path = get_river_path(center_rx + drx, center_rz + drz);
             for (const auto& point : *path) {
-                if (point.x < ox - 10 || point.x >= ox + Chunk::SIZE_X + 10 ||
-                    point.z < oz - 10 || point.z >= oz + Chunk::SIZE_Z + 10) continue;
-                const int min_x = std::max(0, int(std::floor(float(point.x - point.width) - ox)));
-                const int max_x = std::min(Chunk::MAX_X, int(std::ceil(float(point.x + point.width) - ox)));
-                const int min_z = std::max(0, int(std::floor(float(point.z - point.width) - oz)));
-                const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(float(point.z + point.width) - oz)));
+                if (point.x < ox - MARGIN || point.x >= ox + Chunk::SIZE_X + MARGIN ||
+                    point.z < oz - MARGIN || point.z >= oz + Chunk::SIZE_Z + MARGIN) continue;
+                const int min_x = std::max(0, int(std::floor(float(point.x) - point.bank_width)) - ox);
+                const int max_x = std::min(Chunk::MAX_X, int(std::ceil(float(point.x) + point.bank_width)) - ox);
+                const int min_z = std::max(0, int(std::floor(float(point.z) - point.bank_width)) - oz);
+                const int max_z = std::min(Chunk::MAX_Z, int(std::ceil(float(point.z) + point.bank_width)) - oz);
                 for (int lz = min_z; lz <= max_z; ++lz) {
                     for (int lx = min_x; lx <= max_x; ++lx) {
                         const float dx = float(ox + lx - point.x);
                         const float dz = float(oz + lz - point.z);
-                        if (dx * dx + dz * dz > point.width * point.width) continue;
+                        const float dist_sq = dx * dx + dz * dz;
+                        if (dist_sq > point.bank_width * point.bank_width) continue;
+                        const float dist = std::sqrt(dist_sq);
                         auto& stamp = out[lz * Chunk::SIZE_X + lx];
-                        if (!stamp.active || point.width > stamp.width) {
-                            stamp.active = true;
-                            stamp.width = point.width;
-                            const auto local_terrain = TerrainSampler::sample(settings_, ox + lx, oz + lz);
-                            stamp.water_y = local_terrain.surface_height - 1;
-                            stamp.bed_y = stamp.water_y - int32_t(std::round(point.depth));
+
+                        const int32_t orig_y = columns[lz * Chunk::SIZE_X + lx].surface_height;
+                        const int32_t max_allowed_wy = (orig_y > settings_.water_level)
+                            ? std::max(settings_.water_level, orig_y - 2)
+                            : settings_.water_level;
+                        const int32_t wy_i = std::min(int32_t(std::round(point.water_y)), max_allowed_wy);
+
+                        if (dist <= point.width) {
+                            const float norm_d = dist / std::max(point.width, 0.5f);
+                            const float u_profile = 1.0f - 0.72f * norm_d * norm_d;
+                            const int32_t bed_i = wy_i - std::max(1, int32_t(std::round(point.depth * u_profile)));
+                            if (!stamp.in_channel || dist < stamp.channel_dist) {
+                                stamp.in_channel = true;
+                                stamp.channel_dist = dist;
+                                stamp.width = point.width;
+                                stamp.water_y = wy_i;
+                                stamp.bed_y = bed_i;
+                            }
+                        } else if (!stamp.in_channel) {
+                            const float span = std::max(1.0f, point.bank_width - point.width);
+                            const float bank_t = std::clamp((dist - point.width) / span, 0.0f, 1.0f);
+                            if (!stamp.has_bank || bank_t < stamp.bank_t) {
+                                stamp.has_bank = true;
+                                stamp.bank_t = bank_t;
+                                stamp.water_y = wy_i;
+                                const float blend = smooth01(bank_t);
+                                const float target_y = lerpf(float(wy_i + 1), float(orig_y), blend);
+                                stamp.fitted_surface_y = (orig_y > wy_i)
+                                    ? std::clamp(int32_t(std::round(target_y)), wy_i + 1, orig_y)
+                                    : orig_y;
+                            }
                         }
                     }
                 }
@@ -536,7 +766,7 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         return (*columns)[z * Chunk::SIZE_X + x];
     };
     std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z> river_stamps{};
-    gather_river_stamps(ox, oz, river_stamps);
+    gather_river_stamps(ox, oz, *columns, river_stamps);
 
     // 2. Early-out for pure-air sky chunks well above terrain & tree canopies
     int32_t max_surface_y = WORLD_BEDROCK_Y;
@@ -817,6 +1047,10 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
                     if (base_y + trunk_h + 2 < oy || base_y - 1 > oy + Chunk::MAX_Y) continue;
                     if (wx + crown < ox || wx - crown >= ox + Chunk::SIZE_X ||
                         wz + crown < oz || wz - crown >= oz + Chunk::SIZE_Z) continue;
+                    if (wx >= ox && wx < ox + Chunk::SIZE_X && wz >= oz && wz < oz + Chunk::SIZE_Z) {
+                        const auto& rs = river_stamps[(wz - oz) * Chunk::SIZE_X + (wx - ox)];
+                        if (rs.in_channel || (rs.has_bank && rs.bank_t < 0.35f)) continue;
+                    }
 
                     if (cand.profile.shape == TreeProfile::Shape::PINE) {
                         const int first = std::max(2, trunk_h / 3);
@@ -889,15 +1123,19 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
     // 7. Surface vegetation
     for (int z = 0; z < Chunk::SIZE_Z; ++z) {
         for (int x = 0; x < Chunk::SIZE_X; ++x) {
+            const auto& river = river_stamps[z * Chunk::SIZE_X + x];
+            if (river.in_channel) continue;
             const auto& c = col(x, z);
-            if (!c.definition || c.surface_height + 1 <= c.water_level) continue;
+            const int32_t effective_surface = river.has_bank ? river.fitted_surface_y : c.surface_height;
+            if (!c.definition || effective_surface + 1 <= c.water_level) continue;
+            if (river.has_bank && effective_surface <= river.water_y + 1) continue;
             const auto& p = c.definition->vegetation;
             if (p.coverage_max == 0 || c.climate_weight < p.climate_min ||
                 (c.climate_weight >= p.climate_max && p.climate_max < 1.0f)) continue;
             const auto plant = voxel::sample_surface_plant(p, settings_.world_seed, ox + x, oz + z);
             if (plant.block == voxel::block_ids::air) continue;
-            const int ground = c.surface_height - oy;
-            if (ground >= 0 && ground < Chunk::SIZE_Y && chunk->get_block(x, ground, z) != c.surface_block) continue;
+            const int ground = effective_surface - oy;
+            if (!river.has_bank && ground >= 0 && ground < Chunk::SIZE_Y && chunk->get_block(x, ground, z) != c.surface_block) continue;
             for (int dy = 1; dy <= plant.height; ++dy) {
                 const int y = ground + dy;
                 if (y >= 0 && y < Chunk::SIZE_Y && voxel::is_air(chunk->get_block(x, y, z))) {
@@ -907,28 +1145,61 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         }
     }
 
-    // 8. Hydrology layer. Rivers are applied after terrain, caves, ores and
-    // vegetation so the channel remains continuous and cannot be reopened by
-    // a later surface pass.
+    // 8. Hydrology layer. Rivers and their natural valley banks are applied
+    // after terrain, caves, ores and vegetation so channels remain continuous
+    // and banks blend smoothly with the surrounding terrain.
     for (int z = 0; z < Chunk::SIZE_Z; ++z) {
         for (int x = 0; x < Chunk::SIZE_X; ++x) {
             const auto& river = river_stamps[z * Chunk::SIZE_X + x];
-            if (!river.active) continue;
-            const int bed_y = river.bed_y;
-            const int water_y = std::max(river.water_y, bed_y + 1);
-            for (int y = 0; y < Chunk::SIZE_Y; ++y) {
-                const int wy = oy + y;
-                if (wy <= bed_y || wy <= WORLD_BEDROCK_Y) continue;
-                if (wy <= water_y) {
-                    chunk->set_block(x, y, z, voxel::make_block(
-                        voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
-                } else {
-                    chunk->set_block(x, y, z, 0);
+            if (!river.in_channel && !river.has_bank) continue;
+
+            const auto& c = col(x, z);
+            const float sand_patch = voxel::transition_patch(settings_.world_seed ^ 0x5A4D, ox + x, oz + z);
+            if (river.in_channel) {
+                const int bed_y = river.bed_y;
+                const int water_y = std::max(river.water_y, bed_y + 1);
+                for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                    const int wy = oy + y;
+                    if (wy <= bed_y || wy <= WORLD_BEDROCK_Y) continue;
+                    if (wy <= water_y) {
+                        chunk->set_block(x, y, z, voxel::make_block(
+                            voxel::block_ids::water, voxel::BLOCK_FLAG_TRANSPARENT));
+                    } else {
+                        chunk->set_block(x, y, z, 0);
+                    }
                 }
-            }
-            const int bed_local = bed_y - oy;
-            if (bed_local >= 0 && bed_local < Chunk::SIZE_Y) {
-                chunk->set_block(x, bed_local, z, voxel::make_block(voxel::block_ids::sand));
+                const int bed_local = bed_y - oy;
+                if (bed_local >= 0 && bed_local < Chunk::SIZE_Y) {
+                    const voxel::Block bed_block = (sand_patch > 0.58f)
+                        ? voxel::make_block(voxel::block_ids::sand)
+                        : c.subsurface_block;
+                    chunk->set_block(x, bed_local, z, bed_block);
+                }
+            } else {
+                const int32_t orig_y = c.surface_height;
+                const int32_t fit_y = river.fitted_surface_y;
+                const voxel::Block shore_block = (fit_y <= river.water_y + 1 && sand_patch > 0.68f)
+                    ? voxel::make_block(voxel::block_ids::sand)
+                    : c.surface_block;
+
+                if (fit_y < orig_y) {
+                    for (int y = 0; y < Chunk::SIZE_Y; ++y) {
+                        const int wy = oy + y;
+                        if (wy <= WORLD_BEDROCK_Y) continue;
+                        if (wy > fit_y) {
+                            chunk->set_block(x, y, z, 0);
+                        } else if (wy == fit_y) {
+                            chunk->set_block(x, y, z, shore_block);
+                        } else if (wy >= fit_y - 3 && voxel::is_air(chunk->get_block(x, y, z))) {
+                            chunk->set_block(x, y, z, c.subsurface_block);
+                        }
+                    }
+                } else if (fit_y <= river.water_y + 1 && sand_patch > 0.68f) {
+                    const int ly = fit_y - oy;
+                    if (ly >= 0 && ly < Chunk::SIZE_Y && !voxel::is_air(chunk->get_block(x, ly, z))) {
+                        chunk->set_block(x, ly, z, shore_block);
+                    }
+                }
             }
         }
     }

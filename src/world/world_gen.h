@@ -120,8 +120,11 @@ private:
     };
 
     struct RiverPoint {
-        int32_t x = 0, z = 0, terrain_y = 0;
-        float width = 2.0f, depth = 1.0f;
+        int32_t x = 0, z = 0;
+        float water_y = 20.0f;
+        float width = 2.0f;
+        float depth = 1.5f;
+        float bank_width = 10.0f;
     };
     using RiverPath = std::shared_ptr<const std::vector<RiverPoint>>;
     struct RiverShard {
@@ -131,10 +134,14 @@ private:
     };
 
     struct RiverStamp {
-        bool active = false;
+        bool in_channel = false;
+        bool has_bank = false;
         int32_t bed_y = 0;
         int32_t water_y = 0;
+        int32_t fitted_surface_y = 0;
         float width = 0.0f;
+        float bank_t = 1.0f;
+        float channel_dist = 1e9f;
     };
 
     mutable std::array<TreeShard, TREE_SHARDS> tree_shards_;
@@ -147,6 +154,7 @@ private:
     RiverPath get_river_path(int32_t rx, int32_t rz) const;
     RiverPath calc_river_path(int32_t rx, int32_t rz) const;
     void gather_river_stamps(int32_t ox, int32_t oz,
+                             const std::vector<ColumnGenerationData>& columns,
                              std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const;
 };
 
