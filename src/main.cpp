@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
             return std::chrono::duration<double, std::milli>(clock::now() - t0).count();
         };
         auto read_rss_mb = []() -> double {
+#ifdef __linux__
             std::ifstream f("/proc/self/status");
             std::string line;
             while (std::getline(f, line)) {
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
                     return double(kb) / 1024.0;
                 }
             }
+#endif
             return 0.0;
         };
 

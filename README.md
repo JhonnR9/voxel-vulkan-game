@@ -1,8 +1,10 @@
-# Vulkan Voxel Game (Godot-free C++20 / SDL3 / Vulkan / CMake)
+# Vulkan Voxel Game (C++20 / SDL3 / Vulkan / CMake)
 
-A standalone C++20, SDL3, and Vulkan implementation of the voxel game, reusing the original assets, block/biome registries, world-generation pipeline, greedy meshing + 27-neighbor AO, day/night cycle, water/underwater shaders, inventory, saves, and audio without any dependency on Godot.
+A standalone C++20, SDL3, and Vulkan implementation of the voxel game, reusing the original assets, block/biome registries, world-generation pipeline, greedy meshing + 27-neighbor AO, day/night cycle, water/underwater shaders, inventory, saves, and audio — supporting both **Linux** and **Windows (Visual Studio)**.
 
 ## Build & Run
+
+### Linux (Ninja)
 
 ```bash
 cmake -B build -G Ninja
@@ -15,3 +17,45 @@ For a quick headless world-generation & meshing smoke test:
 ```bash
 ./build/vulkan_voxel_game --smoke
 ```
+
+### Windows (Visual Studio + vcpkg)
+
+Requirements:
+- **Visual Studio 2022** (or newer) with *Desktop development with C++*
+- **Vulkan SDK** (provides `Vulkan::Vulkan` and `glslc.exe`)
+- **vcpkg** dependencies:
+  ```powershell
+  vcpkg install sdl3 sdl3-ttf libpng glm nlohmann-json
+  ```
+
+Generate the Visual Studio solution (`.sln`) and build:
+
+```powershell
+cmake -B build-vs -G "Visual Studio 17 2022" -A x64 ^
+  -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build-vs --config Release
+```
+
+You can also open `build-vs/vulkan_voxel_game.sln` directly in Visual Studio and press **F5** (`vulkan_voxel_game` is configured as the startup project with `VS_DEBUGGER_WORKING_DIRECTORY` pointing to the output folder).
+
+---
+
+## FSR 4 Loader (Linux & Windows)
+
+The upscaler backend in `src/render/fsr4_loader.cpp` (`FSR4Backend::load_library`) loads the AMD FidelityFX FSR 4 Vulkan library dynamically at runtime (no static link dependency):
+
+- **Linux**: loads `amd_fidelityfx_upscaler_vk.so` via `dlopen` / `dlsym` / `dlclose`.
+- **Windows**: loads `amd_fidelityfx_upscaler_vk.dll` via `LoadLibraryA` / `GetProcAddress` / `FreeLibrary`.
+
+Both prebuilt libraries are located in `third_party/fsr4/lib/`:
+- `third_party/fsr4/lib/amd_fidelityfx_upscaler_vk.so` (Linux)
+- `third_party/fsr4/lib/amd_fidelityfx_upscaler_vk.dll` (Windows, from FidelityFX SDK `Kits/FidelityFX/signedbin/`)
+
+During the CMake build, the post-build step automatically copies the matching library (`amd_fidelityfx_upscaler_vk.so` or `amd_fidelityfx_upscaler_vk.dll`), `assets/`, and compiled `shaders/` into the executable's output directory (`$<TARGET_FILE_DIR:vulkan_voxel_game>`).
+
+At startup, `FSR4Backend::load_library()` searches in order:
+1. `./amd_fidelityfx_upscaler_vk.dll` (or `.so` on Linux)
+2. `amd_fidelityfx_upscaler_vk.dll` (or `.so` on Linux) via OS library search paths
+3. `GAME_FSR4_LIB` (fallback path to `third_party/fsr4/lib/...` injected by CMake)
+
+If the library is missing or the GPU/driver does not meet FSR 4 Vulkan requirements, the renderer automatically falls back to the built-in TAAU upscaler without crashing.

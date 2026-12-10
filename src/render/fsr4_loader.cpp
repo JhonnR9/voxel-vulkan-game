@@ -1,5 +1,15 @@
 #include "fsr4_loader.h"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <filesystem>
 #include <iostream>
 
@@ -41,39 +51,72 @@ FfxApiResource make_vk_res(VkImage image, uint32_t w, uint32_t h, uint32_t fmt, 
 bool FSR4Backend::load_library() {
     if (handle_) return true;
 
+#ifdef _WIN32
+    constexpr const char* kLibName = "amd_fidelityfx_upscaler_vk.dll";
+    const char* candidates[] = {
+        "./amd_fidelityfx_upscaler_vk.dll",
+        "amd_fidelityfx_upscaler_vk.dll",
+#ifdef GAME_FSR4_LIB
+        GAME_FSR4_LIB,
+#endif
+    };
+#else
+    constexpr const char* kLibName = "amd_fidelityfx_upscaler_vk.so";
     const char* candidates[] = {
         "./amd_fidelityfx_upscaler_vk.so",
         "amd_fidelityfx_upscaler_vk.so",
-        GAME_FSR4_SO
+#ifdef GAME_FSR4_LIB
+        GAME_FSR4_LIB,
+#endif
     };
+#endif
 
     for (const char* path : candidates) {
         if (!path) continue;
-        if (path[0] == '.' || path[0] == '/') {
-            if (!std::filesystem::exists(path)) continue;
+        std::filesystem::path fs_path(path);
+        if (path[0] == '.' || fs_path.is_absolute()) {
+            if (!std::filesystem::exists(fs_path)) continue;
         }
+#ifdef _WIN32
+        handle_ = reinterpret_cast<void*>(LoadLibraryA(path));
+#else
         handle_ = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+#endif
         if (handle_) break;
     }
 
     if (!handle_) {
-        std::cerr << "FSR4 .so not found (using built-in TAAU fallback)\n";
+        std::cerr << "FSR4 library (" << kLibName << ") not found (using built-in TAAU fallback)\n";
         return false;
     }
 
-    pfn_create_ = reinterpret_cast<PfnFfxCreateContext>(dlsym(handle_, "ffxCreateContext"));
-    pfn_destroy_ = reinterpret_cast<PfnFfxDestroyContext>(dlsym(handle_, "ffxDestroyContext"));
-    pfn_dispatch_ = reinterpret_cast<PfnFfxDispatch>(dlsym(handle_, "ffxDispatch"));
-    pfn_query_ = reinterpret_cast<PfnFfxQuery>(dlsym(handle_, "ffxQuery"));
+#ifdef _WIN32
+    auto load_sym = [&](const char* name) -> void* {
+        return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle_), name));
+    };
+#else
+    auto load_sym = [&](const char* name) -> void* {
+        return dlsym(handle_, name);
+    };
+#endif
+
+    pfn_create_ = reinterpret_cast<PfnFfxCreateContext>(load_sym("ffxCreateContext"));
+    pfn_destroy_ = reinterpret_cast<PfnFfxDestroyContext>(load_sym("ffxDestroyContext"));
+    pfn_dispatch_ = reinterpret_cast<PfnFfxDispatch>(load_sym("ffxDispatch"));
+    pfn_query_ = reinterpret_cast<PfnFfxQuery>(load_sym("ffxQuery"));
 
     if (!pfn_create_ || !pfn_destroy_ || !pfn_dispatch_ || !pfn_query_) {
-        std::cerr << "FSR4 .so missing ffx_api symbols\n";
+        std::cerr << "FSR4 library (" << kLibName << ") missing ffx_api symbols\n";
+#ifdef _WIN32
+        FreeLibrary(reinterpret_cast<HMODULE>(handle_));
+#else
         dlclose(handle_);
+#endif
         handle_ = nullptr;
         return false;
     }
 
-    std::cout << "FSR 4.1.1 Vulkan library loaded (amd_fidelityfx_upscaler_vk.so)\n";
+    std::cout << "FSR 4.1.1 Vulkan library loaded (" << kLibName << ")\n";
     return true;
 }
 
@@ -126,7 +169,11 @@ void FSR4Backend::destroy_context() {
 void FSR4Backend::shutdown() {
     destroy_context();
     if (handle_) {
+#ifdef _WIN32
+        FreeLibrary(reinterpret_cast<HMODULE>(handle_));
+#else
         dlclose(handle_);
+#endif
         handle_ = nullptr;
     }
     pfn_create_ = nullptr;

@@ -8,9 +8,17 @@ namespace vox {
 namespace fs = std::filesystem;
 
 std::string WorldSaveService::saves_root() {
+#ifdef _WIN32
+    const char* appdata = std::getenv("LOCALAPPDATA");
+    if (!appdata) appdata = std::getenv("APPDATA");
+    if (!appdata) appdata = std::getenv("USERPROFILE");
+    std::string base = appdata ? std::string(appdata) + "/vulkan-voxel-game/worlds"
+                               : "./saves";
+#else
     const char* home = std::getenv("HOME");
     std::string base = home ? std::string(home) + "/.local/share/vulkan-voxel-game/worlds"
                             : "./saves";
+#endif
     fs::create_directories(base);
     return base;
 }

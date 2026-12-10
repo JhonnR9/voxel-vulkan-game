@@ -8,8 +8,15 @@
 namespace vox {
 
 std::string GameSettings::file_path() {
+#ifdef _WIN32
+    const char* appdata = std::getenv("LOCALAPPDATA");
+    if (!appdata) appdata = std::getenv("APPDATA");
+    if (!appdata) appdata = std::getenv("USERPROFILE");
+    std::string dir = appdata ? std::string(appdata) + "/vulkan-voxel-game" : ".";
+#else
     const char* home = std::getenv("HOME");
     std::string dir = home ? std::string(home) + "/.local/share/vulkan-voxel-game" : ".";
+#endif
     std::filesystem::create_directories(dir);
     return dir + "/settings.json";
 }
