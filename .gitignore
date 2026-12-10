@@ -54,3 +54,10 @@ Thumbs.db
 # Raw unversioned texture packs
 assets/textures/raw/
 
+
+# Windows metadata
+Desktop.ini
+ehthumbs.db
+*.lnk
+$RECYCLE.BIN/
+System Volume Information/
