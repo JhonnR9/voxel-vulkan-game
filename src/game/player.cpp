@@ -65,15 +65,50 @@ Mat4 Player::camera_view_matrix(const WorldManager& world) const {
     return glm::lookAt(cam, eye, Vec3(0.0f, 1.0f, 0.0f));
 }
 
-void Player::take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio) {
+void Player::take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio, bool armor_applies) {
     if (dmg <= 0 || hurt_timer > 0.0f || hp <= 0) return;
+    cancel_eating();
+    const int armor_wear = std::max(1, dmg);
+    if (armor_applies && armor_points > 0) {
+        const float reduction = std::min(0.80f, float(armor_points) * 0.04f);
+        dmg = std::max(1, int(std::lround(float(dmg) * (1.0f - reduction))));
+    }
+    for (size_t i = 0; armor_applies && i < equipped_armor.size(); ++i) {
+        const uint16_t id = equipped_armor[i];
+        if (!is_item_id(id) || get_item_def(id).category != ItemCategory::ARMOR) continue;
+        const int max_durability = get_item_def(id).max_durability;
+        if (max_durability <= 0) continue;
+        if (equipped_armor_durability[i] < 0) equipped_armor_durability[i] = max_durability;
+        equipped_armor_durability[i] -= armor_wear;
+        if (equipped_armor_durability[i] <= 0) {
+            equipped_armor[i] = 0;
+            equipped_armor_durability[i] = -1;
+        }
+    }
+    armor_points = 0;
+    for (uint16_t id : equipped_armor) {
+        if (is_item_id(id) && get_item_def(id).category == ItemCategory::ARMOR)
+            armor_points += get_item_def(id).armor_points;
+    }
     hp = std::max(0, hp - dmg);
+    damage_taken += static_cast<uint64_t>(dmg);
     hurt_timer = 0.55f;
     hurt_flash = 1.0f;
     velocity.x += knockback_dir.x * 5.2f;
     velocity.z += knockback_dir.z * 5.2f;
     velocity.y = std::max(velocity.y, 4.2f);
     audio.play(SoundEffect::PlayerHurt);
+}
+
+void Player::apply_poison(float duration) {
+    if (duration <= 0.0f) return;
+    poison_timer = std::max(poison_timer, duration);
+    poison_tick_timer_ = 0.0f;
+}
+
+void Player::cancel_eating() {
+    eating_timer_ = 0.0f;
+    eating_item_id_ = 0;
 }
 
 void Player::heal(int amount) {
@@ -85,6 +120,16 @@ void Player::respawn(const Vec3& spawn_pos, AudioSystem& audio) {
     position = spawn_pos;
     velocity = {0, 0, 0};
     hp = max_hp;
+    hunger = 20.0f;
+    saturation = 5.0f;
+    oxygen = 10.0f;
+    poison_timer = 0.0f;
+    hunger_timer_ = 0.0f;
+    regen_timer_ = 0.0f;
+    air_timer_ = 0.0f;
+    poison_tick_timer_ = 0.0f;
+    suffocation_timer_ = 0.0f;
+    cancel_eating();
     hurt_timer = 1.0f;
     hurt_flash = 0.0f;
     break_progress = 0.0f;
@@ -193,7 +238,8 @@ void Player::move_and_collide(float dt, const WorldManager& world) {
     }
 }
 
-void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio) {
+void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio,
+                    const std::function<void(uint16_t,int,const Vec3&)>& drop_item) {
     if (hurt_timer > 0.0f) hurt_timer = std::max(0.0f, hurt_timer - dt);
     if (hurt_flash > 0.0f) hurt_flash = std::max(0.0f, hurt_flash - dt * 2.5f);
     if (status_msg_timer > 0.0f) status_msg_timer = std::max(0.0f, status_msg_timer - dt);
@@ -252,6 +298,25 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
 
     const bool in_water_body = world.is_water_at(position + Vec3(0.0f, 0.5f, 0.0f));
     const bool in_water_eye = world.is_water_at(eye_position());
+    if (!input.creative_mode) {
+        const int bx=int(std::floor(position.x)), by=int(std::floor(position.y)), bz=int(std::floor(position.z));
+        const auto feet=voxel::type(world.get_block(bx,by,bz));
+        const auto legs=voxel::type(world.get_block(bx,int(std::floor(position.y+0.8f)),bz));
+        if (feet==voxel::block_ids::lava || legs==voxel::block_ids::lava) take_damage(4,Vec3(0,0,0),audio);
+        else if (feet==voxel::block_ids::cactus || legs==voxel::block_ids::cactus) take_damage(1,Vec3(0,0,0),audio);
+        const int head_x = int(std::floor(position.x));
+        const int head_y = int(std::floor(position.y + HEIGHT - 0.08f));
+        const int head_z = int(std::floor(position.z));
+        if (voxel::is_collidable(world.get_block(head_x, head_y, head_z))) {
+            suffocation_timer_ += dt;
+            if (suffocation_timer_ >= 1.0f) {
+                suffocation_timer_ -= 1.0f;
+                take_damage(2, Vec3(0.0f), audio);
+            }
+        } else {
+            suffocation_timer_ = 0.0f;
+        }
+    }
 
     if (in_water_eye && !was_underwater_) {
         audio.play(SoundEffect::WaterSplash);
@@ -260,6 +325,78 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     float target_uw = in_water_eye ? 1.0f : 0.0f;
     if (underwater_amount < target_uw) underwater_amount = std::min(target_uw, underwater_amount + dt * 2.5f);
     else if (underwater_amount > target_uw) underwater_amount = std::max(target_uw, underwater_amount - dt * 2.5f);
+
+    if (input.creative_mode) { oxygen = 10.0f; }
+    else if (in_water_eye) {
+        oxygen = std::max(0.0f, oxygen - dt);
+        if (oxygen <= 0.0f) { air_timer_ += dt; if (air_timer_ >= 1.0f) { air_timer_ = 0.0f; take_damage(2, Vec3(0), audio); } }
+    } else { oxygen = std::min(10.0f, oxygen + dt * 2.0f); air_timer_ = 0.0f; }
+
+    if (!input.creative_mode) {
+        if (input.difficulty <= 0) {
+            hunger = 20.0f;
+            saturation = 5.0f;
+            hunger_timer_ = 0.0f;
+            if (hp < max_hp) {
+                regen_timer_ += dt;
+                if (regen_timer_ >= 0.5f) { regen_timer_ = 0.0f; heal(1); }
+            } else {
+                regen_timer_ = 0.0f;
+            }
+        } else {
+            if (sprinting_ && move_speed_norm > 0.1f) hunger_timer_ += dt * 0.08f;
+            hunger_timer_ += dt * 0.0125f;
+            if (hunger_timer_ >= 1.0f) { hunger_timer_ -= 1.0f; if (saturation > 0.0f) saturation = std::max(0.0f, saturation - 1.0f); else hunger = std::max(0.0f, hunger - 1.0f); }
+            if (hunger >= 18.0f && hp < max_hp) { regen_timer_ += dt; if (regen_timer_ >= 4.0f) { regen_timer_=0.0f; heal(1); hunger=std::max(0.0f,hunger-0.2f); } }
+            else {
+                regen_timer_ = 0.0f;
+                if (hunger <= 0.0f) {
+                    regen_timer_ += dt;
+                    const int starvation_floor = input.difficulty == 1 ? 10 : 1;
+                    if (regen_timer_ >= 4.0f) { regen_timer_ = 0.0f; if (hp > starvation_floor) take_damage(1, Vec3(0.0f), audio); }
+                }
+            }
+        }
+        if (poison_timer > 0.0f) {
+            poison_timer = std::max(0.0f, poison_timer - dt);
+            poison_tick_timer_ += dt;
+            if (poison_tick_timer_ >= 1.5f) {
+                poison_tick_timer_ -= 1.5f;
+                if (hp > 1) take_damage(1, Vec3(0.0f), audio, false);
+            }
+        } else {
+            poison_tick_timer_ = 0.0f;
+        }
+    } else {
+        poison_timer = 0.0f;
+        poison_tick_timer_ = 0.0f;
+    }
+
+    if (input.creative_mode || (eating_timer_ > 0.0f && inv.selected_block_id() != eating_item_id_)) {
+        cancel_eating();
+    } else if (eating_timer_ > 0.0f) {
+        eating_timer_ = std::max(0.0f, eating_timer_ - dt);
+        arm_swing = std::max(arm_swing, 0.5f);
+        if (eating_timer_ <= 0.0f) {
+            const uint16_t eaten_id = eating_item_id_;
+            eating_item_id_ = 0;
+            if (is_item_id(eaten_id) && get_item_def(eaten_id).category == ItemCategory::FOOD && hunger < 20.0f) {
+                const auto& food = get_item_def(eaten_id);
+                hunger = std::min(20.0f, hunger + float(food.food_points));
+                saturation = std::min(hunger, saturation + food.saturation_restore);
+                if (eaten_id == item_ids::spider_eye) {
+                    apply_poison(8.0f);
+                    set_status("Spider eye poisoned you");
+                } else {
+                    set_status("Ate " + food.display_name + " (+" + std::to_string(food.food_points) + " hunger)");
+                }
+                inv.consume_selected_one();
+                audio.play(SoundEffect::Eat);
+            } else {
+                set_status("You are already full");
+            }
+        }
+    }
 
     sneaking = (mode == PlayerMode::WALK && input.sneak && !in_water_body);
 
@@ -301,6 +438,7 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             if (on_ground && input.jump_held) {
                 velocity.y = jump_force;
                 on_ground = false;
+                if (!input.creative_mode) hunger_timer_ += 0.04f;
             }
             velocity.y = std::max(velocity.y, -50.0f);
         }
@@ -394,15 +532,76 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
     // Eating food on right-click in Survival
     if (!input.creative_mode && input.place_block) {
         uint16_t sel = inv.selected_block_id();
-        if (is_item_id(sel) && get_item_def(sel).category == ItemCategory::FOOD) {
-            const auto& food = get_item_def(sel);
-            if (hp < max_hp) {
-                heal(food.heal_hp);
+        if (sel == item_ids::empty_bucket || sel == item_ids::water_bucket || sel == item_ids::lava_bucket) {
+            const RaycastHit bucket_hit = world.raycast(eye_position(), forward_dir(), REACH);
+            if (bucket_hit.hit) {
+                const uint16_t hit_id = voxel::type(bucket_hit.block);
+                auto& held = inv.slot_mut(true, inv.selected_hotbar);
+                if (sel == item_ids::empty_bucket && (hit_id == voxel::block_ids::water || hit_id == voxel::block_ids::lava)) {
+                    const uint16_t filled_id = hit_id == voxel::block_ids::water ? item_ids::water_bucket : item_ids::lava_bucket;
+                    bool stored = false;
+                    if (held.count == 1) {
+                        held = {filled_id, 1, -1};
+                        stored = true;
+                    } else if (inv.add_item(filled_id)) {
+                        inv.consume_selected_one();
+                        stored = true;
+                    }
+                    if (stored) {
+                        world.set_block(bucket_hit.block_pos.x, bucket_hit.block_pos.y, bucket_hit.block_pos.z, 0);
+                        set_status(hit_id == voxel::block_ids::water ? "Water collected" : "Lava collected");
+                        audio.play(SoundEffect::ItemPickup, 0.7f);
+                    } else {
+                        set_status("No inventory space for the filled bucket");
+                    }
+                    return;
+                }
+                if (sel == item_ids::water_bucket || sel == item_ids::lava_bucket) {
+                    const IVec3 place_pos = bucket_hit.block_pos + bucket_hit.normal;
+                    const uint16_t fluid_id = sel == item_ids::water_bucket ? voxel::block_ids::water : voxel::block_ids::lava;
+                    const voxel::Block existing = world.get_block(place_pos.x, place_pos.y, place_pos.z);
+                    if ((voxel::is_air(existing) || voxel::is_fluid(existing)) && !overlaps_player(place_pos)) {
+                        world.set_block(place_pos.x, place_pos.y, place_pos.z, voxel::make_block(fluid_id));
+                        held = {item_ids::empty_bucket, 1, -1};
+                        set_status(sel == item_ids::water_bucket ? "Water placed" : "Lava placed");
+                        audio.play(SoundEffect::WaterSplash, 0.7f);
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+        if (is_item_id(sel) && get_item_def(sel).category == ItemCategory::ARMOR) {
+            const auto& armor = get_item_def(sel);
+            const int slot = armor.armor_slot;
+            if (slot >= 0 && slot < int(equipped_armor.size())) {
+                if (equipped_armor[size_t(slot)] == sel) {
+                    set_status("Already wearing " + armor.display_name);
+                    return;
+                }
+                const int new_durability = inv.selected_durability();
+                const uint16_t old_id = equipped_armor[size_t(slot)];
+                const int old_durability = equipped_armor_durability[size_t(slot)];
                 inv.consume_selected_one();
-                audio.play(SoundEffect::Eat);
-                set_status("Ate " + food.display_name + " (+" + std::to_string(food.heal_hp) + " HP)");
-            } else {
-                set_status("Health is already full!");
+                if (is_item_id(old_id)) inv.add_item(old_id, 1, old_durability);
+                equipped_armor[size_t(slot)] = sel;
+                equipped_armor_durability[size_t(slot)] =
+                    new_durability > 0 ? new_durability : armor.max_durability;
+                armor_points = 0;
+                for (uint16_t id : equipped_armor) {
+                    if (is_item_id(id) && get_item_def(id).category == ItemCategory::ARMOR)
+                        armor_points += get_item_def(id).armor_points;
+                }
+                set_status("Equipped " + armor.display_name);
+                audio.play(SoundEffect::ItemPickup);
+                return;
+            }
+        }
+        if (is_item_id(sel) && get_item_def(sel).category == ItemCategory::FOOD) {
+            if (eating_timer_ <= 0.0f) {
+                eating_item_id_ = sel;
+                eating_timer_ = 1.6f;
+                set_status("Eating " + get_item_def(sel).display_name, 1.7f);
             }
             return;
         }
@@ -417,6 +616,8 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                 uint16_t bid = voxel::type(target_hit.block);
                 audio.play(dig_sound_for_block(bid));
                 world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
+                if ((bid == voxel::block_ids::chest || bid == voxel::block_ids::furnace) && drop_item)
+                    drop_item(bid, 0, Vec3(target_hit.block_pos) + Vec3(0.5f));
             }
         } else {
             // Survival mining: hold LMB to break with progress
@@ -443,12 +644,16 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                         rng_ ^= rng_ >> 17;
                         rng_ ^= rng_ << 5;
                         audio.play(dig_sound_for_block(bid), 1.0f);
+                        if (bid == voxel::block_ids::coal_ore || bid == voxel::block_ids::iron_ore ||
+                            bid == voxel::block_ids::gold_ore || bid == voxel::block_ids::copper_ore ||
+                            bid == voxel::block_ids::diamond_ore) gain_experience(bid == voxel::block_ids::diamond_ore ? 5 : 2);
                         auto drop = block_survival_drop(bid, inv.selected_block_id(), rng_);
                         world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
                         if (drop.first != 0 && drop.second > 0) {
-                            inv.add_item(drop.first, drop.second);
-                            audio.play(SoundEffect::ItemPickup, 0.7f);
+                            if (drop_item) drop_item(drop.first, drop.second, Vec3(target_hit.block_pos)+Vec3(0.5f));
+                            else { inv.add_item(drop.first, drop.second); audio.play(SoundEffect::ItemPickup, 0.7f); }
                         }
+                        ++blocks_mined;
                         if (inv.damage_selected_tool()) {
                             audio.play(SoundEffect::ToolBreak);
                             set_status("Tool broke!");
@@ -475,6 +680,7 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                         audio.play(dig_sound_for_block(sel), 0.85f);
                         if (!input.creative_mode) {
                             inv.consume_selected_one();
+                            ++blocks_placed;
                         }
                     }
                 }

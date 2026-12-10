@@ -68,6 +68,10 @@ inline constexpr std::uint16_t lava = 58;
 inline constexpr std::uint16_t gold_ore = 59;
 inline constexpr std::uint16_t copper_ore = 60;
 inline constexpr std::uint16_t obsidian = 61;
+inline constexpr std::uint16_t bed = 62;
+inline constexpr std::uint16_t chest = 63;
+inline constexpr std::uint16_t furnace = 64;
+inline constexpr std::uint16_t crafting_table = 65;
 }
 
 inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
@@ -134,6 +138,10 @@ inline constexpr std::uint32_t default_block_flags(std::uint16_t id) {
 		case block_ids::gold_ore: return 1024u;
 		case block_ids::copper_ore: return 1024u;
 		case block_ids::obsidian: return 1024u;
+		case block_ids::bed: return 1024u;
+		case block_ids::chest: return 1024u;
+		case block_ids::furnace: return 1024u;
+		case block_ids::crafting_table: return 1024u;
 		default: return 0u;
 	}
 }
@@ -201,6 +209,10 @@ inline constexpr std::uint16_t block_id_from_name(std::string_view name) {
 	if (name == "gold_ore") return block_ids::gold_ore;
 	if (name == "copper_ore") return block_ids::copper_ore;
 	if (name == "obsidian") return block_ids::obsidian;
+	if (name == "bed") return block_ids::bed;
+	if (name == "chest") return block_ids::chest;
+	if (name == "furnace") return block_ids::furnace;
+	if (name == "crafting_table") return block_ids::crafting_table;
 	return 0xffff;
 }
 

@@ -1459,6 +1459,82 @@
 				1.0
 			]
 		}
+		,
+		{
+			"category": "functional",
+			"display_name": "Bed",
+			"flags": [
+				"solid"
+			],
+			"id": 62,
+			"name": "bed",
+			"texture_layers": {
+				"side": 20
+			},
+			"tint": [
+				0.85,
+				0.24,
+				0.28,
+				1.0
+			]
+		}
+		,
+		{
+			"category": "functional",
+			"display_name": "Chest",
+			"flags": [
+				"solid"
+			],
+			"id": 63,
+			"name": "chest",
+			"texture_layers": {
+				"side": 20
+			},
+			"tint": [
+				0.63,
+				0.37,
+				0.18,
+				1.0
+			]
+		}
+		,
+		{
+			"category": "functional",
+			"display_name": "Furnace",
+			"flags": [
+				"solid"
+			],
+			"id": 64,
+			"name": "furnace",
+			"texture_layers": {
+				"side": 36
+			},
+			"tint": [
+				0.72,
+				0.74,
+				0.78,
+				1.0
+			]
+		}
+		,
+		{
+			"category": "functional",
+			"display_name": "Crafting Table",
+			"flags": [
+				"solid"
+			],
+			"id": 65,
+			"name": "crafting_table",
+			"texture_layers": {
+				"side": 20
+			},
+			"tint": [
+				0.78,
+				0.55,
+				0.30,
+				1.0
+			]
+		}
 	],
 	"texture_layers": {
 		"cactus_side": 0,

@@ -43,6 +43,8 @@ struct MobEntity {
     float attack_cooldown = 0.0f;
     float panic_timer = 0.0f;
     float sound_timer = 4.0f;
+    float love_timer = 0.0f;
+    float breed_cooldown = 0.0f;
 };
 
 struct Projectile {
@@ -52,6 +54,8 @@ struct Projectile {
     int damage = 3;
 };
 
+struct DroppedItem { uint16_t item_id=0; int count=1; Vec3 position{0.0f}; Vec3 velocity{0.0f}; };
+
 class EntityManager {
 public:
     void clear();
@@ -59,7 +63,10 @@ public:
     std::vector<SavedEntity> export_saved(const Vec3& center, float max_radius = 96.0f) const;
     void import_saved(const std::vector<SavedEntity>& saved, const WorldManager& world, uint32_t seed);
     void update(float dt, float elapsed_time, Player& player, const WorldManager& world,
-                AudioSystem& audio, bool is_night, bool creative_mode);
+                AudioSystem& audio, Inventory& inventory, bool is_night, bool creative_mode, int difficulty = 2);
+    void drop_item(uint16_t id, int count, const Vec3& pos, const Vec3& impulse = Vec3(0.0f));
+    bool feed_animal_ray(const Vec3& origin, const Vec3& direction, float range, Inventory& inventory);
+    const std::vector<DroppedItem>& dropped_items() const { return dropped_items_; }
     bool attack_mob_ray(const Vec3& ray_origin, const Vec3& ray_dir, float max_dist, float damage,
                         Inventory& inv, AudioSystem& audio, std::string& out_msg);
     void build_render_poses(const Player& player, float elapsed_time, bool include_player,
@@ -71,6 +78,7 @@ public:
 private:
     std::vector<MobEntity> mobs_;
     std::vector<Projectile> projectiles_;
+    std::vector<DroppedItem> dropped_items_;
     uint32_t rng_state_ = 123456789u;
     float passive_spawn_timer_ = 0.0f;
     float night_spawn_timer_ = 0.0f;

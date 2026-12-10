@@ -1,5 +1,6 @@
 #include "world_save.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <cstdlib>
@@ -73,8 +74,30 @@ bool WorldSaveService::load_meta(WorldInfo& info) {
     info.player_pos.z = j.value("pz", 0.0f);
     info.player_yaw = j.value("yaw", 0.0f);
     info.player_pitch = j.value("pitch", 0.0f);
+    info.player_hp = std::clamp(j.value("hp", 20), 0, 20);
     info.time_hour = j.value("hour", 8.0f);
     info.creative_mode = j.value("creative_mode", false);
+    info.player_hunger = j.value("hunger", 20.0f);
+    info.player_saturation = j.value("saturation", 5.0f);
+    info.player_oxygen = j.value("oxygen", 10.0f);
+    info.player_poison = std::max(0.0f, j.value("poison", 0.0f));
+    info.player_experience = j.value("experience", 0);
+    info.stats_blocks_mined = j.value("stats_blocks_mined", uint64_t(0));
+    info.stats_blocks_placed = j.value("stats_blocks_placed", uint64_t(0));
+    info.stats_mobs_killed = j.value("stats_mobs_killed", uint64_t(0));
+    info.stats_deaths = j.value("stats_deaths", uint64_t(0));
+    info.stats_damage_taken = j.value("stats_damage_taken", uint64_t(0));
+    info.stats_play_time_seconds = std::max(0.0, j.value("stats_play_time_seconds", 0.0));
+    info.time_scale = j.value("time_scale", 1.0f);
+    info.difficulty = j.value("difficulty", 2);
+    if (j.contains("armor") && j["armor"].is_array()) info.armor = j["armor"].get<std::array<uint16_t,4>>();
+    if (j.contains("armor_durability") && j["armor_durability"].is_array())
+        info.armor_durability = j["armor_durability"].get<std::array<int,4>>();
+    info.keep_inventory = j.value("keep_inventory", false);
+    info.has_spawn_point = j.value("has_spawn_point", false);
+    info.player_spawn_pos.x = j.value("spawn_x", 0.5f);
+    info.player_spawn_pos.y = j.value("spawn_y", 60.0f);
+    info.player_spawn_pos.z = j.value("spawn_z", 0.5f);
     return true;
 }
 
@@ -87,8 +110,29 @@ void WorldSaveService::save_meta(const WorldInfo& info) {
         {"pz", info.player_pos.z},
         {"yaw", info.player_yaw},
         {"pitch", info.player_pitch},
+        {"hp", info.player_hp},
         {"hour", info.time_hour},
-        {"creative_mode", info.creative_mode}
+        {"creative_mode", info.creative_mode},
+        {"hunger", info.player_hunger},
+        {"saturation", info.player_saturation},
+        {"oxygen", info.player_oxygen},
+        {"poison", info.player_poison},
+        {"experience", info.player_experience},
+        {"stats_blocks_mined", info.stats_blocks_mined},
+        {"stats_blocks_placed", info.stats_blocks_placed},
+        {"stats_mobs_killed", info.stats_mobs_killed},
+        {"stats_deaths", info.stats_deaths},
+        {"stats_damage_taken", info.stats_damage_taken},
+        {"stats_play_time_seconds", info.stats_play_time_seconds},
+        {"time_scale", info.time_scale},
+        {"difficulty", info.difficulty},
+        {"armor", info.armor},
+        {"armor_durability", info.armor_durability},
+        {"keep_inventory", info.keep_inventory},
+        {"has_spawn_point", info.has_spawn_point},
+        {"spawn_x", info.player_spawn_pos.x},
+        {"spawn_y", info.player_spawn_pos.y},
+        {"spawn_z", info.player_spawn_pos.z}
     };
     std::ofstream f(world_dir_ + "/meta.json");
     if (f.is_open()) f << j.dump(2);
@@ -98,9 +142,9 @@ void WorldSaveService::save_inventory(const std::vector<SavedInventorySlot>& hot
                                       const std::vector<SavedInventorySlot>& backpack) {
     nlohmann::json j;
     j["hotbar"] = nlohmann::json::array();
-    for (const auto& s : hotbar) j["hotbar"].push_back({{"id", s.item_id}, {"count", s.count}});
+    for (const auto& s : hotbar) j["hotbar"].push_back({{"id", s.item_id}, {"count", s.count}, {"durability", s.durability}});
     j["backpack"] = nlohmann::json::array();
-    for (const auto& s : backpack) j["backpack"].push_back({{"id", s.item_id}, {"count", s.count}});
+    for (const auto& s : backpack) j["backpack"].push_back({{"id", s.item_id}, {"count", s.count}, {"durability", s.durability}});
     std::ofstream f(world_dir_ + "/inventory.json");
     if (f.is_open()) f << j.dump(2);
 }
@@ -116,10 +160,98 @@ bool WorldSaveService::load_inventory(std::vector<SavedInventorySlot>& hotbar,
         for (size_t i = 0; i < std::min(arr.size(), out.size()); ++i) {
             out[i].item_id = static_cast<uint16_t>(arr[i].value("id", 0));
             out[i].count = arr[i].value("count", 0);
+            out[i].durability = arr[i].value("durability", -1);
         }
     };
     read_arr(j.value("hotbar", nlohmann::json::array()), hotbar);
     read_arr(j.value("backpack", nlohmann::json::array()), backpack);
+    return true;
+}
+
+void WorldSaveService::save_chests(const std::vector<SavedChest>& chests) {
+    nlohmann::json data = nlohmann::json::array();
+    for (const auto& chest : chests) {
+        nlohmann::json slots = nlohmann::json::array();
+        for (const auto& slot : chest.slots)
+            slots.push_back({{"id", slot.item_id}, {"count", slot.count}, {"durability", slot.durability}});
+        data.push_back({
+            {"x", chest.position.x}, {"y", chest.position.y}, {"z", chest.position.z},
+            {"slots", std::move(slots)}
+        });
+    }
+    std::ofstream f(world_dir_ + "/chests.json");
+    if (f.is_open()) f << data.dump(2);
+}
+
+bool WorldSaveService::load_chests(std::vector<SavedChest>& chests) {
+    chests.clear();
+    std::ifstream f(world_dir_ + "/chests.json");
+    if (!f.is_open()) return false;
+    nlohmann::json data = nlohmann::json::parse(f, nullptr, false);
+    if (!data.is_array()) return false;
+    for (const auto& item : data) {
+        if (!item.is_object() || !item.contains("slots") || !item["slots"].is_array()) continue;
+        SavedChest chest;
+        chest.position = IVec3(item.value("x", 0), item.value("y", 0), item.value("z", 0));
+        for (const auto& slot : item["slots"]) {
+            if (!slot.is_object()) continue;
+            chest.slots.push_back({
+                static_cast<uint16_t>(slot.value("id", 0)),
+                slot.value("count", 0),
+                slot.value("durability", -1)
+            });
+            if (chest.slots.size() >= 27) break;
+        }
+        chest.slots.resize(27);
+        chests.push_back(std::move(chest));
+    }
+    return true;
+}
+
+void WorldSaveService::save_furnaces(const std::vector<SavedFurnace>& furnaces) {
+    nlohmann::json data = nlohmann::json::array();
+    auto slot_json = [](const SavedInventorySlot& slot) {
+        return nlohmann::json{{"id", slot.item_id}, {"count", slot.count}, {"durability", slot.durability}};
+    };
+    for (const auto& furnace : furnaces) {
+        data.push_back({
+            {"x", furnace.position.x}, {"y", furnace.position.y}, {"z", furnace.position.z},
+            {"input", slot_json(furnace.input)}, {"fuel", slot_json(furnace.fuel)},
+            {"output", slot_json(furnace.output)}, {"cook_progress", furnace.cook_progress},
+            {"burn_time", furnace.burn_time}, {"burn_total", furnace.burn_total}
+        });
+    }
+    std::ofstream f(world_dir_ + "/furnaces.json");
+    if (f.is_open()) f << data.dump(2);
+}
+
+bool WorldSaveService::load_furnaces(std::vector<SavedFurnace>& furnaces) {
+    furnaces.clear();
+    std::ifstream f(world_dir_ + "/furnaces.json");
+    if (!f.is_open()) return false;
+    nlohmann::json data = nlohmann::json::parse(f, nullptr, false);
+    if (!data.is_array()) return false;
+    auto read_slot = [](const nlohmann::json& value) {
+        SavedInventorySlot slot;
+        if (value.is_object()) {
+            slot.item_id = static_cast<uint16_t>(value.value("id", 0));
+            slot.count = value.value("count", 0);
+            slot.durability = value.value("durability", -1);
+        }
+        return slot;
+    };
+    for (const auto& item : data) {
+        if (!item.is_object()) continue;
+        SavedFurnace furnace;
+        furnace.position = IVec3(item.value("x", 0), item.value("y", 0), item.value("z", 0));
+        furnace.input = read_slot(item.value("input", nlohmann::json::object()));
+        furnace.fuel = read_slot(item.value("fuel", nlohmann::json::object()));
+        furnace.output = read_slot(item.value("output", nlohmann::json::object()));
+        furnace.cook_progress = std::clamp(item.value("cook_progress", 0.0f), 0.0f, 4.0f);
+        furnace.burn_time = std::max(0.0f, item.value("burn_time", 0.0f));
+        furnace.burn_total = std::max(0.0f, item.value("burn_total", 0.0f));
+        furnaces.push_back(furnace);
+    }
     return true;
 }
 
@@ -128,7 +260,7 @@ void WorldSaveService::save_entities(const std::vector<SavedEntity>& entities) {
     std::filesystem::create_directories(world_dir_);
     std::ofstream f(world_dir_ + "/entities.dat", std::ios::binary | std::ios::trunc);
     if (!f.is_open()) return;
-    constexpr uint32_t ENT_MAGIC = 0x31544E45u; // "ENT1"
+    constexpr uint32_t ENT_MAGIC = 0x32544E45u; // "ENT2"
     const uint32_t count = static_cast<uint32_t>(entities.size());
     f.write(reinterpret_cast<const char*>(&ENT_MAGIC), sizeof(ENT_MAGIC));
     f.write(reinterpret_cast<const char*>(&count), sizeof(count));
@@ -137,6 +269,8 @@ void WorldSaveService::save_entities(const std::vector<SavedEntity>& entities) {
         f.write(reinterpret_cast<const char*>(&e.position), sizeof(e.position));
         f.write(reinterpret_cast<const char*>(&e.yaw), sizeof(e.yaw));
         f.write(reinterpret_cast<const char*>(&e.tint), sizeof(e.tint));
+        f.write(reinterpret_cast<const char*>(&e.item_id), sizeof(e.item_id));
+        f.write(reinterpret_cast<const char*>(&e.item_count), sizeof(e.item_count));
     }
 }
 
@@ -145,11 +279,11 @@ bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
     out_entities.clear();
     std::ifstream f(world_dir_ + "/entities.dat", std::ios::binary);
     if (!f.is_open()) return false;
-    constexpr uint32_t ENT_MAGIC = 0x31544E45u;
+    constexpr uint32_t ENT_MAGIC_V1 = 0x31544E45u, ENT_MAGIC_V2 = 0x32544E45u;
     uint32_t magic = 0, count = 0;
     f.read(reinterpret_cast<char*>(&magic), sizeof(magic));
     f.read(reinterpret_cast<char*>(&count), sizeof(count));
-    if (!f.good() || magic != ENT_MAGIC) return false;
+    if (!f.good() || (magic != ENT_MAGIC_V1 && magic != ENT_MAGIC_V2)) return false;
     out_entities.reserve(std::min<uint32_t>(count, 1024));
     for (uint32_t i = 0; i < count && f.good(); ++i) {
         SavedEntity e{};
@@ -157,6 +291,10 @@ bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
         f.read(reinterpret_cast<char*>(&e.position), sizeof(e.position));
         f.read(reinterpret_cast<char*>(&e.yaw), sizeof(e.yaw));
         f.read(reinterpret_cast<char*>(&e.tint), sizeof(e.tint));
+        if (magic == ENT_MAGIC_V2) {
+            f.read(reinterpret_cast<char*>(&e.item_id), sizeof(e.item_id));
+            f.read(reinterpret_cast<char*>(&e.item_count), sizeof(e.item_count));
+        }
         if (f.good()) out_entities.push_back(e);
     }
     return true;

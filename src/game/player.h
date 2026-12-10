@@ -4,6 +4,8 @@
 #include "../world/world_manager.h"
 #include "audio.h"
 #include "inventory.h"
+#include <array>
+#include <functional>
 #include <string>
 
 namespace vox {
@@ -35,6 +37,7 @@ struct PlayerInput {
     bool break_held = false;
     bool place_block = false;
     bool creative_mode = true;
+    int difficulty = 2;
     float mouse_dx = 0.0f;
     float mouse_dy = 0.0f;
 };
@@ -64,6 +67,20 @@ public:
     // Survival state
     int hp = 20;
     int max_hp = 20;
+    float hunger = 20.0f;
+    float saturation = 5.0f;
+    float oxygen = 10.0f;
+    float poison_timer = 0.0f;
+    int experience = 0;
+    uint64_t blocks_mined = 0;
+    uint64_t blocks_placed = 0;
+    uint64_t damage_taken = 0;
+    std::array<uint16_t,4> equipped_armor{};
+    std::array<int,4> equipped_armor_durability{{-1,-1,-1,-1}};
+    int armor_points = 0;
+    int experience_level() const { return experience / 10; }
+    float experience_progress() const { return float(experience % 10) / 10.0f; }
+    void gain_experience(int amount) { if (amount > 0) experience += amount; }
     float hurt_timer = 0.0f;
     float hurt_flash = 0.0f;
     float break_progress = 0.0f;
@@ -83,12 +100,15 @@ public:
     Vec3 camera_position(const WorldManager& world) const;
     Mat4 camera_view_matrix(const WorldManager& world) const;
 
-    void take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio);
+    void take_damage(int dmg, const Vec3& knockback_dir, AudioSystem& audio, bool armor_applies = true);
+    void apply_poison(float duration);
+    void cancel_eating();
     void heal(int amount);
     void respawn(const Vec3& spawn_pos, AudioSystem& audio);
     void set_status(const std::string& msg, float duration = 2.2f);
 
-    void update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio);
+    void update(float dt, const PlayerInput& input, WorldManager& world, Inventory& inv, AudioSystem& audio,
+                const std::function<void(uint16_t,int,const Vec3&)>& drop_item = {});
 
 private:
     float double_tap_timer_ = 0.0f;
@@ -100,6 +120,13 @@ private:
     float fall_start_y_ = 0.0f;
     bool was_falling_ = false;
     uint32_t rng_ = 0x9E3779B9u;
+    float hunger_timer_ = 0.0f;
+    float regen_timer_ = 0.0f;
+    float air_timer_ = 0.0f;
+    float poison_tick_timer_ = 0.0f;
+    float suffocation_timer_ = 0.0f;
+    float eating_timer_ = 0.0f;
+    uint16_t eating_item_id_ = 0;
 
     void move_and_collide(float dt, const WorldManager& world);
     bool collides_at(const Vec3& feet_pos, const WorldManager& world) const;

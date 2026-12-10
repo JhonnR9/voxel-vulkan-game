@@ -14,7 +14,8 @@ enum class ItemCategory : uint8_t {
     MATERIAL = 0,
     FOOD = 1,
     TOOL = 2,
-    WEAPON = 3
+    WEAPON = 3,
+    ARMOR = 4
 };
 
 enum class ToolType : uint8_t {
@@ -45,7 +46,10 @@ struct ItemDef {
     float mining_speed = 1.0f;
     float attack_damage = 1.0f;
     int max_durability = 0;
-    int heal_hp = 0; // >0 for edible food
+    int food_points = 0; // >0 for edible food
+    int armor_slot = -1; // helmet, chest, legs, boots
+    int armor_points = 0;
+    float saturation_restore = 0.0f;
 };
 
 namespace item_ids {
@@ -93,8 +97,29 @@ inline constexpr uint16_t diamond_pickaxe = ITEM_ID_BASE + 35;
 inline constexpr uint16_t diamond_axe     = ITEM_ID_BASE + 36;
 inline constexpr uint16_t diamond_shovel  = ITEM_ID_BASE + 37;
 inline constexpr uint16_t diamond_sword   = ITEM_ID_BASE + 38;
+inline constexpr uint16_t leather_helmet = ITEM_ID_BASE + 39;
+inline constexpr uint16_t leather_chestplate = ITEM_ID_BASE + 40;
+inline constexpr uint16_t leather_leggings = ITEM_ID_BASE + 41;
+inline constexpr uint16_t leather_boots = ITEM_ID_BASE + 42;
+inline constexpr uint16_t iron_helmet = ITEM_ID_BASE + 43;
+inline constexpr uint16_t iron_chestplate = ITEM_ID_BASE + 44;
+inline constexpr uint16_t iron_leggings = ITEM_ID_BASE + 45;
+inline constexpr uint16_t iron_boots = ITEM_ID_BASE + 46;
+inline constexpr uint16_t diamond_helmet = ITEM_ID_BASE + 47;
+inline constexpr uint16_t diamond_chestplate = ITEM_ID_BASE + 48;
+inline constexpr uint16_t diamond_leggings = ITEM_ID_BASE + 49;
+inline constexpr uint16_t diamond_boots = ITEM_ID_BASE + 50;
+inline constexpr uint16_t chicken_raw = ITEM_ID_BASE + 51;
+inline constexpr uint16_t chicken_cooked = ITEM_ID_BASE + 52;
+inline constexpr uint16_t fish_raw = ITEM_ID_BASE + 53;
+inline constexpr uint16_t fish_cooked = ITEM_ID_BASE + 54;
+inline constexpr uint16_t mushroom_stew = ITEM_ID_BASE + 55;
+inline constexpr uint16_t wool = ITEM_ID_BASE + 56;
 
-inline constexpr uint16_t COUNT           = 39;
+inline constexpr uint16_t empty_bucket = ITEM_ID_BASE + 57;
+inline constexpr uint16_t water_bucket = ITEM_ID_BASE + 58;
+inline constexpr uint16_t lava_bucket = ITEM_ID_BASE + 59;
+inline constexpr uint16_t COUNT           = 60;
 } // namespace item_ids
 
 inline bool is_item_id(uint16_t id) {

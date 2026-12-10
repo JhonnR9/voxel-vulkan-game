@@ -44,6 +44,55 @@ struct Button {
     }
 };
 
+struct ChestData {
+    vox::IVec3 position{0};
+    std::array<vox::InventorySlot, 27> slots{};
+};
+
+struct FurnaceData {
+    vox::IVec3 position{0};
+    vox::InventorySlot input;
+    vox::InventorySlot fuel;
+    vox::InventorySlot output;
+    float cook_progress = 0.0f;
+    float burn_time = 0.0f;
+    float burn_total = 0.0f;
+};
+
+uint16_t furnace_result(uint16_t item_id) {
+    using namespace vox;
+    if (item_id == item_ids::raw_iron) return item_ids::iron_ingot;
+    if (item_id == item_ids::raw_gold) return item_ids::gold_ingot;
+    if (item_id == item_ids::raw_copper) return item_ids::copper_ingot;
+    if (item_id == item_ids::beef_raw) return item_ids::beef_cooked;
+    if (item_id == item_ids::porkchop_raw) return item_ids::porkchop_cooked;
+    if (item_id == item_ids::mutton_raw) return item_ids::mutton_cooked;
+    if (item_id == item_ids::chicken_raw) return item_ids::chicken_cooked;
+    if (item_id == item_ids::fish_raw) return item_ids::fish_cooked;
+    return 0;
+}
+
+bool is_furnace_fuel(uint16_t item_id) {
+    return item_id == vox::item_ids::coal;
+}
+
+bool recipe_requires_table(uint16_t id) {
+    using namespace vox;
+    switch (id) {
+        case item_ids::wood_pickaxe: case item_ids::wood_axe: case item_ids::wood_shovel: case item_ids::wood_sword:
+        case item_ids::stone_pickaxe: case item_ids::stone_axe: case item_ids::stone_shovel: case item_ids::stone_sword:
+        case item_ids::iron_pickaxe: case item_ids::iron_axe: case item_ids::iron_shovel: case item_ids::iron_sword:
+        case item_ids::diamond_pickaxe: case item_ids::diamond_axe: case item_ids::diamond_shovel: case item_ids::diamond_sword:
+        case item_ids::leather_helmet: case item_ids::leather_chestplate: case item_ids::leather_leggings: case item_ids::leather_boots:
+        case item_ids::iron_helmet: case item_ids::iron_chestplate: case item_ids::iron_leggings: case item_ids::iron_boots:
+        case item_ids::diamond_helmet: case item_ids::diamond_chestplate: case item_ids::diamond_leggings: case item_ids::diamond_boots:
+        case voxel::block_ids::bed: case voxel::block_ids::chest: case voxel::block_ids::furnace:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void draw_button(vox::Renderer& r, const Button& b, float mx, float my, bool active = false) {
     bool hover = b.contains(mx, my);
     vox::Vec4 bg = active ? vox::Vec4(0.24f, 0.45f, 0.72f, 0.92f)
@@ -709,12 +758,19 @@ int main(int argc, char** argv) {
     std::vector<std::string> console_history;
     int console_history_pos = -1;
     bool creative_mode = false;
+    int difficulty = 2;
+    bool death_registered_for_life = false;
     vox::CreativeTab creative_tab = vox::CreativeTab::SURVIVAL_INV;
     int creative_scroll = 0;
     int recipe_scroll = 0;
     std::string creative_search;
     bool search_focused = false;
     std::array<vox::InventorySlot, 9> craft_grid{};
+    bool chest_open = false;
+    vox::IVec3 open_chest_pos{0};
+    bool furnace_open = false;
+    vox::IVec3 open_furnace_pos{0};
+    bool workbench_open = false;
     uint16_t held_item_id = 0;
     int held_item_count = 0;
     int held_item_durability = -1;
@@ -736,24 +792,105 @@ int main(int argc, char** argv) {
     float menu_angle = 0.0f;
     vox::EntityManager entities;
     bool mobs_spawned = false;
+    std::vector<ChestData> chest_data;
+    std::vector<FurnaceData> furnace_data;
 
     auto set_relative_mouse = [&](bool captured) {
         SDL_SetWindowRelativeMouseMode(window, captured);
     };
 
+    auto find_chest_data = [&](const vox::IVec3& pos) -> ChestData* {
+        for (auto& chest : chest_data) {
+            if (chest.position.x == pos.x && chest.position.y == pos.y && chest.position.z == pos.z)
+                return &chest;
+        }
+        return nullptr;
+    };
+
+    auto save_chest_data = [&]() {
+        if (!active_save) return;
+        std::vector<vox::SavedChest> saved_chests;
+        saved_chests.reserve(chest_data.size());
+        for (const auto& chest : chest_data) {
+            vox::SavedChest saved;
+            saved.position = chest.position;
+            for (const auto& slot : chest.slots)
+                saved.slots.push_back({slot.item_id, slot.count, slot.durability});
+            saved_chests.push_back(std::move(saved));
+        }
+        active_save->save_chests(saved_chests);
+    };
+
+    auto find_furnace_data = [&](const vox::IVec3& pos) -> FurnaceData* {
+        for (auto& furnace : furnace_data) {
+            if (furnace.position.x == pos.x && furnace.position.y == pos.y && furnace.position.z == pos.z)
+                return &furnace;
+        }
+        return nullptr;
+    };
+
+    auto save_furnace_data = [&]() {
+        if (!active_save) return;
+        std::vector<vox::SavedFurnace> saved_furnaces;
+        saved_furnaces.reserve(furnace_data.size());
+        for (const auto& furnace : furnace_data) {
+            vox::SavedFurnace saved;
+            saved.position = furnace.position;
+            saved.input = {furnace.input.item_id, furnace.input.count, furnace.input.durability};
+            saved.fuel = {furnace.fuel.item_id, furnace.fuel.count, furnace.fuel.durability};
+            saved.output = {furnace.output.item_id, furnace.output.count, furnace.output.durability};
+            saved.cook_progress = furnace.cook_progress;
+            saved.burn_time = furnace.burn_time;
+            saved.burn_total = furnace.burn_total;
+            saved_furnaces.push_back(saved);
+        }
+        active_save->save_furnaces(saved_furnaces);
+    };
+
     auto enter_world = [&](const vox::WorldInfo& info) {
+        death_registered_for_life = false;
         active_world_info = info;
         active_save = std::make_shared<vox::WorldSaveService>(info.id);
         renderer.clear_all_chunks();
         world.set_render_distance(horiz_dist, vert_dist);
         world.start_world(info.seed, active_save);
 
+        player.hunger = 20.0f; player.saturation = 5.0f; player.oxygen = 10.0f; player.poison_timer = 0.0f;
+        player.experience = 0; player.equipped_armor = {}; player.equipped_armor_durability = {{-1,-1,-1,-1}}; player.armor_points = 0;
+        player.blocks_mined = 0; player.blocks_placed = 0; player.damage_taken = 0;
+
         vox::WorldInfo loaded = info;
         const bool loaded_meta = active_save->load_meta(loaded);
         if (loaded_meta) {
             active_world_info = loaded;
+            player.hunger = loaded.player_hunger;
+            player.saturation = loaded.player_saturation;
+            player.oxygen = loaded.player_oxygen;
+            player.poison_timer = loaded.player_poison;
+            player.experience = loaded.player_experience;
+            player.blocks_mined = loaded.stats_blocks_mined;
+            player.blocks_placed = loaded.stats_blocks_placed;
+            player.damage_taken = loaded.stats_damage_taken;
+            player.equipped_armor = loaded.armor;
+            player.equipped_armor_durability = loaded.armor_durability;
+            player.armor_points = 0;
+            for (size_t i = 0; i < player.equipped_armor.size(); ++i) {
+                const uint16_t id = player.equipped_armor[i];
+                if (!vox::is_item_id(id) || vox::get_item_def(id).category != vox::ItemCategory::ARMOR) {
+                    player.equipped_armor[i] = 0;
+                    player.equipped_armor_durability[i] = -1;
+                    continue;
+                }
+                const int max_durability = vox::get_item_def(id).max_durability;
+                if (player.equipped_armor_durability[i] <= 0 || player.equipped_armor_durability[i] > max_durability)
+                    player.equipped_armor_durability[i] = max_durability;
+                player.armor_points += vox::get_item_def(id).armor_points;
+            }
+            day_night.time_scale = std::clamp(loaded.time_scale, 0.1f, 100.0f);
         }
         creative_mode = active_world_info.creative_mode;
+        difficulty = std::clamp(active_world_info.difficulty, 0, 3);
+        keep_inventory = active_world_info.keep_inventory;
         creative_tab = creative_mode ? vox::CreativeTab::BUILDING : vox::CreativeTab::SURVIVAL_INV;
         if (loaded_meta && loaded.player_pos.y != 60.0f) {
             player.position = loaded.player_pos;
@@ -770,13 +907,63 @@ int main(int argc, char** argv) {
         player.velocity = {0, 0, 0};
         player.mode = vox::PlayerMode::WALK;
         player.body_yaw = player.yaw;
-        player.hp = player.max_hp;
+        player.hp = std::clamp(active_world_info.player_hp, 0, player.max_hp);
+        death_registered_for_life = player.hp <= 0;
         player.hurt_timer = 0.0f;
         player.hurt_flash = 0.0f;
         player.break_progress = 0.0f;
         player.status_msg_timer = 0.0f;
         entities.clear();
         mobs_spawned = false;
+        chest_data.clear();
+        furnace_data.clear();
+        {
+            std::vector<vox::SavedChest> loaded_chests;
+            if (active_save->load_chests(loaded_chests)) {
+                for (const auto& saved : loaded_chests) {
+                    ChestData chest;
+                    chest.position = saved.position;
+                    for (size_t i = 0; i < std::min(chest.slots.size(), saved.slots.size()); ++i) {
+                        const auto& slot = saved.slots[i];
+                        if (slot.item_id == 0 || slot.count <= 0) continue;
+                        int durability = -1;
+                        if (vox::is_item_id(slot.item_id) && vox::get_item_def(slot.item_id).max_durability > 0) {
+                            const int max_durability = vox::get_item_def(slot.item_id).max_durability;
+                            durability = slot.durability > 0 ? std::clamp(slot.durability, 1, max_durability) : max_durability;
+                        }
+                        chest.slots[i] = {slot.item_id, std::min(slot.count, vox::item_max_stack(slot.item_id)), durability};
+                    }
+                    chest_data.push_back(std::move(chest));
+                }
+            }
+        }
+        {
+            std::vector<vox::SavedFurnace> loaded_furnaces;
+            if (active_save->load_furnaces(loaded_furnaces)) {
+                for (const auto& saved : loaded_furnaces) {
+                    FurnaceData furnace;
+                    furnace.position = saved.position;
+                    auto restore_slot = [](const vox::SavedInventorySlot& slot) {
+                        vox::InventorySlot restored;
+                        if (slot.item_id == 0 || slot.count <= 0) return restored;
+                        int durability = -1;
+                        if (vox::is_item_id(slot.item_id) && vox::get_item_def(slot.item_id).max_durability > 0) {
+                            const int max_durability = vox::get_item_def(slot.item_id).max_durability;
+                            durability = slot.durability > 0 ? std::clamp(slot.durability, 1, max_durability) : max_durability;
+                        }
+                        restored = {slot.item_id, std::min(slot.count, vox::item_max_stack(slot.item_id)), durability};
+                        return restored;
+                    };
+                    furnace.input = restore_slot(saved.input);
+                    furnace.fuel = restore_slot(saved.fuel);
+                    furnace.output = restore_slot(saved.output);
+                    furnace.cook_progress = std::clamp(saved.cook_progress, 0.0f, 4.0f);
+                    furnace.burn_time = std::max(0.0f, saved.burn_time);
+                    furnace.burn_total = std::max(0.0f, saved.burn_total);
+                    furnace_data.push_back(furnace);
+                }
+            }
+        }
         {
             std::vector<vox::SavedInventorySlot> hb_chk, bp_chk;
             if (active_save->load_inventory(hb_chk, bp_chk)) {
@@ -789,7 +976,11 @@ int main(int argc, char** argv) {
         }
 
         state = AppState::PLAYING;
+        player.cancel_eating();
         mouse_unlocked = false;
+        chest_open = false;
+        furnace_open = false;
+        workbench_open = false;
         held_item_id = 0;
         held_item_count = 0;
         held_item_durability = -1;
@@ -804,7 +995,13 @@ int main(int argc, char** argv) {
 
     auto close_inventory = [&]() {
         if (held_item_id != 0 && held_item_count > 0) {
-            if (!creative_mode) inventory.add_item(held_item_id, held_item_count, held_item_durability);
+            if (!creative_mode) {
+                const int added = inventory.add_item_count(held_item_id, held_item_count, held_item_durability);
+                if (added < held_item_count) {
+                    const vox::Vec3 drop_pos = player.position + player.forward_dir() * 1.5f + vox::Vec3(0.0f, 1.0f, 0.0f);
+                    entities.drop_item(held_item_id, held_item_count - added, drop_pos);
+                }
+            }
             held_item_id = 0;
             held_item_count = 0;
             held_item_durability = -1;
@@ -813,15 +1010,24 @@ int main(int argc, char** argv) {
         drag_visited.clear();
         for (auto& cs : craft_grid) {
             if (!cs.empty()) {
-                inventory.add_item(cs.item_id, cs.count, cs.durability);
+                const int added = inventory.add_item_count(cs.item_id, cs.count, cs.durability);
+                if (added < cs.count) {
+                    const vox::Vec3 drop_pos = player.position + player.forward_dir() * 1.5f + vox::Vec3(0.0f, 1.0f, 0.0f);
+                    entities.drop_item(cs.item_id, cs.count - added, drop_pos);
+                }
                 cs.clear();
             }
         }
+        save_chest_data();
+        save_furnace_data();
         if (search_focused) {
             search_focused = false;
             SDL_StopTextInput(window);
         }
         mouse_unlocked = false;
+        chest_open = false;
+        furnace_open = false;
+        workbench_open = false;
         set_relative_mouse(true);
     };
 
@@ -830,10 +1036,26 @@ int main(int argc, char** argv) {
         active_world_info.player_pos = player.position;
         active_world_info.player_yaw = player.yaw;
         active_world_info.player_pitch = player.pitch;
+        active_world_info.player_hp = player.hp;
         active_world_info.time_hour = day_night.hour;
+        active_world_info.player_hunger = player.hunger;
+        active_world_info.player_saturation = player.saturation;
+        active_world_info.player_oxygen = player.oxygen;
+        active_world_info.player_poison = player.poison_timer;
+        active_world_info.player_experience = player.experience;
+        active_world_info.stats_blocks_mined = player.blocks_mined;
+        active_world_info.stats_blocks_placed = player.blocks_placed;
+        active_world_info.stats_damage_taken = player.damage_taken;
+        active_world_info.armor = player.equipped_armor;
+        active_world_info.armor_durability = player.equipped_armor_durability;
+        active_world_info.time_scale = day_night.time_scale;
+        active_world_info.difficulty = difficulty;
+        active_world_info.keep_inventory = keep_inventory;
         active_save->save_meta(active_world_info);
         active_save->flush_edits();
         inventory.save_to(*active_save);
+        save_chest_data();
+        save_furnace_data();
         if (mobs_spawned) {
             active_save->save_entities(entities.export_saved(player.position, 96.0f));
         }
@@ -850,9 +1072,24 @@ int main(int argc, char** argv) {
         std::istringstream in(line.substr(1));
         std::string cmd, a, b, c;
         in >> cmd >> a >> b >> c;
-        if (cmd == "help") { for (const char* item : {"/help - list commands", "/clear - clear console", "/time set <0-24|day|night>", "/time speed <n>", "/gamemode <0|1>", "/tgm - toggle game mode", "/seed - show world seed", "/tp <x y z|spawn>", "/world [regenerate]", "/noclip", "/fly", "/kill all", "/player.<walk_speed|run_speed|fly_speed|jump_force|gravity> <n>", "/gamerule keepinventory <true|false>"}) console_print(item); return; }
+        if (cmd == "help") { for (const char* item : {"/help - list commands", "/clear - clear console", "/stats - show survival statistics", "/time set <0-24|day|night>", "/time speed <n>", "/difficulty <0-3>", "/gamemode <0|1>", "/tgm - toggle game mode", "/seed - show world seed", "/tp <x y z|spawn>", "/spawnpoint - set your respawn point", "/world [regenerate]", "/noclip", "/fly", "/kill all", "/player.<walk_speed|run_speed|fly_speed|jump_force|gravity> <n>", "/gamerule keepinventory <true|false>"}) console_print(item); return; }
         if (cmd == "clear") { console_lines.clear(); return; }
         if (cmd == "seed") { console_print("Seed: " + std::to_string(active_world_info.seed)); return; }
+        if (cmd == "stats") {
+            const auto play_seconds = static_cast<uint64_t>(std::max(0.0, active_world_info.stats_play_time_seconds));
+            const uint64_t hours = play_seconds / 3600;
+            const uint64_t minutes = (play_seconds / 60) % 60;
+            const uint64_t seconds = play_seconds % 60;
+            console_print("Statistics");
+            console_print("Blocks mined: " + std::to_string(player.blocks_mined));
+            console_print("Blocks placed: " + std::to_string(player.blocks_placed));
+            console_print("Mobs killed: " + std::to_string(active_world_info.stats_mobs_killed));
+            console_print("Deaths: " + std::to_string(active_world_info.stats_deaths));
+            console_print("Damage taken: " + std::to_string(player.damage_taken) + " HP");
+            console_print("Play time: " + std::to_string(hours) + "h " + std::to_string(minutes) + "m " + std::to_string(seconds) + "s");
+            return;
+        }
+        if (cmd == "difficulty") { if(a.empty()) { console_print("Difficulty: "+std::to_string(difficulty)); return; } try { int d=std::stoi(a); if(d<0||d>3) throw std::out_of_range("difficulty"); difficulty=d; active_world_info.difficulty=d; console_print("Difficulty set: "+std::to_string(d)); } catch (...) { console_print("Usage: /difficulty <0 peaceful, 1 easy, 2 normal, 3 hard>"); } return; }
         if (cmd == "world") {
             if (a == "regenerate") {
                 if (!active_save) { console_print("No active world"); return; }
@@ -860,10 +1097,18 @@ int main(int argc, char** argv) {
                 world.stop_world(); vox::WorldSaveService::delete_world(id);
                 active_save = std::make_shared<vox::WorldSaveService>(id);
                 renderer.clear_all_chunks(); world.start_world(seed, active_save); entities.clear(); mobs_spawned = false;
+                chest_data.clear();
+                furnace_data.clear();
+                active_world_info.stats_blocks_mined = 0; active_world_info.stats_blocks_placed = 0;
+                active_world_info.stats_mobs_killed = 0; active_world_info.stats_deaths = 0;
+                active_world_info.stats_damage_taken = 0; active_world_info.stats_play_time_seconds = 0.0;
+                player.blocks_mined = 0; player.blocks_placed = 0; player.damage_taken = 0;
+                death_registered_for_life = false;
+                active_world_info.has_spawn_point = false;
                 player.position = {0.5f, float(world.find_spawn_y(0, 0)), 0.5f}; player.velocity = {0,0,0};
                 console_print("World regenerated with seed " + std::to_string(seed)); return;
             }
-            console_print("World options: seed=" + std::to_string(active_world_info.seed) + ", mode=" + (creative_mode ? "creative" : "survival") + ", time=" + std::to_string(day_night.hour)); return;
+            console_print("World options: seed=" + std::to_string(active_world_info.seed) + ", mode=" + (creative_mode ? "creative" : "survival") + ", difficulty=" + std::to_string(difficulty) + ", time=" + std::to_string(day_night.hour)); return;
         }
         if (cmd == "time" && a == "set") {
             if (b == "day") day_night.set_hour(10.0f);
@@ -878,7 +1123,20 @@ int main(int argc, char** argv) {
         if (cmd == "noclip") { player.mode = player.mode == vox::PlayerMode::NOCLIP ? vox::PlayerMode::WALK : vox::PlayerMode::NOCLIP; console_print("Noclip toggled"); return; }
         if (cmd == "fly") { player.mode = player.mode == vox::PlayerMode::FLY ? vox::PlayerMode::WALK : vox::PlayerMode::FLY; console_print("Fly toggled"); return; }
         if (cmd == "kill" && a == "all") { entities.kill_all(); console_print("All mobs removed"); return; }
-        if (cmd == "gamerule" && a == "keepinventory" && (b == "true" || b == "false")) { keep_inventory = b == "true"; console_print(std::string("keepinventory = ") + (keep_inventory ? "true" : "false")); return; }
+        if (cmd == "gamerule" && a == "keepinventory" && (b == "true" || b == "false")) {
+            keep_inventory = b == "true";
+            active_world_info.keep_inventory = keep_inventory;
+            save_current_world();
+            console_print(std::string("keepinventory = ") + (keep_inventory ? "true" : "false"));
+            return;
+        }
+        if (cmd == "spawnpoint" && a.empty()) {
+            active_world_info.has_spawn_point = true;
+            active_world_info.player_spawn_pos = player.position;
+            save_current_world();
+            console_print("Respawn point set");
+            return;
+        }
         if (cmd.rfind("player.", 0) == 0) {
             float v; try { v = std::stof(a); if (!(v > 0.0f) || v > 100.0f) throw std::out_of_range("value"); }
             catch (...) { console_print("Provide a positive value up to 100."); return; }
@@ -890,7 +1148,14 @@ int main(int argc, char** argv) {
             else { console_print("Unknown player property"); return; }
             console_print(cmd + " = " + std::to_string(v)); return;
         }
-        if (cmd == "tp" && a == "spawn") { player.position = {0.5f, float(world.find_spawn_y(0, 0)), 0.5f}; player.velocity = {0,0,0}; console_print("Teleported to spawn"); return; }
+        if (cmd == "tp" && a == "spawn") {
+            player.position = active_world_info.has_spawn_point
+                ? active_world_info.player_spawn_pos
+                : vox::Vec3(0.5f, float(world.find_spawn_y(0, 0)), 0.5f);
+            player.velocity = {0,0,0};
+            console_print("Teleported to spawn");
+            return;
+        }
         if (cmd == "tp") { float x,y,z; try { x=std::stof(a); y=std::stof(b); std::string zs; in >> zs; z=std::stof(zs); player.position={x,y,z}; player.velocity={0,0,0}; console_print("Teleported"); } catch (...) { console_print("Usage: /tp x y z"); } return; }
         console_print("Unknown or not yet implemented command: /" + cmd);
     };
@@ -907,6 +1172,8 @@ int main(int argc, char** argv) {
         float dt = std::clamp(float(now_ticks - last_ticks) / 1e9f, 0.0001f, 0.05f);
         last_ticks = now_ticks;
         elapsed_time += dt;
+        if (state == AppState::PLAYING && active_save && !world.is_initial_loading())
+            active_world_info.stats_play_time_seconds += dt;
 
         fps_timer += dt;
         ++fps_frames;
@@ -961,6 +1228,58 @@ int main(int argc, char** argv) {
                     }
                     if (state == AppState::PLAYING && !mouse_unlocked && (creative_mode || player.hp > 0)) {
                         pinput.place_block = true;
+                        const auto hit = world.raycast(player.eye_position(), player.forward_dir(), 8.0f);
+                        if (hit.hit && voxel::type(hit.block) == voxel::block_ids::chest) {
+                            pinput.place_block = false;
+                            open_chest_pos = hit.block_pos;
+                            if (!find_chest_data(open_chest_pos)) {
+                                ChestData chest;
+                                chest.position = open_chest_pos;
+                                chest_data.push_back(std::move(chest));
+                            }
+                            chest_open = true;
+                            furnace_open = false;
+                            workbench_open = false;
+                            mouse_unlocked = true;
+                            set_relative_mouse(false);
+                            audio.play(vox::SoundEffect::UiClick, 0.5f);
+                        } else if (hit.hit && voxel::type(hit.block) == voxel::block_ids::furnace) {
+                            pinput.place_block = false;
+                            open_furnace_pos = hit.block_pos;
+                            if (!find_furnace_data(open_furnace_pos)) {
+                                FurnaceData furnace;
+                                furnace.position = open_furnace_pos;
+                                furnace_data.push_back(std::move(furnace));
+                            }
+                            chest_open = false;
+                            furnace_open = true;
+                            workbench_open = false;
+                            mouse_unlocked = true;
+                            set_relative_mouse(false);
+                            audio.play(vox::SoundEffect::UiClick, 0.5f);
+                        } else if (hit.hit && voxel::type(hit.block) == voxel::block_ids::crafting_table) {
+                            pinput.place_block = false;
+                            chest_open = false;
+                            furnace_open = false;
+                            workbench_open = true;
+                            mouse_unlocked = true;
+                            set_relative_mouse(false);
+                            audio.play(vox::SoundEffect::UiClick, 0.5f);
+                        } else if (hit.hit && voxel::type(hit.block) == voxel::block_ids::bed) {
+                            pinput.place_block = false;
+                            if (day_night.hour >= 18.0f || day_night.hour < 6.0f) {
+                                active_world_info.has_spawn_point = true;
+                                active_world_info.player_spawn_pos =
+                                    vox::Vec3(float(hit.block_pos.x) + 0.5f, float(hit.block_pos.y) + 1.0f,
+                                             float(hit.block_pos.z) + 0.5f);
+                                day_night.set_hour(8.0f);
+                                player.set_status("Slept; respawn point set");
+                                audio.play(vox::SoundEffect::UiClick, 0.55f);
+                                save_current_world();
+                            } else {
+                                player.set_status("You can only sleep at night");
+                            }
+                        }
                     }
                 } else if (ev.button.button == SDL_BUTTON_MIDDLE && state == AppState::PLAYING && !mouse_unlocked) {
                     auto hit = world.raycast(player.eye_position(), player.forward_dir(), 8.0f);
@@ -1014,7 +1333,7 @@ int main(int argc, char** argv) {
                     if (key == SDLK_ESCAPE) { console_open = false; mouse_unlocked = false; SDL_StopTextInput(window); set_relative_mouse(true); }
                     else if (key == SDLK_BACKSPACE && !console_input.empty()) console_input.pop_back();
                     else if (key == SDLK_UP && !console_history.empty()) { if(console_history_pos<0) console_history_pos=int(console_history.size()); console_history_pos=std::max(0,console_history_pos-1); console_input=console_history[size_t(console_history_pos)]; }
-                    else if (key == SDLK_TAB) { static const std::vector<std::string> suggestions={"/help","/clear","/time set ","/time speed ","/gamemode ","/tgm","/seed","/tp ","/world","/noclip","/fly","/kill all","/player.walk_speed ","/player.run_speed ","/player.fly_speed ","/player.jump_force ","/player.gravity ","/gamerule keepinventory "}; for(const auto& s:suggestions) if(s.rfind(console_input,0)==0){console_input=s;break;} }
+                    else if (key == SDLK_TAB) { static const std::vector<std::string> suggestions={"/help","/clear","/stats","/time set ","/time speed ","/gamemode ","/tgm","/seed","/tp ","/spawnpoint","/world","/noclip","/fly","/kill all","/player.walk_speed ","/player.run_speed ","/player.fly_speed ","/player.jump_force ","/player.gravity ","/gamerule keepinventory "}; for(const auto& s:suggestions) if(s.rfind(console_input,0)==0){console_input=s;break;} }
                     else if (key == SDLK_RETURN) { if(!console_input.empty()) console_history.push_back(console_input); run_console_line(console_input); console_input.clear(); console_open=false; mouse_unlocked=false; SDL_StopTextInput(window); set_relative_mouse(true); }
                     continue;
                 }
@@ -1125,6 +1444,40 @@ int main(int argc, char** argv) {
         } else {
             if (state == AppState::PLAYING) {
                 day_night.update(dt);
+                for (auto& furnace : furnace_data) {
+                    const uint16_t result_id = furnace_result(furnace.input.item_id);
+                    const bool output_fits = result_id != 0 &&
+                        (furnace.output.empty() ||
+                         (furnace.output.item_id == result_id &&
+                          furnace.output.count < vox::item_max_stack(result_id)));
+                    if (furnace.burn_time > 0.0f)
+                        furnace.burn_time = std::max(0.0f, furnace.burn_time - dt);
+                    if (!output_fits) {
+                        furnace.cook_progress = 0.0f;
+                        continue;
+                    }
+                    if (furnace.burn_time <= 0.0f && is_furnace_fuel(furnace.fuel.item_id) && furnace.fuel.count > 0) {
+                        --furnace.fuel.count;
+                        if (furnace.fuel.count <= 0) furnace.fuel.clear();
+                        furnace.burn_time = 32.0f;
+                        furnace.burn_total = 32.0f;
+                    }
+                    if (furnace.burn_time > 0.0f) {
+                        furnace.cook_progress += dt;
+                        if (furnace.cook_progress >= 4.0f) {
+                            furnace.cook_progress -= 4.0f;
+                            --furnace.input.count;
+                            if (furnace.input.count <= 0) furnace.input.clear();
+                            if (furnace.output.empty()) furnace.output = {result_id, 1, -1};
+                            else ++furnace.output.count;
+                            if (!creative_mode &&
+                                (result_id == vox::item_ids::iron_ingot ||
+                                 result_id == vox::item_ids::gold_ingot ||
+                                 result_id == vox::item_ids::copper_ingot))
+                                player.gain_experience(1);
+                        }
+                    }
+                }
                 if (!world.is_initial_loading()) {
                     const bool is_night = day_night.state().daylight < 0.35f;
                     if (!mobs_spawned) {
@@ -1137,12 +1490,13 @@ int main(int argc, char** argv) {
                         mobs_spawned = true;
                     }
                     pinput.creative_mode = creative_mode;
+                    pinput.difficulty = difficulty;
                     if (pinput.break_block && (creative_mode || player.hp > 0)) {
                         std::string kill_msg;
                         float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
                         if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg)) {
                             audio.play(vox::SoundEffect::Swing, 0.65f);
-                            if (!kill_msg.empty()) player.set_status(kill_msg, 2.5f);
+                            if (!kill_msg.empty()) { player.set_status(kill_msg, 2.5f); if (!creative_mode) { player.gain_experience(3); ++active_world_info.stats_mobs_killed; } }
                             if (!creative_mode && inventory.damage_selected_tool()) {
                                 audio.play(vox::SoundEffect::ToolBreak);
                                 player.set_status("Weapon broke!", 2.0f);
@@ -1152,10 +1506,59 @@ int main(int argc, char** argv) {
                             pinput.break_held = false;
                         }
                     }
-                    player.update(dt, pinput, world, inventory, audio);
-                    entities.update(dt, elapsed_time, player, world, audio, is_night, creative_mode);
+                    if (pinput.place_block && !creative_mode && entities.feed_animal_ray(player.eye_position(), player.forward_dir(), 4.2f, inventory)) {
+                        pinput.place_block = false; player.set_status("Animal is ready to breed"); audio.play(vox::SoundEffect::Eat,0.65f);
+                    }
+                    auto drop_world_item = [&](uint16_t id, int count, const vox::Vec3& pos) {
+                        entities.drop_item(id, count, pos);
+                        if (id != voxel::block_ids::chest && id != voxel::block_ids::furnace) return;
+                        const vox::IVec3 broken_pos(int(std::floor(pos.x)), int(std::floor(pos.y)), int(std::floor(pos.z)));
+                        if (id == voxel::block_ids::chest) {
+                            for (auto it = chest_data.begin(); it != chest_data.end(); ++it) {
+                                if (it->position.x != broken_pos.x || it->position.y != broken_pos.y || it->position.z != broken_pos.z)
+                                    continue;
+                                for (const auto& slot : it->slots) {
+                                    if (!slot.empty()) entities.drop_item(slot.item_id, slot.count, pos);
+                                }
+                                const bool was_open = chest_open && open_chest_pos.x == broken_pos.x &&
+                                                      open_chest_pos.y == broken_pos.y && open_chest_pos.z == broken_pos.z;
+                                chest_data.erase(it);
+                                save_chest_data();
+                                if (was_open) {
+                                    chest_open = false;
+                                    mouse_unlocked = false;
+                                    set_relative_mouse(true);
+                                }
+                                break;
+                            }
+                        } else {
+                            for (auto it = furnace_data.begin(); it != furnace_data.end(); ++it) {
+                                if (it->position.x != broken_pos.x || it->position.y != broken_pos.y || it->position.z != broken_pos.z)
+                                    continue;
+                                for (const auto* slot : {&it->input, &it->fuel, &it->output})
+                                    if (!slot->empty()) entities.drop_item(slot->item_id, slot->count, pos);
+                                const bool was_open = furnace_open && open_furnace_pos.x == broken_pos.x &&
+                                                      open_furnace_pos.y == broken_pos.y && open_furnace_pos.z == broken_pos.z;
+                                furnace_data.erase(it);
+                                save_furnace_data();
+                                if (was_open) {
+                                    furnace_open = false;
+                                    mouse_unlocked = false;
+                                    set_relative_mouse(true);
+                                }
+                                break;
+                            }
+                        }
+                    };
+                    player.update(dt, pinput, world, inventory, audio, drop_world_item);
+                    entities.update(dt, elapsed_time, player, world, audio, inventory, is_night, creative_mode, difficulty);
                     if (!creative_mode && player.hp <= 0) {
                         set_relative_mouse(false);
+                        if (!death_registered_for_life) {
+                            death_registered_for_life = true;
+                            ++active_world_info.stats_deaths;
+                            save_current_world();
+                        }
                     }
                 }
             }
@@ -1622,6 +2025,10 @@ int main(int argc, char** argv) {
                 }
             } else {
                 if (draw_check("Cheats / comandos", cheats)) { cheats = !cheats; settings_changed = true; }
+                static const char* difficulty_names[] = {"Peaceful", "Easy", "Normal", "Hard"};
+                if (draw_option("Survival difficulty", difficulty_names[std::clamp(difficulty,0,3)])) {
+                    difficulty=(difficulty+1)%4; active_world_info.difficulty=difficulty; save_current_world(); settings_changed=true;
+                }
                 float op = draw_slider(6, "Console opacity", console_opacity * 100.0f, 10.0f, 100.0f, 5.0f,
                                        std::to_string(int(std::round(console_opacity * 100.0f))) + "%");
                 if (std::abs(op / 100.0f - console_opacity) > 0.001f) { console_opacity = op / 100.0f; settings_changed = true; }
@@ -1771,8 +2178,28 @@ int main(int argc, char** argv) {
                             }
                         }
                         char hp_buf[32];
-                        std::snprintf(hp_buf, sizeof(hp_buf), "HP %d/%d", player.hp, player.max_hp);
+                        std::snprintf(hp_buf, sizeof(hp_buf), "HP %d/%d  Armor %d", player.hp, player.max_hp, player.armor_points);
                         renderer.draw_text(hb_x + 196.0f, hp_y - 2.0f, hp_buf, {1.0f, 0.78f, 0.80f, 0.95f}, 0.72f);
+                        if (player.poison_timer > 0.0f) {
+                            const std::string poison = "Poison " + std::to_string(int(std::ceil(player.poison_timer))) + "s";
+                            renderer.draw_text(sw - renderer.measure_text(poison, 0.72f) - 18.0f,
+                                               hp_y - 2.0f, poison, {0.72f, 0.95f, 0.38f, 0.95f}, 0.72f);
+                        }
+                        for (int i=0;i<10;++i) {
+                            const float x=hb_x+8.0f+i*18.0f;
+                            renderer.draw_rect(x,hp_y-10.0f,14.0f,5.0f,{0.12f,0.10f,0.08f,0.9f});
+                            if (player.hunger >= (i+1)*2) renderer.draw_rect(x,hp_y-10.0f,14.0f,5.0f,{0.94f,0.62f,0.18f,1.0f});
+                            else if (player.hunger > i*2) renderer.draw_rect(x,hp_y-10.0f,7.0f,5.0f,{0.94f,0.62f,0.18f,1.0f});
+                        }
+                        if (player.oxygen < 10.0f) for (int i=0;i<10;++i) {
+                            const float x=hb_x+8.0f+i*18.0f;
+                            renderer.draw_rect(x,hp_y-18.0f,14.0f,5.0f,{0.10f,0.12f,0.15f,0.9f});
+                            if (player.oxygen >= i+1) renderer.draw_rect(x,hp_y-18.0f,14.0f,5.0f,{0.30f,0.72f,0.98f,1.0f});
+                        }
+                        const float xp_w=170.0f, xp_x=(sw-xp_w)*0.5f, xp_y=hb_y-5.0f;
+                        renderer.draw_rect(xp_x,xp_y,xp_w,4.0f,{0.08f,0.10f,0.08f,0.9f});
+                        renderer.draw_rect(xp_x,xp_y,xp_w*player.experience_progress(),4.0f,{0.32f,0.92f,0.18f,1.0f});
+                        if (player.experience_level()>0) renderer.draw_text(xp_x+xp_w+5.0f,xp_y-8.0f,std::to_string(player.experience_level()),{0.7f,1.0f,0.35f,1.0f},0.62f);
                     }
 
                     if (player.status_msg_timer > 0.0f && !player.status_msg.empty()) {
@@ -1801,9 +2228,18 @@ int main(int argc, char** argv) {
                     Button respawn_btn{(sw - 220.0f) * 0.5f, sh * 0.48f, 220.0f, 46.0f, "Respawn"};
                     draw_button(renderer, respawn_btn, mx, my);
                     if (lmb_clicked && respawn_btn.contains(mx, my)) {
-                        int sy = world.find_spawn_y(0, 0);
-                        if (!keep_inventory) inventory.clear_all();
-                        player.respawn({0.5f, float(sy), 0.5f}, audio);
+                        const vox::Vec3 spawn_pos = active_world_info.has_spawn_point
+                            ? active_world_info.player_spawn_pos
+                            : vox::Vec3(0.5f, float(world.find_spawn_y(0, 0)), 0.5f);
+                        if (!keep_inventory) {
+                            inventory.clear_all();
+                            player.equipped_armor = {};
+                            player.equipped_armor_durability = {{-1,-1,-1,-1}};
+                            player.armor_points = 0;
+                            player.experience = 0;
+                        }
+                        player.respawn(spawn_pos, audio);
+                        death_registered_for_life = false;
                         mouse_unlocked = false;
                         set_relative_mouse(true);
                     }
@@ -1841,11 +2277,60 @@ int main(int argc, char** argv) {
                         return hov;
                     };
 
+                    auto move_to_chest = [&](vox::InventorySlot& source) {
+                        ChestData* chest = find_chest_data(open_chest_pos);
+                        if (!chest || source.empty()) return false;
+                        const int max_stack = std::max(1, vox::item_max_stack(source.item_id));
+                        int remaining = source.count;
+                        if (max_stack > 1) {
+                            for (auto& dst : chest->slots) {
+                                if (dst.item_id != source.item_id || dst.count >= max_stack) continue;
+                                const int moved = std::min(remaining, max_stack - dst.count);
+                                dst.count += moved;
+                                remaining -= moved;
+                                if (remaining == 0) break;
+                            }
+                        }
+                        for (auto& dst : chest->slots) {
+                            if (remaining == 0) break;
+                            if (!dst.empty()) continue;
+                            const int moved = std::min(remaining, max_stack);
+                            dst = {source.item_id, moved, source.durability};
+                            remaining -= moved;
+                        }
+                        const bool moved_any = remaining < source.count;
+                        source.count = remaining;
+                        if (source.count <= 0) source.clear();
+                        return moved_any;
+                    };
+
+                    auto move_to_furnace = [&](vox::InventorySlot& source) {
+                        FurnaceData* furnace = find_furnace_data(open_furnace_pos);
+                        if (!furnace || source.empty()) return false;
+                        vox::InventorySlot* destination = nullptr;
+                        if (furnace_result(source.item_id) != 0) destination = &furnace->input;
+                        else if (is_furnace_fuel(source.item_id)) destination = &furnace->fuel;
+                        if (!destination) return false;
+                        const int max_stack = std::max(1, vox::item_max_stack(source.item_id));
+                        if (!destination->empty() && destination->item_id != source.item_id) return false;
+                        const int room = destination->empty() ? max_stack : max_stack - destination->count;
+                        const int moved = std::min(source.count, room);
+                        if (moved <= 0) return false;
+                        if (destination->empty()) *destination = {source.item_id, moved, source.durability};
+                        else destination->count += moved;
+                        source.count -= moved;
+                        if (source.count <= 0) source.clear();
+                        return true;
+                    };
+
                     auto handle_slot_interact = [&](vox::InventorySlot& slot, bool is_hotbar, int idx, bool allow_quick_move) {
                         const int held_max = vox::item_max_stack(held_item_id);
                         if (lmb_clicked) {
                             if (allow_quick_move && shift_held) {
-                                if (inventory.quick_move(is_hotbar, idx)) audio.play(vox::SoundEffect::UiClick, 0.4f);
+                                const bool moved = chest_open ? move_to_chest(slot)
+                                                  : furnace_open ? move_to_furnace(slot)
+                                                                 : inventory.quick_move(is_hotbar, idx);
+                                if (moved) audio.play(vox::SoundEffect::UiClick, 0.4f);
                             } else if (held_item_id == 0) {
                                 if (!slot.empty()) {
                                     held_item_id = slot.item_id;
@@ -1942,6 +2427,138 @@ int main(int argc, char** argv) {
                         }
                     };
 
+                    auto handle_chest_slot_interact = [&](vox::InventorySlot& slot) {
+                        if (lmb_clicked) {
+                            if (shift_held && held_item_id == 0 && !slot.empty()) {
+                                const int moved = inventory.add_item_count(slot.item_id, slot.count, slot.durability);
+                                if (moved > 0) {
+                                    slot.count -= moved;
+                                    if (slot.count <= 0) slot.clear();
+                                    audio.play(vox::SoundEffect::UiClick, 0.4f);
+                                }
+                            } else if (held_item_id == 0 && !slot.empty()) {
+                                held_item_id = slot.item_id;
+                                held_item_count = slot.count;
+                                held_item_durability = slot.durability;
+                                slot.clear();
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
+                            } else if (slot.empty()) {
+                                const int moved = std::min(held_item_count, std::max(1, vox::item_max_stack(held_item_id)));
+                                slot = {held_item_id, moved, held_item_durability};
+                                held_item_count -= moved;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
+                            } else if (slot.item_id == held_item_id && vox::item_max_stack(held_item_id) > 1) {
+                                const int moved = std::min(held_item_count, vox::item_max_stack(held_item_id) - slot.count);
+                                slot.count += moved;
+                                held_item_count -= moved;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
+                            } else {
+                                std::swap(held_item_id, slot.item_id);
+                                std::swap(held_item_count, slot.count);
+                                std::swap(held_item_durability, slot.durability);
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
+                            }
+                        } else if (rmb_clicked) {
+                            drag_visited.push_back(&slot);
+                            if (held_item_id == 0 && !slot.empty()) {
+                                const int moved = (slot.count + 1) / 2;
+                                held_item_id = slot.item_id;
+                                held_item_count = moved;
+                                held_item_durability = slot.durability;
+                                slot.count -= moved;
+                                if (slot.count <= 0) slot.clear();
+                                audio.play(vox::SoundEffect::UiClick, 0.35f);
+                            } else if (held_item_id != 0 && (slot.empty() || slot.item_id == held_item_id) &&
+                                       slot.count < vox::item_max_stack(held_item_id)) {
+                                if (slot.empty()) slot = {held_item_id, 0, held_item_durability};
+                                ++slot.count;
+                                --held_item_count;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                audio.play(vox::SoundEffect::UiClick, 0.35f);
+                            }
+                        } else if (dragging_rmb && held_item_id != 0 && held_item_count > 0 &&
+                                   vox::item_max_stack(held_item_id) > 1) {
+                            const bool visited = std::find(drag_visited.begin(), drag_visited.end(), &slot) != drag_visited.end();
+                            if (!visited && (slot.empty() || (slot.item_id == held_item_id && slot.count < vox::item_max_stack(held_item_id)))) {
+                                drag_visited.push_back(&slot);
+                                if (slot.empty()) slot = {held_item_id, 0, held_item_durability};
+                                ++slot.count;
+                                --held_item_count;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                            }
+                        }
+                    };
+
+                    auto handle_furnace_slot_interact = [&](vox::InventorySlot& slot, bool fuel_slot, bool output_slot) {
+                        if (output_slot) {
+                            if (held_item_id == 0 && !slot.empty() && (lmb_clicked || rmb_clicked)) {
+                                const int moved = lmb_clicked ? slot.count : (slot.count + 1) / 2;
+                                held_item_id = slot.item_id;
+                                held_item_count = moved;
+                                held_item_durability = slot.durability;
+                                slot.count -= moved;
+                                if (slot.count <= 0) slot.clear();
+                                audio.play(vox::SoundEffect::UiClick, 0.4f);
+                            } else if (lmb_clicked && held_item_id != 0 && slot.item_id == held_item_id &&
+                                       vox::item_max_stack(held_item_id) > 1) {
+                                const int moved = std::min(held_item_count,
+                                    vox::item_max_stack(held_item_id) - slot.count);
+                                slot.count += moved;
+                                held_item_count -= moved;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                            }
+                            return;
+                        }
+                        auto accepted = [&](uint16_t id) {
+                            return fuel_slot ? is_furnace_fuel(id) : furnace_result(id) != 0;
+                        };
+                        if (lmb_clicked) {
+                            if (held_item_id == 0 && !slot.empty()) {
+                                held_item_id = slot.item_id;
+                                held_item_count = slot.count;
+                                held_item_durability = slot.durability;
+                                slot.clear();
+                            } else if (held_item_id != 0 && accepted(held_item_id)) {
+                                const int max_stack = std::max(1, vox::item_max_stack(held_item_id));
+                                if (slot.empty()) {
+                                    const int moved = std::min(held_item_count, max_stack);
+                                    slot = {held_item_id, moved, held_item_durability};
+                                    held_item_count -= moved;
+                                    if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                } else if (slot.item_id == held_item_id && slot.count < max_stack) {
+                                    const int moved = std::min(held_item_count, max_stack - slot.count);
+                                    slot.count += moved;
+                                    held_item_count -= moved;
+                                    if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                                } else if (accepted(slot.item_id)) {
+                                    std::swap(held_item_id, slot.item_id);
+                                    std::swap(held_item_count, slot.count);
+                                    std::swap(held_item_durability, slot.durability);
+                                }
+                            }
+                            audio.play(vox::SoundEffect::UiClick, 0.35f);
+                        } else if (rmb_clicked) {
+                            if (held_item_id == 0 && !slot.empty()) {
+                                const int moved = (slot.count + 1) / 2;
+                                held_item_id = slot.item_id;
+                                held_item_count = moved;
+                                held_item_durability = slot.durability;
+                                slot.count -= moved;
+                                if (slot.count <= 0) slot.clear();
+                            } else if (held_item_id != 0 && accepted(held_item_id) &&
+                                       (slot.empty() || slot.item_id == held_item_id) &&
+                                       slot.count < vox::item_max_stack(held_item_id)) {
+                                if (slot.empty()) slot = {held_item_id, 0, held_item_durability};
+                                ++slot.count;
+                                --held_item_count;
+                                if (held_item_count <= 0) { held_item_id = 0; held_item_durability = -1; }
+                            }
+                            audio.play(vox::SoundEffect::UiClick, 0.35f);
+                        }
+                    };
+
                     // Darkened backdrop like Minecraft
                     renderer.draw_rect(0, 0, sw, sh, {0.02f, 0.03f, 0.05f, 0.55f});
 
@@ -1951,7 +2568,7 @@ int main(int argc, char** argv) {
                     const float wy = (sh - win_h) * 0.5f + 10.0f;
 
                     // Top Creative Tabs (when creative_mode is active)
-                    if (creative_mode) {
+                    if (creative_mode && !chest_open && !furnace_open && !workbench_open) {
                         struct TabInfo { vox::CreativeTab tab; const char* label; uint16_t icon; };
                         const TabInfo tabs[5] = {
                             {vox::CreativeTab::BUILDING,     "Building",  voxel::block_ids::oak_planks},
@@ -1994,13 +2611,114 @@ int main(int argc, char** argv) {
 
                     // World mode is selected when the world is created and stays fixed.
                     Button mode_btn{wx + win_w - 138.0f, wy + 8.0f, 124.0f, 24.0f,
-                                   creative_mode ? "World: Creative" : "World: Survival"};
+                                   chest_open ? "Chest Storage"
+                                   : furnace_open ? "Furnace"
+                                   : workbench_open ? "Workbench"
+                                                    : (creative_mode ? "World: Creative" : "World: Survival")};
                     draw_button(renderer, mode_btn, mx, my, true);
 
                     const float grid_x = wx + 16.0f;
                     const float hb_row_y = wy + win_h - 60.0f;
+                    for (int armor_slot = 0; armor_slot < int(player.equipped_armor.size()); ++armor_slot) {
+                        const float ex = wx + 228.0f + armor_slot * 38.0f;
+                        const float ey = wy + 5.0f;
+                        const uint16_t armor_id = player.equipped_armor[size_t(armor_slot)];
+                        const bool hov = mx >= ex && mx <= ex + 30.0f && my >= ey && my <= ey + 30.0f;
+                        renderer.draw_rect(ex, ey, 30.0f, 30.0f,
+                                           hov ? vox::Vec4(0.22f,0.28f,0.38f,0.98f) : vox::Vec4(0.08f,0.10f,0.15f,0.96f));
+                        renderer.draw_rect_outline(ex, ey, 30.0f, 30.0f, 1.0f,
+                                                   hov ? vox::Vec4(0.72f,0.82f,0.98f,1.0f) : vox::Vec4(0.34f,0.40f,0.52f,0.9f));
+                        if (vox::is_item_id(armor_id)) {
+                            renderer.draw_block_icon(ex + 4.0f, ey + 4.0f, 22.0f, armor_id);
+                            const auto& armor_def = vox::get_item_def(armor_id);
+                            const int dur = player.equipped_armor_durability[size_t(armor_slot)];
+                            if (armor_def.max_durability > 0 && dur >= 0) {
+                                const float frac = std::clamp(float(dur) / float(armor_def.max_durability), 0.0f, 1.0f);
+                                renderer.draw_rect(ex + 3.0f, ey + 27.0f, 24.0f, 2.0f, {0.08f,0.08f,0.10f,0.95f});
+                                renderer.draw_rect(ex + 3.0f, ey + 27.0f, 24.0f * frac, 2.0f,
+                                                   {1.0f-frac,frac,0.15f,0.95f});
+                            }
+                            if (hov) {
+                                hovered_tip = vox::item_tooltip(armor_id, dur, *block_reg) + " (click to unequip)";
+                                if (lmb_clicked) {
+                                    if (inventory.add_item(armor_id, 1, dur)) {
+                                        player.equipped_armor[size_t(armor_slot)] = 0;
+                                        player.equipped_armor_durability[size_t(armor_slot)] = -1;
+                                        player.armor_points = 0;
+                                        for (uint16_t id : player.equipped_armor) {
+                                            if (vox::is_item_id(id) && vox::get_item_def(id).category == vox::ItemCategory::ARMOR)
+                                                player.armor_points += vox::get_item_def(id).armor_points;
+                                        }
+                                        audio.play(vox::SoundEffect::UiClick, 0.45f);
+                                    } else {
+                                        player.set_status("No inventory space");
+                                    }
+                                }
+                            }
+                        } else if (hov) {
+                            hovered_tip = "Empty armor slot";
+                        }
+                    }
 
-                    if (creative_mode && creative_tab != vox::CreativeTab::SURVIVAL_INV) {
+                    if (chest_open) {
+                        ChestData* chest = find_chest_data(open_chest_pos);
+                        renderer.draw_text(grid_x, wy + 12.0f, "Chest storage (E or Esc to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.84f);
+                        if (chest) {
+                            for (int idx = 0; idx < int(chest->slots.size()); ++idx) {
+                                const int col = idx % 9, row = idx / 9;
+                                const float sx = grid_x + col * 54.0f;
+                                const float sy = wy + 44.0f + row * 54.0f;
+                                auto& slot = chest->slots[size_t(idx)];
+                                if (draw_slot_box(sx, sy, slot.item_id, slot.count, slot.durability))
+                                    handle_chest_slot_interact(slot);
+                            }
+                        }
+                        renderer.draw_text(grid_x, wy + 210.0f, "Your inventory", {0.72f, 0.82f, 0.95f, 0.9f}, 0.78f);
+                        for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
+                            const int col = idx % 9, row = idx / 9;
+                            const float sx = grid_x + col * 54.0f;
+                            const float sy = wy + 224.0f + row * 54.0f;
+                            auto& slot = inventory.slot_mut(false, idx);
+                            if (draw_slot_box(sx, sy, slot.item_id, slot.count, slot.durability))
+                                handle_slot_interact(slot, false, idx, true);
+                        }
+                    } else if (furnace_open) {
+                        FurnaceData* furnace = find_furnace_data(open_furnace_pos);
+                        renderer.draw_text(grid_x, wy + 12.0f, "Furnace (coal fuel; E or Esc to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.82f);
+                        renderer.draw_text(grid_x + 58.0f, wy + 40.0f, "Input", {0.72f,0.82f,0.95f,0.9f}, 0.7f);
+                        renderer.draw_text(grid_x + 58.0f, wy + 108.0f, "Fuel", {0.72f,0.82f,0.95f,0.9f}, 0.7f);
+                        renderer.draw_text(grid_x + 304.0f, wy + 40.0f, "Output", {0.72f,0.82f,0.95f,0.9f}, 0.7f);
+                        if (furnace) {
+                            const float input_x = grid_x + 54.0f, input_y = wy + 56.0f;
+                            const float fuel_x = grid_x + 54.0f, fuel_y = wy + 124.0f;
+                            const float output_x = grid_x + 300.0f, output_y = wy + 56.0f;
+                            if (draw_slot_box(input_x, input_y, furnace->input.item_id, furnace->input.count, furnace->input.durability))
+                                handle_furnace_slot_interact(furnace->input, false, false);
+                            if (draw_slot_box(fuel_x, fuel_y, furnace->fuel.item_id, furnace->fuel.count, furnace->fuel.durability))
+                                handle_furnace_slot_interact(furnace->fuel, true, false);
+                            if (draw_slot_box(output_x, output_y, furnace->output.item_id, furnace->output.count, furnace->output.durability))
+                                handle_furnace_slot_interact(furnace->output, false, true);
+                            renderer.draw_text(grid_x + 188.0f, wy + 73.0f, "->", {0.85f,0.90f,1.0f,1.0f}, 1.2f);
+                            renderer.draw_rect(grid_x + 170.0f, wy + 105.0f, 96.0f, 7.0f, {0.07f,0.08f,0.11f,0.95f});
+                            renderer.draw_rect(grid_x + 170.0f, wy + 105.0f,
+                                96.0f * std::clamp(furnace->cook_progress / 4.0f, 0.0f, 1.0f),
+                                7.0f, {0.95f,0.65f,0.18f,1.0f});
+                            const float fuel_fraction = furnace->burn_total > 0.0f
+                                ? std::clamp(furnace->burn_time / furnace->burn_total, 0.0f, 1.0f) : 0.0f;
+                            renderer.draw_rect(fuel_x + 6.0f, fuel_y + 50.0f, 36.0f, 4.0f, {0.07f,0.08f,0.11f,0.95f});
+                            renderer.draw_rect(fuel_x + 6.0f, fuel_y + 50.0f, 36.0f * fuel_fraction, 4.0f,
+                                               {0.96f,0.35f,0.12f,1.0f});
+                        }
+                        renderer.draw_text(grid_x, wy + 210.0f, "Your inventory", {0.72f, 0.82f, 0.95f, 0.9f}, 0.78f);
+                        for (int idx = 0; idx < vox::Inventory::BACKPACK_SIZE; ++idx) {
+                            const int col = idx % 9, row = idx / 9;
+                            const float sx = grid_x + col * 54.0f;
+                            const float sy = wy + 224.0f + row * 54.0f;
+                            auto& slot = inventory.slot_mut(false, idx);
+                            if (draw_slot_box(sx, sy, slot.item_id, slot.count, slot.durability))
+                                handle_slot_interact(slot, false, idx, true);
+                        }
+                    } else if (creative_mode && !workbench_open && creative_tab != vox::CreativeTab::SURVIVAL_INV) {
                         // Creative Catalog View (9x5 scrollable grid)
                         if (creative_tab == vox::CreativeTab::SEARCH) {
                             renderer.draw_text(grid_x, wy + 12.0f, "Search Items", {0.92f, 0.95f, 1.0f, 1.0f}, 0.9f);
@@ -2103,7 +2821,9 @@ int main(int argc, char** argv) {
                         }
                     } else {
                         // Survival Inventory View (3x3 Crafting + Quick Recipes + 27 Backpack)
-                        renderer.draw_text(grid_x, wy + 12.0f, "3x3 Crafting & Survival Inventory (E to close)", {0.92f, 0.95f, 1.0f, 1.0f}, 0.88f);
+                        renderer.draw_text(grid_x, wy + 12.0f,
+                            workbench_open ? "Crafting Table (E or Esc to close)" : "Survival Inventory (2x2 Crafting)",
+                            {0.92f, 0.95f, 1.0f, 1.0f}, 0.88f);
 
                         // Quick Craft Recipe List (left side)
                         const float rb_x = grid_x;
@@ -2120,7 +2840,8 @@ int main(int argc, char** argv) {
                         recipe_scroll = std::clamp(recipe_scroll, 0, max_rec_scroll);
                         for (int r = 0; r < VIS_REC && (recipe_scroll + r) < int(recipes.size()); ++r) {
                             const auto& rec = recipes[recipe_scroll + r];
-                            bool can = inventory.can_craft_recipe(rec);
+                            const bool requires_table = recipe_requires_table(rec.output_id);
+                            bool can = inventory.can_craft_recipe(rec) && (!requires_table || workbench_open);
                             float rx = rb_x + 6.0f;
                             float ry = rb_y + 24.0f + r * 34.0f;
                             bool rhov = (mx >= rx && mx <= rx + rb_w - 12.0f && my >= ry && my <= ry + 30.0f);
@@ -2139,6 +2860,7 @@ int main(int argc, char** argv) {
                                     reqs += std::to_string(rec.ingredients[k].second) + "x " +
                                             vox::item_display_name(rec.ingredients[k].first, *block_reg);
                                 }
+                                if (requires_table && !workbench_open) reqs += " (requires crafting table)";
                                 hovered_tip = reqs;
                                 if (lmb_clicked && can) {
                                     if (inventory.craft_recipe(rec)) audio.play(vox::SoundEffect::Craft, 0.85f);
@@ -2150,6 +2872,7 @@ int main(int argc, char** argv) {
                         const float cr_x = grid_x + 230.0f;
                         const float cr_y = wy + 40.0f;
                         for (int i = 0; i < 9; ++i) {
+                            if (!workbench_open && i != 0 && i != 1 && i != 3 && i != 4) continue;
                             float sx = cr_x + (i % 3) * 52.0f;
                             float sy = cr_y + (i / 3) * 52.0f;
                             if (draw_slot_box(sx, sy, craft_grid[i].item_id, craft_grid[i].count, craft_grid[i].durability)) {
@@ -2218,6 +2941,10 @@ int main(int argc, char** argv) {
                     // Clicking outside the window drops/clears held item
                     const bool inside_win = (mx >= wx && mx <= wx + win_w && my >= wy - 42.0f && my <= wy + win_h);
                     if (!inside_win && (lmb_clicked || rmb_clicked) && held_item_id != 0) {
+                        if (!creative_mode) {
+                            const vox::Vec3 drop_pos = player.position + player.forward_dir() * 1.5f + vox::Vec3(0.0f, 1.0f, 0.0f);
+                            entities.drop_item(held_item_id, held_item_count, drop_pos);
+                        }
                         held_item_id = 0;
                         held_item_count = 0;
                         held_item_durability = -1;
@@ -2241,6 +2968,18 @@ int main(int argc, char** argv) {
                 }
             }
 
+            if (state == AppState::PLAYING && !world.is_initial_loading()) {
+                const vox::Mat4 item_proj = glm::perspective(glm::radians(72.0f), sw / std::max(1.0f, sh), 0.1f, 600.0f);
+                for (const auto& drop : entities.dropped_items()) {
+                    const vox::Vec4 clip = item_proj * view_mat * vox::Vec4(drop.position + vox::Vec3(0.0f,0.35f,0.0f),1.0f);
+                    if (clip.w <= 0.05f) continue;
+                    const float nx=clip.x/clip.w, ny=clip.y/clip.w;
+                    if (std::abs(nx)>0.95f || std::abs(ny)>0.95f) continue;
+                    const float ix=(nx*0.5f+0.5f)*sw, iy=(0.5f-ny*0.5f)*sh;
+                    renderer.draw_block_icon(ix-12.0f,iy-12.0f,24.0f,drop.item_id,0.95f);
+                    if(drop.count>1) renderer.draw_text(ix+5.0f,iy+3.0f,std::to_string(drop.count),{1,1,1,1},0.6f);
+                }
+            }
             if (console_open) {
                 const float panel_h = std::min(sh * 0.62f, 430.0f);
                 const float panel_y = sh - panel_h;
