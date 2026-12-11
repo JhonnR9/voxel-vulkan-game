@@ -1,0 +1,2572 @@
+{
+  "recipes": [
+    {
+      "output_item_id": 1053,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1032,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 256,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1056,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 257,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 279,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 280,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 281,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 282,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 283,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 284,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 285,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 286,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 287,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 288,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 289,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 290,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 291,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 294,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 295,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 296,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 297,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 298,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 299,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 300,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 301,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 302,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 303,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 304,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 305,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 306,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 311,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1080,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1081,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1086,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 312,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 312,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 312,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 1087,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 1053,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 1088,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 1027,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 1089,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 313,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 1054,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1047,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1055,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1051,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1053,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1064,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1053,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1066,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1053,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1068,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1053,
+      "output_count": 4,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1070,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 257,
+      "output_count": 2,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1046,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1036,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1035,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1035,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1035,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1035,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1059,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1058,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1058,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1058,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1058,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1050,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1049,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1049,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1049,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1049,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1028,
+      "output_count": 3,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1028,
+      "output_count": 3,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1054,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1054,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1054,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1054,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 1028,
+      "output_count": 3,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1055,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1055,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1055,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1055,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": false
+    },
+    {
+      "output_item_id": 280,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 280,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 281,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 282,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1053,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 284,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 284,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 285,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 286,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1027,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 288,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 288,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 289,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 290,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 292,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 292,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 293,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 294,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 291,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 256,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "item_id": 256,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 295,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 296,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 297,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 298,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 266,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 299,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 300,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 301,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 302,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 259,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 303,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 304,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 305,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 1,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 0,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 306,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 0,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "item_id": 264,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    },
+    {
+      "output_item_id": 1086,
+      "output_count": 1,
+      "ingredients": [
+        {
+          "x": 0,
+          "y": 1,
+          "item_id": 1032,
+          "count": 1
+        }
+      ],
+      "requires_crafting_table": true
+    }
+  ]
+}

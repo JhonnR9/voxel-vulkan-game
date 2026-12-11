@@ -37,7 +37,12 @@ struct RecipeInfo {
     uint16_t output_id = 0;
     int output_count = 1;
     std::vector<std::pair<uint16_t, int>> ingredients;
+    struct Cell { int x = 0; int y = 0; uint16_t item_id = 0; int count = 1; };
+    std::vector<Cell> cells;
+    bool requires_crafting_table = false;
 };
+
+bool load_recipe_registry(const std::string& assets_dir);
 
 class Inventory {
 public:
@@ -54,6 +59,7 @@ public:
 
     int selected_hotbar = 0;
     uint16_t selected_block_id() const;
+    uint16_t selected_placed_block_id() const;
     int selected_durability() const;
 
     bool add_item(uint16_t id, int count = 1, int durability = -1);

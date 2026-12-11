@@ -1,6 +1,10 @@
 #include "inventory.h"
 #include <algorithm>
 #include <cctype>
+#include <fstream>
+#include <iostream>
+#include <nlohmann/json.hpp>
+#include <unordered_map>
 
 namespace vox {
 
@@ -23,7 +27,7 @@ void Inventory::reset_defaults() {
         voxel::block_ids::water
     };
     for (int i = 0; i < HOTBAR_SIZE; ++i) {
-        hotbar_[i] = {defaults[i], 64, -1};
+        hotbar_[i] = {block_item_id(defaults[i]), 64, -1};
     }
     selected_hotbar = 0;
 }
@@ -31,7 +35,7 @@ void Inventory::reset_defaults() {
 void Inventory::reset_survival_defaults() {
     clear_all();
     hotbar_[0] = {item_ids::apple, 3, -1};
-    hotbar_[1] = {voxel::block_ids::torch, 4, -1};
+    hotbar_[1] = {block_item_id(voxel::block_ids::torch), 4, -1};
     selected_hotbar = 0;
 }
 
@@ -52,7 +56,9 @@ void Inventory::load_from_save(WorldSaveService& save) {
             const int max_dur = get_item_def(hb[i].item_id).max_durability;
             dur = hb[i].durability > 0 ? std::clamp(hb[i].durability, 1, max_dur) : max_dur;
         }
-        hotbar_[i] = {hb[i].item_id, std::min(hb[i].count, item_max_stack(hb[i].item_id)), dur};
+        uint16_t id = hb[i].item_id;
+        if (id < ITEM_ID_BASE && id < reg_->blocks.size() && !reg_->get(id).name.empty()) id = block_item_id(id);
+        hotbar_[i] = {id, std::min(hb[i].count, item_max_stack(id)), dur};
     }
     for (int i = 0; i < BACKPACK_SIZE; ++i) {
         int dur = -1;
@@ -60,7 +66,9 @@ void Inventory::load_from_save(WorldSaveService& save) {
             const int max_dur = get_item_def(bp[i].item_id).max_durability;
             dur = bp[i].durability > 0 ? std::clamp(bp[i].durability, 1, max_dur) : max_dur;
         }
-        backpack_[i] = {bp[i].item_id, std::min(bp[i].count, item_max_stack(bp[i].item_id)), dur};
+        uint16_t id = bp[i].item_id;
+        if (id < ITEM_ID_BASE && id < reg_->blocks.size() && !reg_->get(id).name.empty()) id = block_item_id(id);
+        backpack_[i] = {id, std::min(bp[i].count, item_max_stack(id)), dur};
     }
 }
 
@@ -75,6 +83,10 @@ uint16_t Inventory::selected_block_id() const {
     if (selected_hotbar < 0 || selected_hotbar >= HOTBAR_SIZE) return 0;
     const auto& s = hotbar_[selected_hotbar];
     return s.empty() ? 0 : s.item_id;
+}
+
+uint16_t Inventory::selected_placed_block_id() const {
+    return item_placed_block(selected_block_id());
 }
 
 int Inventory::selected_durability() const {
@@ -304,12 +316,13 @@ std::vector<uint16_t> Inventory::creative_items_for_tab(CreativeTab tab, const s
                      def.name == "bedrock" || def.name == "obsidian");
         }
 
-        if (match) out.push_back(static_cast<uint16_t>(id));
+        if (match) out.push_back(block_item_id(static_cast<uint16_t>(id)));
     }
 
     // Also include essential items in Functional/Misc and Search tabs
     if (tab == CreativeTab::FUNCTIONAL || tab == CreativeTab::SEARCH) {
         for (const auto& idef : all_items()) {
+            if (idef.block_id != 0) continue; // placeable blocks were already filtered through BlockRegistry
             if (tab == CreativeTab::SEARCH && !needle.empty()) {
                 std::string hay;
                 for (char c : idef.display_name) hay.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
@@ -321,166 +334,71 @@ std::vector<uint16_t> Inventory::creative_items_for_tab(CreativeTab tab, const s
     return out;
 }
 
+static std::vector<RecipeInfo>& recipe_storage() { static std::vector<RecipeInfo> recipes; return recipes; }
+
+bool load_recipe_registry(const std::string& assets_dir) {
+    std::ifstream file(assets_dir + "/data/recipes.json");
+    if (!file) { std::cerr << "Warning: recipes.json missing; crafting recipes disabled\n"; return false; }
+    auto root = nlohmann::json::parse(file, nullptr, false);
+    if (!root.is_object() || !root.contains("recipes") || !root["recipes"].is_array()) {
+        std::cerr << "Warning: invalid recipes.json; crafting recipes disabled\n"; return false;
+    }
+    std::vector<RecipeInfo> loaded;
+    for (const auto& row : root["recipes"]) {
+        if (!row.is_object()) continue;
+        RecipeInfo recipe;
+        int output = row.value("output_item_id", 0);
+        recipe.output_count = row.value("output_count", 1);
+        if (output < ITEM_ID_BASE || output > 4095 || recipe.output_count <= 0 || !is_item_id(static_cast<uint16_t>(output))) continue;
+        recipe.output_id = static_cast<uint16_t>(output);
+        if (!row.contains("ingredients") || !row["ingredients"].is_array()) continue;
+        bool valid = true;
+        bool used[9]{};
+        std::unordered_map<uint16_t, int> totals;
+        for (const auto& cell : row["ingredients"]) {
+            int x = cell.value("x", -1), y = cell.value("y", -1), id = cell.value("item_id", 0), count = cell.value("count", 1);
+            if (x < 0 || x > 2 || y < 0 || y > 2 || id < ITEM_ID_BASE || id > 4095 || count <= 0 || !is_item_id(static_cast<uint16_t>(id))) { valid = false; break; }
+            const int pos = y * 3 + x;
+            if (used[pos]) { valid = false; break; }
+            used[pos] = true;
+            recipe.cells.push_back({x, y, static_cast<uint16_t>(id), count});
+            totals[static_cast<uint16_t>(id)] += count;
+            recipe.requires_crafting_table = recipe.requires_crafting_table || x > 1 || y > 1;
+        }
+        if (!valid || recipe.cells.empty()) continue;
+        for (const auto& [id, count] : totals) recipe.ingredients.emplace_back(id, count);
+        loaded.push_back(std::move(recipe));
+    }
+    if (loaded.empty()) { std::cerr << "Warning: no valid recipes found in recipes.json\n"; return false; }
+    recipe_storage() = std::move(loaded);
+    return true;
+}
+
 CraftingResult Inventory::evaluate_crafting(const std::array<InventorySlot, 9>& grid) const {
-    auto is_plank = [](uint16_t id) {
-        return id == voxel::block_ids::oak_planks ||
-               id == voxel::block_ids::palm_planks ||
-               id == voxel::block_ids::pine_planks;
-    };
-    auto is_log = [](uint16_t id) {
-        return id == voxel::block_ids::oak_log || id == voxel::block_ids::birch_log ||
-               id == voxel::block_ids::acacia_log || id == voxel::block_ids::jungle_log ||
-               id == voxel::block_ids::cherry_log || id == voxel::block_ids::palm_log ||
-               id == voxel::block_ids::pine_log;
-    };
-    // Compute bounding box of non-empty slots in 3x3
-    int min_r = 3, max_r = -1, min_c = 3, max_c = -1;
-    int non_empty = 0;
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            if (!grid[r * 3 + c].empty()) {
-                ++non_empty;
-                min_r = std::min(min_r, r);
-                max_r = std::max(max_r, r);
-                min_c = std::min(min_c, c);
-                max_c = std::max(max_c, c);
+    for (const auto& recipe : recipe_storage()) {
+        if (recipe.cells.empty()) continue;
+        for (int oy = 0; oy <= 2; ++oy) for (int ox = 0; ox <= 2; ++ox) {
+            bool used[9]{};
+            bool fits = true;
+            for (const auto& cell : recipe.cells) {
+                const int x = ox + cell.x, y = oy + cell.y;
+                if (x >= 3 || y >= 3) { fits = false; break; }
+                const int pos = y * 3 + x;
+                const auto& slot = grid[pos];
+                if (slot.empty() || slot.item_id != cell.item_id || slot.count < cell.count) { fits = false; break; }
+                used[pos] = true;
             }
+            if (fits) {
+                for (int i = 0; i < 9; ++i) if (!grid[i].empty() && !used[i]) { fits = false; break; }
+            }
+            if (fits) return {recipe.output_id, recipe.output_count};
         }
     }
-    if (non_empty == 0) return {};
-
-    const int bw = max_c - min_c + 1;
-    const int bh = max_r - min_r + 1;
-    auto at = [&](int r, int c) -> uint16_t {
-        int gr = min_r + r, gc = min_c + c;
-        if (gr < 0 || gr >= 3 || gc < 0 || gc >= 3) return 0;
-        return grid[gr * 3 + gc].item_id;
-    };
-
-    // 1x1 recipes
-    if (non_empty == 1) {
-        uint16_t id = at(0, 0);
-        if (is_log(id)) {
-            if (id == voxel::block_ids::palm_log) return {voxel::block_ids::palm_planks, 4};
-            if (id == voxel::block_ids::pine_log) return {voxel::block_ids::pine_planks, 4};
-            return {voxel::block_ids::oak_planks, 4};
-        }
-        if (id == voxel::block_ids::coal_ore) return {item_ids::coal, 2};
-    }
-
-    // 1x2 vertical recipes
-    if (bw == 1 && bh == 2 && non_empty == 2) {
-        uint16_t top = at(0, 0), bot = at(1, 0);
-        if (is_plank(top) && is_plank(bot)) return {item_ids::stick, 4};
-        if ((top == item_ids::coal || top == voxel::block_ids::coal_ore) && bot == item_ids::stick) {
-            return {voxel::block_ids::torch, 4};
-        }
-        if ((top == item_ids::coal || top == voxel::block_ids::coal_ore) && is_plank(bot)) {
-            return {voxel::block_ids::torch, 4};
-        }
-    }
-
-    // 2x2 recipes
-    if (bw == 2 && bh == 2 && non_empty == 4) {
-        uint16_t a = at(0, 0), b = at(0, 1), c = at(1, 0), d = at(1, 1);
-        if (a == b && a == c && a == d) {
-            if (a == voxel::block_ids::sand) return {voxel::block_ids::sandstone, 1};
-            if (a == voxel::block_ids::red_sand) return {voxel::block_ids::red_sandstone, 1};
-            if (is_plank(a)) return {voxel::block_ids::oak_wood, 3};
-            if (a == voxel::block_ids::snow) return {voxel::block_ids::ice, 1};
-        }
-    }
-
-    // Tool & Weapon recipes (using material tiers)
-    auto tier_of = [&](uint16_t id) -> int {
-        if (is_plank(id)) return 1;
-        if (id == voxel::block_ids::stone || id == voxel::block_ids::deepslate) return 2;
-        if (id == item_ids::iron_ingot) return 3;
-        if (id == item_ids::diamond) return 4;
-        return 0;
-    };
-
-    // Pickaxe: 3x3 (top row = mat, center = stick, bottom-center = stick)
-    if (bw == 3 && bh == 3 && non_empty == 5) {
-        int t = tier_of(at(0, 0));
-        if (t > 0 && tier_of(at(0, 1)) == t && tier_of(at(0, 2)) == t &&
-            at(1, 1) == item_ids::stick && at(2, 1) == item_ids::stick) {
-            constexpr uint16_t picks[5] = {0, item_ids::wood_pickaxe, item_ids::stone_pickaxe, item_ids::iron_pickaxe, item_ids::diamond_pickaxe};
-            return {picks[t], 1};
-        }
-    }
-
-    // Axe: 2x3 (MM / MS / _S)
-    if (bw == 2 && bh == 3 && non_empty == 5) {
-        int t = tier_of(at(0, 0));
-        if (t > 0 && tier_of(at(0, 1)) == t && tier_of(at(1, 0)) == t &&
-            at(1, 1) == item_ids::stick && at(2, 1) == item_ids::stick) {
-            constexpr uint16_t axes[5] = {0, item_ids::wood_axe, item_ids::stone_axe, item_ids::iron_axe, item_ids::diamond_axe};
-            return {axes[t], 1};
-        }
-        // Mirrored axe
-        t = tier_of(at(0, 1));
-        if (t > 0 && tier_of(at(0, 0)) == t && tier_of(at(1, 1)) == t &&
-            at(1, 0) == item_ids::stick && at(2, 0) == item_ids::stick) {
-            constexpr uint16_t axes[5] = {0, item_ids::wood_axe, item_ids::stone_axe, item_ids::iron_axe, item_ids::diamond_axe};
-            return {axes[t], 1};
-        }
-    }
-
-    // Shovel: 1x3 (M / S / S)
-    if (bw == 1 && bh == 3 && non_empty == 3) {
-        int t = tier_of(at(0, 0));
-        if (t > 0 && at(1, 0) == item_ids::stick && at(2, 0) == item_ids::stick) {
-            constexpr uint16_t shovels[5] = {0, item_ids::wood_shovel, item_ids::stone_shovel, item_ids::iron_shovel, item_ids::diamond_shovel};
-            return {shovels[t], 1};
-        }
-    }
-
-    // Sword: 1x3 (M / M / S)
-    if (bw == 1 && bh == 3 && non_empty == 3) {
-        int t = tier_of(at(0, 0));
-        if (t > 0 && tier_of(at(1, 0)) == t && at(2, 0) == item_ids::stick) {
-            constexpr uint16_t swords[5] = {0, item_ids::wood_sword, item_ids::stone_sword, item_ids::iron_sword, item_ids::diamond_sword};
-            return {swords[t], 1};
-        }
-    }
-
     return {};
 }
 
 const std::vector<RecipeInfo>& Inventory::all_recipes() const {
-    static const std::vector<RecipeInfo> recipes = {
-        {voxel::block_ids::oak_planks, 4, {{voxel::block_ids::oak_log, 1}}},
-        {item_ids::stick,              4, {{voxel::block_ids::oak_planks, 2}}},
-        {voxel::block_ids::torch,      4, {{item_ids::coal, 1}, {item_ids::stick, 1}}},
-        {item_ids::wood_pickaxe,       1, {{voxel::block_ids::oak_planks, 3}, {item_ids::stick, 2}}},
-        {item_ids::wood_axe,           1, {{voxel::block_ids::oak_planks, 3}, {item_ids::stick, 2}}},
-        {item_ids::wood_shovel,        1, {{voxel::block_ids::oak_planks, 1}, {item_ids::stick, 2}}},
-        {item_ids::wood_sword,         1, {{voxel::block_ids::oak_planks, 2}, {item_ids::stick, 1}}},
-        {item_ids::stone_pickaxe,      1, {{voxel::block_ids::stone, 3}, {item_ids::stick, 2}}},
-        {item_ids::stone_axe,          1, {{voxel::block_ids::stone, 3}, {item_ids::stick, 2}}},
-        {item_ids::stone_shovel,       1, {{voxel::block_ids::stone, 1}, {item_ids::stick, 2}}},
-        {item_ids::stone_sword,        1, {{voxel::block_ids::stone, 2}, {item_ids::stick, 1}}},
-        {item_ids::iron_pickaxe,       1, {{item_ids::iron_ingot, 3}, {item_ids::stick, 2}}},
-        {item_ids::iron_axe,           1, {{item_ids::iron_ingot, 3}, {item_ids::stick, 2}}},
-        {item_ids::iron_shovel,        1, {{item_ids::iron_ingot, 1}, {item_ids::stick, 2}}},
-        {item_ids::iron_sword,         1, {{item_ids::iron_ingot, 2}, {item_ids::stick, 1}}},
-        {item_ids::diamond_pickaxe,    1, {{item_ids::diamond, 3}, {item_ids::stick, 2}}},
-        {item_ids::diamond_sword,      1, {{item_ids::diamond, 2}, {item_ids::stick, 1}}},
-        {item_ids::leather_helmet,1,{{item_ids::leather,5}}}, {item_ids::leather_chestplate,1,{{item_ids::leather,8}}},
-        {item_ids::leather_leggings,1,{{item_ids::leather,7}}}, {item_ids::leather_boots,1,{{item_ids::leather,4}}},
-        {item_ids::iron_helmet,1,{{item_ids::iron_ingot,5}}}, {item_ids::iron_chestplate,1,{{item_ids::iron_ingot,8}}},
-        {item_ids::iron_leggings,1,{{item_ids::iron_ingot,7}}}, {item_ids::iron_boots,1,{{item_ids::iron_ingot,4}}},
-        {item_ids::diamond_helmet,1,{{item_ids::diamond,5}}}, {item_ids::diamond_chestplate,1,{{item_ids::diamond,8}}},
-        {item_ids::diamond_leggings,1,{{item_ids::diamond,7}}}, {item_ids::diamond_boots,1,{{item_ids::diamond,4}}},
-        {item_ids::mushroom_stew,1,{{voxel::block_ids::mushroom_red,1},{voxel::block_ids::mushroom_brown,1}}},
-        {voxel::block_ids::bed,1,{{item_ids::wool,3},{voxel::block_ids::oak_planks,3}}},
-        {voxel::block_ids::chest,1,{{voxel::block_ids::oak_planks,8}}},
-        {voxel::block_ids::furnace,1,{{voxel::block_ids::stone,8}}},
-        {voxel::block_ids::crafting_table,1,{{voxel::block_ids::oak_planks,4}}},
-        {item_ids::empty_bucket,1,{{item_ids::iron_ingot,3}}},
-    };
-    return recipes;
+    return recipe_storage();
 }
 
 bool Inventory::can_craft_recipe(const RecipeInfo& r) const {

@@ -22,6 +22,14 @@ struct BlockDef {
     bool cutout = false;
     bool crossed = false;
     bool emissive = false;
+    float hardness = 0.8f;
+    bool drops_when_hand_broken = true;
+    uint16_t drop_item_id = 0;
+    float drop_chance = 1.0f;
+    int drop_min_count = 1;
+    int drop_max_count = 1;
+    std::string break_sound;
+    std::string step_sound;
 };
 
 struct BlockRegistry {
@@ -29,6 +37,7 @@ struct BlockRegistry {
     std::vector<uint16_t> placeable_ids;
     std::unordered_map<std::string, int> texture_mapping; // name -> layer index
     std::vector<std::string> texture_names;               // layer index -> name
+    std::vector<std::string> texture_paths;               // layer index -> editable asset path
 
     int iron_ore_layer = -1;
     int diamond_ore_layer = -1;

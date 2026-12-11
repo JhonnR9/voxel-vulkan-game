@@ -22,9 +22,11 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
                 }
                 if (max_idx >= 0) {
                     reg->texture_names.resize(static_cast<size_t>(max_idx + 1));
+                    reg->texture_paths.resize(static_cast<size_t>(max_idx + 1));
                     for (const auto& [name, idx] : reg->texture_mapping) {
                         if (idx >= 0 && idx < static_cast<int>(reg->texture_names.size())) {
                             reg->texture_names[static_cast<size_t>(idx)] = name;
+                            reg->texture_paths[static_cast<size_t>(idx)] = "textures/blocks/" + name + ".png";
                         }
                     }
                 }
@@ -45,16 +47,18 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
     if (auto it = reg->texture_mapping.find("water_still"); it != reg->texture_mapping.end())
         reg->water_still_layer = it->second;
 
-    // Load block_registry.generated.json
-    std::ifstream f(assets_dir + "/data/block_registry.generated.json");
+    // The editable registry is authoritative. Keep the generated file as a
+    // fallback for older packaged builds.
+    std::ifstream f(assets_dir + "/data/block_registry.json");
+    if (!f.is_open()) f.open(assets_dir + "/data/block_registry.generated.json");
     if (!f.is_open()) {
-        std::cerr << "Error: could not open block_registry.generated.json\n";
+        std::cerr << "Error: could not open block registry JSON\n";
         return reg;
     }
 
     nlohmann::json root = nlohmann::json::parse(f, nullptr, false);
     if (!root.is_object() || !root.contains("blocks")) {
-        std::cerr << "Error: invalid block_registry.generated.json\n";
+        std::cerr << "Error: invalid block registry JSON\n";
         return reg;
     }
 
@@ -67,6 +71,14 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
         def.name = item.value("name", "");
         def.display_name = item.value("display_name", def.name);
         def.category = item.value("category", "");
+        def.hardness = item.value("durability", item.value("hardness", 0.8f));
+        def.drops_when_hand_broken = item.value("drops_when_hand_broken", true);
+        def.drop_item_id = static_cast<uint16_t>(item.value("drop_item_id", int(id)));
+        def.drop_chance = item.value("drop_chance", 1.0f);
+        def.drop_min_count = item.value("drop_min_count", 1);
+        def.drop_max_count = item.value("drop_max_count", def.drop_min_count);
+        def.break_sound = item.value("break_sound", std::string{});
+        def.step_sound = item.value("step_sound", std::string{});
 
         if (item.contains("tint") && item["tint"].is_array() && item["tint"].size() == 4) {
             def.tint = Color{
@@ -77,11 +89,43 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
             };
         }
 
-        if (item.contains("texture_layers") && item["texture_layers"].is_object()) {
-            const auto& tl = item["texture_layers"];
-            int side = tl.value("side", -1);
-            int top = tl.value("top", side);
-            int bottom = tl.value("bottom", side);
+        const nlohmann::json* texture_defs = nullptr;
+        if (item.contains("texture_paths") && item["texture_paths"].is_object()) texture_defs = &item["texture_paths"];
+        else if (item.contains("texture_layers") && item["texture_layers"].is_object()) texture_defs = &item["texture_layers"];
+        else if (item.contains("textures") && item["textures"].is_object()) texture_defs = &item["textures"];
+        if (texture_defs) {
+            const auto& tl = *texture_defs;
+            auto layer = [&](const char* face, int fallback) {
+                if (!tl.contains(face)) return fallback;
+                if (tl[face].is_number_integer()) return tl[face].get<int>();
+                if (tl[face].is_string()) {
+                    std::string key = tl[face].get<std::string>();
+                    std::string configured_path;
+                    if (key.find('/') != std::string::npos || key.find('\\') != std::string::npos) {
+                        configured_path = key;
+                        if (configured_path.rfind("assets/", 0) == 0) configured_path.erase(0, 7);
+                        const auto slash = key.find_last_of("/\\");
+                        key = key.substr(slash == std::string::npos ? 0 : slash + 1);
+                        const auto dot = key.find_last_of('.');
+                        if (dot != std::string::npos) key.resize(dot);
+                    }
+                    auto found = reg->texture_mapping.find(key);
+                    if (found == reg->texture_mapping.end()) {
+                        const int index = static_cast<int>(reg->texture_names.size());
+                        reg->texture_mapping[key] = index;
+                        reg->texture_names.push_back(key);
+                        reg->texture_paths.push_back(configured_path.empty() ? "textures/blocks/" + key + ".png" : configured_path);
+                        return index;
+                    }
+                    if (!configured_path.empty() && found->second >= 0 && found->second < static_cast<int>(reg->texture_paths.size()))
+                        reg->texture_paths[static_cast<size_t>(found->second)] = configured_path;
+                    return found == reg->texture_mapping.end() ? fallback : found->second;
+                }
+                return fallback;
+            };
+            int side = layer("side", -1);
+            int top = layer("top", side);
+            int bottom = layer("bottom", side);
             if (side >= 0) {
                 def.tex_layers[static_cast<size_t>(CubeFace::F)] = side;
                 def.tex_layers[static_cast<size_t>(CubeFace::B)] = side;

@@ -80,22 +80,6 @@ bool is_furnace_fuel(uint16_t item_id) {
     return item_id == vox::item_ids::coal;
 }
 
-bool recipe_requires_table(uint16_t id) {
-    using namespace vox;
-    switch (id) {
-        case item_ids::wood_pickaxe: case item_ids::wood_axe: case item_ids::wood_shovel: case item_ids::wood_sword:
-        case item_ids::stone_pickaxe: case item_ids::stone_axe: case item_ids::stone_shovel: case item_ids::stone_sword:
-        case item_ids::iron_pickaxe: case item_ids::iron_axe: case item_ids::iron_shovel: case item_ids::iron_sword:
-        case item_ids::diamond_pickaxe: case item_ids::diamond_axe: case item_ids::diamond_shovel: case item_ids::diamond_sword:
-        case item_ids::leather_helmet: case item_ids::leather_chestplate: case item_ids::leather_leggings: case item_ids::leather_boots:
-        case item_ids::iron_helmet: case item_ids::iron_chestplate: case item_ids::iron_leggings: case item_ids::iron_boots:
-        case item_ids::diamond_helmet: case item_ids::diamond_chestplate: case item_ids::diamond_leggings: case item_ids::diamond_boots:
-        case voxel::block_ids::bed: case voxel::block_ids::chest: case voxel::block_ids::furnace:
-            return true;
-        default:
-            return false;
-    }
-}
 
 void draw_button(vox::Renderer& r, const Button& b, float mx, float my, bool active = false) {
     bool hover = b.contains(mx, my);
@@ -637,6 +621,8 @@ int main(int argc, char** argv) {
     const std::string shaders_dir = resolve_dir("shaders", "shadow.vert.spv", GAME_SHADERS_DIR);
 
     auto block_reg = vox::BlockRegistry::load(assets_dir);
+    vox::load_item_registry(assets_dir);
+    vox::load_recipe_registry(assets_dir);
     auto biome_reg = vox::BiomeRegistry::load(assets_dir + "/data/biome_registry.json");
 
     if (headless_smoke) {
@@ -3062,7 +3048,7 @@ int main(int argc, char** argv) {
                     }
 
                     if (hotbar_label_timer > 0.0f) {
-                        uint16_t sel_id = inventory.selected_block_id();
+                        uint16_t sel_id = inventory.selected_placed_block_id();
                         if (sel_id != 0) {
                             const std::string dname = vox::item_display_name(sel_id, *block_reg);
                             float alpha = std::min(1.0f, hotbar_label_timer * 1.5f);
@@ -3693,7 +3679,7 @@ int main(int argc, char** argv) {
                         recipe_scroll = std::clamp(recipe_scroll, 0, max_rec_scroll);
                         for (int r = 0; r < VIS_REC && (recipe_scroll + r) < int(recipes.size()); ++r) {
                             const auto& rec = recipes[recipe_scroll + r];
-                            const bool requires_table = recipe_requires_table(rec.output_id);
+                            const bool requires_table = rec.requires_crafting_table;
                             bool can = inventory.can_craft_recipe(rec) && (!requires_table || workbench_open);
                             float rx = rb_x + 6.0f;
                             float ry = rb_y + 24.0f + r * 34.0f;

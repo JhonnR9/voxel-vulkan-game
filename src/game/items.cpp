@@ -1,10 +1,13 @@
 #include "items.h"
 #include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <nlohmann/json.hpp>
 
 namespace vox {
 
-const std::vector<ItemDef>& all_items() {
-    static const std::vector<ItemDef> items = {
+static std::vector<ItemDef>& item_storage() {
+    static std::vector<ItemDef> items = {
         {item_ids::stick,           "stick",           "Stick",           "stick",           ItemCategory::MATERIAL, 64},
         {item_ids::coal,            "coal",            "Coal",            "coal",            ItemCategory::MATERIAL, 64},
         {item_ids::raw_iron,        "raw_iron",        "Raw Iron",        "raw_iron",        ItemCategory::MATERIAL, 64},
@@ -74,10 +77,71 @@ const std::vector<ItemDef>& all_items() {
     return items;
 }
 
+const std::vector<ItemDef>& all_items() { return item_storage(); }
+
+bool load_item_registry(const std::string& assets_dir) {
+    std::ifstream file(assets_dir + "/data/items.json");
+    if (!file) { std::cerr << "Warning: items.json missing; using built-in item defaults\n"; return false; }
+    auto root = nlohmann::json::parse(file, nullptr, false);
+    if (!root.is_object() || !root.contains("items") || !root["items"].is_array()) {
+        std::cerr << "Warning: invalid items.json; using built-in item defaults\n"; return false;
+    }
+    std::vector<ItemDef> loaded;
+    for (const auto& row : root["items"]) {
+        if (!row.is_object()) continue;
+        ItemDef d;
+        const int id = row.value("id", 0);
+        if (id < ITEM_ID_BASE || id > 4095) continue;
+        d.id = static_cast<uint16_t>(id);
+        d.name = row.value("name", std::string{});
+        d.display_name = row.value("display_name", d.name);
+        d.texture_path = row.value("texture", std::string{});
+        d.icon = row.value("icon", std::string{});
+        d.category = row.value("type", std::string("material")) == "food" ? ItemCategory::FOOD :
+                     row.value("type", std::string("material")) == "tool" ? ItemCategory::TOOL :
+                     row.value("type", std::string("material")) == "weapon" ? ItemCategory::WEAPON :
+                     row.value("type", std::string("material")) == "armor" ? ItemCategory::ARMOR :
+                     row.value("type", std::string("material")) == "block" ? ItemCategory::BLOCK : ItemCategory::MATERIAL;
+        auto tool = row.value("tool_type", std::string("none"));
+        d.tool_type = tool == "pickaxe" ? ToolType::PICKAXE : tool == "axe" ? ToolType::AXE : tool == "shovel" ? ToolType::SHOVEL : tool == "sword" ? ToolType::SWORD : ToolType::NONE;
+        auto tier = row.value("tool_tier", std::string("none"));
+        d.tool_tier = tier == "wood" ? ToolTier::WOOD : tier == "stone" ? ToolTier::STONE : tier == "iron" ? ToolTier::IRON : tier == "diamond" ? ToolTier::DIAMOND : ToolTier::NONE;
+        d.max_stack = row.value("max_stack", 64);
+        d.mining_speed = row.value("mining_speed", 1.0f);
+        d.attack_damage = row.value("attack_damage", 1.0f);
+        d.max_durability = row.value("max_durability", 0);
+        d.food_points = row.value("food_points", 0);
+        d.armor_slot = row.value("armor_slot", -1);
+        d.armor_points = row.value("armor_points", 0);
+        d.saturation_restore = row.value("saturation_restore", 0.0f);
+        d.block_id = row.contains("block_id") && row["block_id"].is_number_integer()
+            ? static_cast<uint16_t>(row["block_id"].get<int>()) : 0;
+        if (!d.name.empty()) loaded.push_back(std::move(d));
+    }
+    std::sort(loaded.begin(), loaded.end(), [](const ItemDef& a, const ItemDef& b) { return a.id < b.id; });
+    for (size_t i = 1; i < loaded.size(); ++i) if (loaded[i - 1].id == loaded[i].id) { std::cerr << "Warning: duplicate item ID; using built-in defaults\n"; return false; }
+    for (uint16_t id = ITEM_ID_BASE; id < ITEM_ID_BASE + item_ids::COUNT; ++id)
+        if (std::none_of(loaded.begin(), loaded.end(), [id](const ItemDef& d) { return d.id == id; })) { std::cerr << "Warning: items.json is missing a built-in item ID; using built-in defaults\n"; return false; }
+    item_storage() = std::move(loaded);
+    return true;
+}
+
+uint16_t block_item_id(uint16_t block_id) {
+    for (const auto& item : all_items()) if (item.block_id == block_id && block_id != 0) return item.id;
+    return block_id; // legacy saves and unregistered blocks remain readable
+}
+
+uint16_t item_placed_block(uint16_t item_id) {
+    if (!is_item_id(item_id)) return 0;
+    return get_item_def(item_id).block_id;
+}
+
 const ItemDef& get_item_def(uint16_t id) {
     static const ItemDef empty{};
     if (!is_item_id(id)) return empty;
-    return all_items()[id - ITEM_ID_BASE];
+    const auto& items = all_items();
+    auto it = std::find_if(items.begin(), items.end(), [id](const ItemDef& d) { return d.id == id; });
+    return it == items.end() ? empty : *it;
 }
 
 std::string item_display_name(uint16_t id, const BlockRegistry& reg) {
@@ -135,32 +199,9 @@ static bool is_dirt_like(uint16_t b) {
            b == snow || b == podzol || b == mud || b == moss_block;
 }
 
-float block_hardness(uint16_t block_id) {
-    using namespace voxel::block_ids;
-    if (block_id == air || block_id == bedrock) return 9999.0f;
-    if (block_id == flower || block_id == tall_grass || block_id == daisy ||
-        block_id == cornflower || block_id == poppy || block_id == short_grass ||
-        block_id == fern || block_id == torch || block_id == deadbush ||
-        block_id == mushroom_red || block_id == mushroom_brown ||
-        block_id == tulip_red || block_id == tulip_orange || block_id == tulip_pink ||
-        block_id == tulip_white || block_id == blue_orchid || block_id == allium ||
-        block_id == lily_of_the_valley) {
-        return 0.12f;
-    }
-    if (block_id == oak_leaves || block_id == palm_leaves || block_id == pine_leaves ||
-        block_id == birch_leaves || block_id == acacia_leaves || block_id == jungle_leaves ||
-        block_id == cherry_leaves) {
-        return 0.25f;
-    }
-    if (is_dirt_like(block_id)) return 0.55f;
-    if (is_wood_like(block_id)) return 1.35f;
-    if (block_id == coal_ore || block_id == copper_ore) return 2.2f;
-    if (block_id == iron_ore || block_id == gold_ore) return 2.8f;
-    if (block_id == diamond_ore) return 3.6f;
-    if (block_id == deepslate) return 3.2f;
-    if (block_id == obsidian) return 9.0f;
-    if (is_stone_like(block_id)) return 1.8f;
-    return 0.8f;
+float block_hardness(uint16_t block_id, const BlockRegistry& blocks) {
+    if (block_id >= blocks.blocks.size() || blocks.get(block_id).name.empty()) return 9999.0f;
+    return std::max(0.01f, blocks.get(block_id).hardness);
 }
 
 float tool_mining_speed(uint16_t held_id, uint16_t block_id) {
@@ -181,34 +222,15 @@ float weapon_attack_damage(uint16_t held_id) {
     return std::max(1.5f, get_item_def(held_id).attack_damage);
 }
 
-std::pair<uint16_t, int> block_survival_drop(uint16_t block_id, uint16_t held_id, uint32_t rng) {
-    using namespace voxel::block_ids;
-    if (block_id == air || block_id == bedrock || block_id == water || block_id == lava) return {0, 0};
-
-    // Leaves drop apples or sticks occasionally
-    if (block_id == oak_leaves || block_id == birch_leaves || block_id == cherry_leaves ||
-        block_id == jungle_leaves || block_id == acacia_leaves || block_id == pine_leaves ||
-        block_id == palm_leaves) {
-        if ((rng % 8u) == 0u) return {item_ids::apple, 1};
-        if ((rng % 5u) == 0u) return {item_ids::stick, 1};
-        return {0, 0};
-    }
-
-    if (block_id == tall_grass || block_id == short_grass || block_id == fern) {
-        if ((rng % 6u) == 0u) return {item_ids::string, 1};
-        return {0, 0};
-    }
-
-    if (block_id == grass || block_id == podzol) return {dirt, 1};
-
-    if (block_id == coal_ore) return {item_ids::coal, 1 + int(rng % 2u)};
-    if (block_id == iron_ore) return {item_ids::raw_iron, 1};
-    if (block_id == gold_ore) return {item_ids::raw_gold, 1};
-    if (block_id == copper_ore) return {item_ids::raw_copper, 1 + int(rng % 2u)};
-    if (block_id == diamond_ore) return {item_ids::diamond, 1};
-
-    (void)held_id;
-    return {block_id, 1};
+std::pair<uint16_t, int> block_survival_drop(uint16_t block_id, uint16_t held_id, uint32_t rng, const BlockRegistry& blocks) {
+    const BlockDef& def = blocks.get(block_id);
+    if (def.name.empty()) return {0, 0};
+    const bool hand = !is_item_id(held_id) || get_item_def(held_id).tool_type == ToolType::NONE;
+    if (hand && !def.drops_when_hand_broken) return {0, 0};
+    const uint32_t chance = static_cast<uint32_t>(std::clamp(def.drop_chance, 0.0f, 1.0f) * 10000.0f);
+    if (chance == 0 || (rng % 10000u) >= chance || def.drop_item_id == 0) return {0, 0};
+    const int count = def.drop_min_count + static_cast<int>(rng % static_cast<uint32_t>(std::max(1, def.drop_max_count - def.drop_min_count + 1)));
+    return {def.drop_item_id, std::max(1, count)};
 }
 
 } // namespace vox

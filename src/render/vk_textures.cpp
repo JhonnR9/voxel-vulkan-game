@@ -89,9 +89,15 @@ bool TextureArray::load(const VkContext& ctx, const std::string& assets_dir, con
     for (uint32_t i = 0; i < layers; ++i) {
         uint8_t* dst = mapped + layer_bytes * i;
         std::string name = i < reg.texture_names.size() ? reg.texture_names[i] : "";
+        std::string texture_path = i < reg.texture_paths.size() ? reg.texture_paths[i] : "";
+        if (texture_path.empty() && !name.empty()) texture_path = "textures/blocks/" + name + ".png";
+        if (texture_path.rfind("assets/", 0) == 0) texture_path.erase(0, 7);
+        const bool texture_absolute = (!texture_path.empty() && texture_path.front() == '/') ||
+            (texture_path.size() > 2 && texture_path[1] == ':') || texture_path.rfind("\\\\", 0) == 0;
+        if (!texture_absolute) texture_path = assets_dir + "/" + texture_path;
         std::vector<uint8_t> pixels;
         uint32_t pw = 0, ph = 0;
-        if (!name.empty() && load_png_rgba(assets_dir + "/textures/blocks/" + name + ".png", pw, ph, pixels)) {
+        if (!name.empty() && load_png_rgba(texture_path, pw, ph, pixels)) {
             auto scaled = resize_nearest(pixels, pw, ph, width, height);
             std::memcpy(dst, scaled.data(), layer_bytes);
         } else {
@@ -238,9 +244,15 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
     std::vector<Img> src_imgs(reg.texture_names.size());
     for (size_t i = 0; i < reg.texture_names.size(); ++i) {
         if (reg.texture_names[i].empty()) continue;
+        std::string texture_path = i < reg.texture_paths.size() ? reg.texture_paths[i] : "";
+        if (texture_path.empty()) texture_path = "textures/blocks/" + reg.texture_names[i] + ".png";
+        if (texture_path.rfind("assets/", 0) == 0) texture_path.erase(0, 7);
+        const bool texture_absolute = (!texture_path.empty() && texture_path.front() == '/') ||
+            (texture_path.size() > 2 && texture_path[1] == ':') || texture_path.rfind("\\\\", 0) == 0;
+        if (!texture_absolute) texture_path = assets_dir + "/" + texture_path;
         uint32_t pw = 0, ph = 0;
         std::vector<uint8_t> pix;
-        if (load_png_rgba(assets_dir + "/textures/blocks/" + reg.texture_names[i] + ".png", pw, ph, pix)) {
+        if (load_png_rgba(texture_path, pw, ph, pix)) {
             src_imgs[i] = {pw, ph, std::move(pix)};
         }
     }
@@ -249,7 +261,9 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
     for (const auto& b : reg.blocks) {
         if (b.id > max_id && !b.name.empty()) max_id = b.id;
     }
-    layers = std::max<uint32_t>({64u, uint32_t(max_id) + 1u, uint32_t(ITEM_ID_BASE + item_ids::COUNT)});
+    uint32_t max_item_id = ITEM_ID_BASE + item_ids::COUNT - 1;
+    for (const auto& item : all_items()) max_item_id = std::max(max_item_id, uint32_t(item.id));
+    layers = std::max<uint32_t>({64u, uint32_t(max_id) + 1u, max_item_id + 1u});
     size = 64;
 
     const VkDeviceSize layer_bytes = VkDeviceSize(size) * size * 4;
@@ -325,7 +339,13 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
         if (idef.id >= layers) continue;
         uint32_t iw = 0, ih = 0;
         std::vector<uint8_t> ipix;
-        if (load_png_rgba(assets_dir + "/textures/items/" + idef.icon + ".png", iw, ih, ipix) && iw > 0 && ih > 0) {
+        const std::string item_texture = !idef.texture_path.empty() ? idef.texture_path : ("textures/items/" + idef.icon + ".png");
+        std::string item_texture_path = item_texture;
+        if (item_texture_path.rfind("assets/", 0) == 0) item_texture_path.erase(0, 7);
+        const bool item_texture_absolute = (!item_texture_path.empty() && item_texture_path.front() == '/') ||
+            (item_texture_path.size() > 2 && item_texture_path[1] == ':') || item_texture_path.rfind("\\\\", 0) == 0;
+        if (!item_texture_absolute) item_texture_path = assets_dir + "/" + item_texture_path;
+        if (load_png_rgba(item_texture_path, iw, ih, ipix) && iw > 0 && ih > 0) {
             Img item_img{iw, ih, std::move(ipix)};
             uint8_t* dst = mapped + layer_bytes * idef.id;
             paint_face(dst, item_img, {4.0f, 4.0f}, {56.0f, 0.0f}, {0.0f, 56.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);

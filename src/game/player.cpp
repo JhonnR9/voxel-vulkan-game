@@ -5,21 +5,22 @@
 
 namespace vox {
 
-static SoundEffect dig_sound_for_block(uint16_t bid) {
-    using namespace voxel::block_ids;
-    if (bid == sand || bid == red_sand) return SoundEffect::DigSand;
-    if (bid == snow || bid == ice) return SoundEffect::DigSnow;
-    if (bid == oak_log || bid == palm_log || bid == pine_log || bid == birch_log ||
-        bid == acacia_log || bid == jungle_log || bid == cherry_log ||
-        bid == oak_planks || bid == palm_planks || bid == pine_planks || bid == oak_wood) {
-        return SoundEffect::DigWood;
-    }
-    if (bid == stone || bid == deepslate || bid == sandstone || bid == red_sandstone ||
-        bid == coal_ore || bid == iron_ore || bid == gold_ore || bid == copper_ore ||
-        bid == diamond_ore || bid == obsidian) {
-        return SoundEffect::DigStone;
-    }
+static SoundEffect dig_sound_for_block(uint16_t bid, const BlockRegistry& registry) {
+    const auto& name = registry.get(bid).break_sound;
+    if (name.find("sand") != std::string::npos || name.find("gravel") != std::string::npos) return SoundEffect::DigSand;
+    if (name.find("snow") != std::string::npos) return SoundEffect::DigSnow;
+    if (name.find("wood") != std::string::npos) return SoundEffect::DigWood;
+    if (name.find("stone") != std::string::npos) return SoundEffect::DigStone;
     return SoundEffect::DigGrass;
+}
+
+static SoundEffect step_sound_for_block(uint16_t bid, const BlockRegistry& registry) {
+    const auto& name = registry.get(bid).step_sound;
+    if (name.find("sand") != std::string::npos || name.find("gravel") != std::string::npos) return SoundEffect::FootstepSand;
+    if (name.find("snow") != std::string::npos) return SoundEffect::FootstepSnow;
+    if (name.find("wood") != std::string::npos) return SoundEffect::FootstepWood;
+    if (name.find("stone") != std::string::npos) return SoundEffect::FootstepStone;
+    return SoundEffect::FootstepGrass;
 }
 
 Vec3 Player::forward_dir() const {
@@ -509,21 +510,7 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                 int32_t(std::floor(position.x)),
                 int32_t(std::floor(position.y - 0.1f)),
                 int32_t(std::floor(position.z))));
-            if (under == voxel::block_ids::sand || under == voxel::block_ids::red_sand) {
-                audio.play(SoundEffect::FootstepSand);
-            } else if (under == voxel::block_ids::snow || under == voxel::block_ids::ice) {
-                audio.play(SoundEffect::FootstepSnow);
-            } else if (under == voxel::block_ids::stone || under == voxel::block_ids::deepslate ||
-                       under == voxel::block_ids::sandstone || under == voxel::block_ids::red_sandstone) {
-                audio.play(SoundEffect::FootstepStone);
-            } else if (under == voxel::block_ids::oak_log || under == voxel::block_ids::oak_planks ||
-                       under == voxel::block_ids::palm_log || under == voxel::block_ids::palm_planks ||
-                       under == voxel::block_ids::pine_log || under == voxel::block_ids::pine_planks ||
-                       under == voxel::block_ids::birch_log) {
-                audio.play(SoundEffect::FootstepWood);
-            } else {
-                audio.play(SoundEffect::FootstepGrass);
-            }
+            audio.play(step_sound_for_block(under, inv.registry()));
         }
     } else {
         footstep_timer_ = 0.05f;
@@ -614,7 +601,7 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             break_progress = 0.0f;
             if (input.break_block) {
                 uint16_t bid = voxel::type(target_hit.block);
-                audio.play(dig_sound_for_block(bid));
+                audio.play(dig_sound_for_block(bid, inv.registry()));
                 world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
                 if ((bid == voxel::block_ids::chest || bid == voxel::block_ids::furnace) && drop_item)
                     drop_item(bid, 0, Vec3(target_hit.block_pos) + Vec3(0.5f));
@@ -629,25 +616,25 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                         break_progress = 0.0f;
                         dig_sound_timer_ = 0.0f;
                     }
-                    float hard = block_hardness(bid);
+                    float hard = block_hardness(bid, inv.registry());
                     float spd = tool_mining_speed(inv.selected_block_id(), bid);
                     break_progress += (dt * spd) / std::max(0.08f, hard);
 
                     dig_sound_timer_ -= dt;
                     if (dig_sound_timer_ <= 0.0f) {
                         dig_sound_timer_ = 0.25f;
-                        audio.play(dig_sound_for_block(bid), 0.7f);
+                        audio.play(dig_sound_for_block(bid, inv.registry()), 0.7f);
                     }
 
                     if (break_progress >= 1.0f) {
                         rng_ ^= rng_ << 13;
                         rng_ ^= rng_ >> 17;
                         rng_ ^= rng_ << 5;
-                        audio.play(dig_sound_for_block(bid), 1.0f);
+                        audio.play(dig_sound_for_block(bid, inv.registry()), 1.0f);
                         if (bid == voxel::block_ids::coal_ore || bid == voxel::block_ids::iron_ore ||
                             bid == voxel::block_ids::gold_ore || bid == voxel::block_ids::copper_ore ||
                             bid == voxel::block_ids::diamond_ore) gain_experience(bid == voxel::block_ids::diamond_ore ? 5 : 2);
-                        auto drop = block_survival_drop(bid, inv.selected_block_id(), rng_);
+                        auto drop = block_survival_drop(bid, inv.selected_block_id(), rng_, inv.registry());
                         world.set_block(target_hit.block_pos.x, target_hit.block_pos.y, target_hit.block_pos.z, 0);
                         if (drop.first != 0 && drop.second > 0) {
                             if (drop_item) drop_item(drop.first, drop.second, Vec3(target_hit.block_pos)+Vec3(0.5f));
@@ -670,14 +657,15 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
 
         if (input.place_block) {
             uint16_t sel = inv.selected_block_id();
-            if (sel != 0 && !is_item_id(sel)) {
+            if (item_placed_block(sel) != 0) {
                 IVec3 place_pos = target_hit.block_pos + target_hit.normal;
                 voxel::Block existing = world.get_block(place_pos.x, place_pos.y, place_pos.z);
                 if (voxel::is_air(existing) || voxel::is_fluid(existing)) {
-                    voxel::Block nb = voxel::make_block(sel);
+                    const uint16_t placed_block = item_placed_block(sel);
+                    voxel::Block nb = voxel::make_block(placed_block);
                     if (!voxel::is_collidable(nb) || !overlaps_player(place_pos)) {
                         world.set_block(place_pos.x, place_pos.y, place_pos.z, nb);
-                        audio.play(dig_sound_for_block(sel), 0.85f);
+                        audio.play(dig_sound_for_block(placed_block, inv.registry()), 0.85f);
                         if (!input.creative_mode) {
                             inv.consume_selected_one();
                             ++blocks_placed;

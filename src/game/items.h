@@ -15,7 +15,8 @@ enum class ItemCategory : uint8_t {
     FOOD = 1,
     TOOL = 2,
     WEAPON = 3,
-    ARMOR = 4
+    ARMOR = 4,
+    BLOCK = 5
 };
 
 enum class ToolType : uint8_t {
@@ -50,6 +51,8 @@ struct ItemDef {
     int armor_slot = -1; // helmet, chest, legs, boots
     int armor_points = 0;
     float saturation_restore = 0.0f;
+    std::string texture_path;
+    uint16_t block_id = 0;
 };
 
 namespace item_ids {
@@ -122,19 +125,25 @@ inline constexpr uint16_t lava_bucket = ITEM_ID_BASE + 59;
 inline constexpr uint16_t COUNT           = 60;
 } // namespace item_ids
 
-inline bool is_item_id(uint16_t id) {
-    return id >= ITEM_ID_BASE && id < ITEM_ID_BASE + item_ids::COUNT;
-}
+uint16_t block_item_id(uint16_t block_id);
+uint16_t item_placed_block(uint16_t item_id);
 
 const std::vector<ItemDef>& all_items();
+bool load_item_registry(const std::string& assets_dir);
+inline bool is_item_id(uint16_t id) {
+    if (id >= ITEM_ID_BASE && id < ITEM_ID_BASE + item_ids::COUNT) return true;
+    const auto& items = all_items();
+    for (const auto& item : items) if (item.id == id) return true;
+    return false;
+}
 const ItemDef& get_item_def(uint16_t id);
 std::string item_display_name(uint16_t id, const BlockRegistry& reg);
 std::string item_tooltip(uint16_t id, int durability, const BlockRegistry& reg);
 int item_max_stack(uint16_t id);
 
-float block_hardness(uint16_t block_id);
+float block_hardness(uint16_t block_id, const BlockRegistry& blocks);
 float tool_mining_speed(uint16_t held_id, uint16_t block_id);
 float weapon_attack_damage(uint16_t held_id);
-std::pair<uint16_t, int> block_survival_drop(uint16_t block_id, uint16_t held_id, uint32_t rng);
+std::pair<uint16_t, int> block_survival_drop(uint16_t block_id, uint16_t held_id, uint32_t rng, const BlockRegistry& blocks);
 
 } // namespace vox
