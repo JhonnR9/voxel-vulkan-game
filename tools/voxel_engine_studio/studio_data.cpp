@@ -88,16 +88,17 @@ bool StudioDataStore::load_from_paths(const StudioPaths& paths, const std::strin
     dirty_recipes = false;
     dirty_blocks = false;
 
-    // 1. Load Items
+    // 1. Load Items, preferring the latest Studio output when present.
     {
-        std::ifstream f(paths_.orig_items);
+        const std::string items_path = fs::exists(paths_.out_items) ? paths_.out_items : paths_.orig_items;
+        std::ifstream f(items_path);
         if (!f.is_open()) {
-            out_error = "Failed to open items JSON: " + paths_.orig_items;
+            out_error = "Failed to open items JSON: " + items_path;
             return false;
         }
         auto root = nlohmann::json::parse(f, nullptr, false);
         if (!root.is_object() || !root.contains("items") || !root["items"].is_array()) {
-            out_error = "Invalid items JSON format in: " + paths_.orig_items;
+            out_error = "Invalid items JSON format in: " + items_path;
             return false;
         }
         for (const auto& row : root["items"]) {
@@ -130,16 +131,17 @@ bool StudioDataStore::load_from_paths(const StudioPaths& paths, const std::strin
         std::sort(items_.begin(), items_.end(), [](const StudioItem& a, const StudioItem& b) { return a.id < b.id; });
     }
 
-    // 2. Load Recipes
+    // 2. Load Recipes, preferring the latest Studio output when present.
     {
-        std::ifstream f(paths_.orig_recipes);
+        const std::string recipes_path = fs::exists(paths_.out_recipes) ? paths_.out_recipes : paths_.orig_recipes;
+        std::ifstream f(recipes_path);
         if (!f.is_open()) {
-            out_error = "Failed to open recipes JSON: " + paths_.orig_recipes;
+            out_error = "Failed to open recipes JSON: " + recipes_path;
             return false;
         }
         auto root = nlohmann::json::parse(f, nullptr, false);
         if (!root.is_object() || !root.contains("recipes") || !root["recipes"].is_array()) {
-            out_error = "Invalid recipes JSON format in: " + paths_.orig_recipes;
+            out_error = "Invalid recipes JSON format in: " + recipes_path;
             return false;
         }
         for (const auto& row : root["recipes"]) {
@@ -163,16 +165,17 @@ bool StudioDataStore::load_from_paths(const StudioPaths& paths, const std::strin
         }
     }
 
-    // 3. Load Blocks
+    // 3. Load Blocks, preferring the latest Studio output when present.
     {
-        std::ifstream f(paths_.orig_blocks);
+        const std::string blocks_path = fs::exists(paths_.out_blocks) ? paths_.out_blocks : paths_.orig_blocks;
+        std::ifstream f(blocks_path);
         if (!f.is_open()) {
-            out_error = "Failed to open block registry JSON: " + paths_.orig_blocks;
+            out_error = "Failed to open block registry JSON: " + blocks_path;
             return false;
         }
         auto root = nlohmann::json::parse(f, nullptr, false);
         if (!root.is_object() || !root.contains("blocks") || !root["blocks"].is_array()) {
-            out_error = "Invalid block registry JSON format in: " + paths_.orig_blocks;
+            out_error = "Invalid block registry JSON format in: " + blocks_path;
             return false;
         }
         for (const auto& row : root["blocks"]) {
@@ -516,15 +519,24 @@ bool StudioDataStore::save_all(SaveMode mode, std::string& out_summary, std::str
     const std::string items_str = serialize_items_json();
     const std::string recipes_str = serialize_recipes_json();
     const std::string blocks_str = serialize_blocks_json();
+    auto sync_runtime_output = [&](const std::string& output_path, const std::string& filename,
+                                   const std::string& content) {
+        const fs::path local_path = fs::path(assets_dir_) / "data" / "studio_output" / filename;
+        if (fs::absolute(local_path).lexically_normal() == fs::absolute(output_path).lexically_normal()) return true;
+        return write_json_atomic(local_path.string(), content, out_error);
+    };
 
     if (mode == SaveMode::GENERATE_NEW) {
         if (!write_json_atomic(paths_.out_items, items_str, out_error) ||
             !write_json_atomic(paths_.out_recipes, recipes_str, out_error) ||
-            !write_json_atomic(paths_.out_blocks, blocks_str, out_error)) {
+            !write_json_atomic(paths_.out_blocks, blocks_str, out_error) ||
+            !sync_runtime_output(paths_.out_items, "items.json", items_str) ||
+            !sync_runtime_output(paths_.out_recipes, "recipes.json", recipes_str) ||
+            !sync_runtime_output(paths_.out_blocks, "block_registry.json", blocks_str)) {
             return false;
         }
         dirty_items = dirty_recipes = dirty_blocks = false;
-        out_summary = "Gerados 3 novos JSONs em " + fs::path(paths_.out_items).parent_path().string();
+        out_summary = "Gerados 3 JSONs ativos no estúdio e no jogo em " + fs::path(paths_.out_items).parent_path().string();
         return true;
     }
 
@@ -553,22 +565,29 @@ bool StudioDataStore::save_all(SaveMode mode, std::string& out_summary, std::str
 
     if (!write_json_atomic(paths_.orig_items, items_str, out_error) ||
         !write_json_atomic(paths_.orig_recipes, recipes_str, out_error) ||
-        !write_json_atomic(paths_.orig_blocks, blocks_str, out_error)) {
+        !write_json_atomic(paths_.orig_blocks, blocks_str, out_error) ||
+        !write_json_atomic(paths_.out_items, items_str, out_error) ||
+        !write_json_atomic(paths_.out_recipes, recipes_str, out_error) ||
+        !write_json_atomic(paths_.out_blocks, blocks_str, out_error)) {
         return false;
     }
 
-    // Sync any local runtime copy next to executable if distinct from source assets
-    auto sync_local = [&](const std::string& orig, const std::string& rel, const std::string& content) {
-        const std::string local_p = assets_dir_ + "/data/" + rel;
-        std::error_code lec;
-        if (fs::exists(local_p, lec) && !fs::equivalent(orig, local_p, lec)) {
-            std::string dummy;
-            write_json_atomic(local_p, content, dummy);
+    auto sync_local = [&](const std::string& source, const std::string& filename, const std::string& content) {
+        const fs::path local_path = fs::path(assets_dir_) / "data" / filename;
+        if (fs::absolute(local_path).lexically_normal() == fs::absolute(source).lexically_normal() ||
+            !fs::exists(local_path)) {
+            return true;
         }
+        return write_json_atomic(local_path.string(), content, out_error);
     };
-    sync_local(paths_.orig_items, "items.json", items_str);
-    sync_local(paths_.orig_recipes, "recipes.json", recipes_str);
-    sync_local(paths_.orig_blocks, "block_registry.json", blocks_str);
+    if (!sync_local(paths_.orig_items, "items.json", items_str) ||
+        !sync_local(paths_.orig_recipes, "recipes.json", recipes_str) ||
+        !sync_local(paths_.orig_blocks, "block_registry.json", blocks_str) ||
+        !sync_runtime_output(paths_.out_items, "items.json", items_str) ||
+        !sync_runtime_output(paths_.out_recipes, "recipes.json", recipes_str) ||
+        !sync_runtime_output(paths_.out_blocks, "block_registry.json", blocks_str)) {
+        return false;
+    }
 
     dirty_items = dirty_recipes = dirty_blocks = false;
     out_summary = "Originais substituidos com sucesso (backup em " + bdir + ")";

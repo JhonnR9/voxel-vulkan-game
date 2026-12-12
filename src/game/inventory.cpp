@@ -1,4 +1,5 @@
 #include "inventory.h"
+#include "game/data_paths.h"
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -337,7 +338,7 @@ std::vector<uint16_t> Inventory::creative_items_for_tab(CreativeTab tab, const s
 static std::vector<RecipeInfo>& recipe_storage() { static std::vector<RecipeInfo> recipes; return recipes; }
 
 bool load_recipe_registry(const std::string& assets_dir) {
-    std::ifstream file(assets_dir + "/data/recipes.json");
+    std::ifstream file(runtime_data_file(assets_dir, "recipes.json"));
     if (!file) { std::cerr << "Warning: recipes.json missing; crafting recipes disabled\n"; return false; }
     auto root = nlohmann::json::parse(file, nullptr, false);
     if (!root.is_object() || !root.contains("recipes") || !root["recipes"].is_array()) {

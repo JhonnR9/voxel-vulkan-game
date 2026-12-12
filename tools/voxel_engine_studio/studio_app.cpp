@@ -1,4 +1,5 @@
 #include "studio_app.h"
+#include "game/inventory.h"
 #include "game/items.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ void StudioApp::show_toast(const std::string& msg, const vox::Vec4& col) {
 }
 
 void StudioApp::sync_runtime_icons() {
+    vox::load_item_registry(assets_dir_);
     auto reg = data_.build_runtime_block_registry(assets_dir_);
     renderer_.reload_block_icons(assets_dir_, reg);
     if (biome_ready_) {
@@ -47,6 +49,7 @@ void StudioApp::trigger_save() {
     if (save_mode_ == SaveMode::GENERATE_NEW) {
         std::string summary, err;
         if (data_.save_all(SaveMode::GENERATE_NEW, summary, err)) {
+            sync_runtime_icons();
             show_toast(summary, {0.18f, 0.58f, 0.38f, 0.98f});
         } else {
             show_toast("Falha ao salvar: " + err, {0.78f, 0.24f, 0.24f, 0.98f});
@@ -100,11 +103,11 @@ void StudioApp::draw_chrome(const editor::UIInput& input, float sw, float sh) {
 
     rx -= 104.0f;
     if (ui_.button("Recarregar", {rx, btn_y, 96.0f, btn_h}, false, {0.26f, 0.34f, 0.48f, 0.96f}, 0.70f,
-                   "Recarregar os JSONs originais do disco")) {
+                   "Recarregar os JSONs salvos no disco")) {
         std::string err;
         if (data_.load_all(assets_dir_, err)) {
             sync_runtime_icons();
-            show_toast("JSONs originais recarregados", {0.20f, 0.52f, 0.82f, 0.96f});
+            show_toast("JSONs salvos recarregados", {0.20f, 0.52f, 0.82f, 0.96f});
         } else {
             show_toast(err, {0.78f, 0.24f, 0.24f, 0.98f});
         }
@@ -409,12 +412,20 @@ int StudioApp::run_self_test() {
     tp.out_blocks   = (tmp_root / "out/block_registry.json").string();
     tp.backup_root  = (tmp_root / "backups").string();
 
-    fs::copy_file(store.paths().orig_items, tp.orig_items, fs::copy_options::overwrite_existing);
-    fs::copy_file(store.paths().orig_recipes, tp.orig_recipes, fs::copy_options::overwrite_existing);
-    fs::copy_file(store.paths().orig_blocks, tp.orig_blocks, fs::copy_options::overwrite_existing);
+    auto active_path = [](const std::string& generated, const std::string& original) {
+        return fs::exists(generated) ? generated : original;
+    };
+    fs::copy_file(active_path(store.paths().out_items, store.paths().orig_items), tp.orig_items,
+                  fs::copy_options::overwrite_existing);
+    fs::copy_file(active_path(store.paths().out_recipes, store.paths().orig_recipes), tp.orig_recipes,
+                  fs::copy_options::overwrite_existing);
+    fs::copy_file(active_path(store.paths().out_blocks, store.paths().orig_blocks), tp.orig_blocks,
+                  fs::copy_options::overwrite_existing);
 
+    const fs::path test_assets = tmp_root / "runtime_assets";
+    fs::create_directories(test_assets / "data", ec);
     StudioDataStore test_store;
-    if (!test_store.load_from_paths(tp, assets_dir, err)) {
+    if (!test_store.load_from_paths(tp, test_assets.string(), err)) {
         std::cerr << "FAIL load_from_paths: " << err << "\n";
         return 1;
     }
@@ -454,11 +465,39 @@ int StudioApp::run_self_test() {
         std::cerr << "FAIL save_all GENERATE_NEW: " << err << "\n";
         return 1;
     }
-    if (!fs::exists(tp.out_items) || !fs::exists(tp.out_recipes) || !fs::exists(tp.out_blocks)) {
+    if (!fs::exists(tp.out_items) || !fs::exists(tp.out_recipes) || !fs::exists(tp.out_blocks) ||
+        !fs::exists(test_assets / "data/studio_output/items.json") ||
+        !fs::exists(test_assets / "data/studio_output/recipes.json") ||
+        !fs::exists(test_assets / "data/studio_output/block_registry.json")) {
         std::cerr << "FAIL output files missing after GENERATE_NEW\n";
         return 1;
     }
     std::cout << "[PASS] GENERATE_NEW -> " << summary << "\n";
+
+    StudioDataStore output_reloaded;
+    if (!output_reloaded.load_from_paths(tp, test_assets.string(), err) ||
+        output_reloaded.items().size() != test_store.items().size() ||
+        output_reloaded.recipes().size() != test_store.recipes().size() ||
+        output_reloaded.blocks().size() != test_store.blocks().size()) {
+        std::cerr << "FAIL generated JSONs did not survive Studio reload: " << err << "\n";
+        return 1;
+    }
+    if (!vox::load_item_registry(test_assets.string()) || !vox::load_recipe_registry(test_assets.string())) {
+        std::cerr << "FAIL game could not load Studio-generated item/recipe JSONs\n";
+        return 1;
+    }
+    auto runtime_blocks = vox::BlockRegistry::load(test_assets.string());
+    if (!runtime_blocks || runtime_blocks->get(nb.id).name != nb.name) {
+        std::cerr << "FAIL game could not load Studio-generated block registry\n";
+        return 1;
+    }
+    vox::Inventory runtime_inventory(runtime_blocks);
+    if (std::none_of(runtime_inventory.all_recipes().begin(), runtime_inventory.all_recipes().end(),
+                     [&](const vox::RecipeInfo& recipe) { return recipe.output_id == ni.id; })) {
+        std::cerr << "FAIL game did not load the newly saved recipe\n";
+        return 1;
+    }
+    std::cout << "[PASS] Studio reload and game runtime use generated items, recipes, and blocks\n";
 
     if (!test_store.save_all(SaveMode::OVERWRITE_ORIGINALS, summary, err)) {
         std::cerr << "FAIL save_all OVERWRITE_ORIGINALS: " << err << "\n";
@@ -467,7 +506,7 @@ int StudioApp::run_self_test() {
     std::cout << "[PASS] OVERWRITE_ORIGINALS -> " << summary << "\n";
 
     StudioDataStore reloaded;
-    if (!reloaded.load_from_paths(tp, assets_dir, err)) {
+    if (!reloaded.load_from_paths(tp, test_assets.string(), err)) {
         std::cerr << "FAIL reload: " << err << "\n";
         return 1;
     }

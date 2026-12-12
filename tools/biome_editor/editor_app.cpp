@@ -262,16 +262,18 @@ void BiomeEditorApp::load_json_from_disk() {
 
 void BiomeEditorApp::save_json_to_disk() {
     registry_.sanitize();
-    if (registry_.save(json_path_, block_reg_.get())) {
-        if (!local_json_copy_path_.empty()) {
-            registry_.save(local_json_copy_path_, block_reg_.get());
-        }
+    bool saved = registry_.save(json_path_, block_reg_.get());
+    if (saved && !local_json_copy_path_.empty()) {
+        saved = registry_.save(local_json_copy_path_, block_reg_.get());
+    }
+    if (saved) {
         unsaved_changes_ = false;
         show_toast("Saved biome_registry.json (" + std::to_string(registry_.biomes.size()) +
-                   " biomes, " + std::to_string(registry_.transitions.size()) + " transitions)",
-                   {0.16f, 0.56f, 0.36f, 0.96f});
+                    " biomes, " + std::to_string(registry_.transitions.size()) + " transitions)",
+                    {0.16f, 0.56f, 0.36f, 0.96f});
     } else {
-        show_toast("Failed to save JSON!", {0.72f, 0.22f, 0.22f, 0.96f});
+        unsaved_changes_ = true;
+        show_toast("Failed to save biome_registry.json; changes remain unsaved", {0.72f, 0.22f, 0.22f, 0.96f});
     }
 }
 
@@ -2983,12 +2985,12 @@ int BiomeEditorApp::run_self_test(const std::string& json_override_path) {
     edited.transitions.push_back(tr);
     edited.sanitize();
 
-    const std::string tmp_path = "/tmp/biome_editor_selftest.json";
-    if (!edited.save(tmp_path, block_reg.get())) {
-        std::cerr << "FAIL: could not save JSON to " << tmp_path << "\n";
+    const auto tmp_path = std::filesystem::temp_directory_path() / "biome_editor_selftest.json";
+    if (!edited.save(tmp_path.string(), block_reg.get())) {
+        std::cerr << "FAIL: could not save JSON to " << tmp_path.string() << "\n";
         return 1;
     }
-    auto reloaded = vox::BiomeRegistry::load(tmp_path);
+    auto reloaded = vox::BiomeRegistry::load(tmp_path.string());
     std::filesystem::remove(tmp_path);
 
     const auto* rtr = reloaded->find_transition(new_id, edited.biomes[0].id); // symmetric lookup

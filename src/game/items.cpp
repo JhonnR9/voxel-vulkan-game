@@ -1,4 +1,5 @@
 #include "items.h"
+#include "game/data_paths.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -80,7 +81,7 @@ static std::vector<ItemDef>& item_storage() {
 const std::vector<ItemDef>& all_items() { return item_storage(); }
 
 bool load_item_registry(const std::string& assets_dir) {
-    std::ifstream file(assets_dir + "/data/items.json");
+    std::ifstream file(runtime_data_file(assets_dir, "items.json"));
     if (!file) { std::cerr << "Warning: items.json missing; using built-in item defaults\n"; return false; }
     auto root = nlohmann::json::parse(file, nullptr, false);
     if (!root.is_object() || !root.contains("items") || !root["items"].is_array()) {

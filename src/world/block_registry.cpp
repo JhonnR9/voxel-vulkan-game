@@ -1,4 +1,5 @@
 #include "block_registry.h"
+#include "game/data_paths.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
@@ -47,9 +48,9 @@ std::shared_ptr<const BlockRegistry> BlockRegistry::load(const std::string& asse
     if (auto it = reg->texture_mapping.find("water_still"); it != reg->texture_mapping.end())
         reg->water_still_layer = it->second;
 
-    // The editable registry is authoritative. Keep the generated file as a
+    // Studio output is the active override; keep the generated registry as a
     // fallback for older packaged builds.
-    std::ifstream f(assets_dir + "/data/block_registry.json");
+    std::ifstream f(runtime_data_file(assets_dir, "block_registry.json"));
     if (!f.is_open()) f.open(assets_dir + "/data/block_registry.generated.json");
     if (!f.is_open()) {
         std::cerr << "Error: could not open block registry JSON\n";
