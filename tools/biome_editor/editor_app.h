@@ -40,7 +40,25 @@ public:
     int run(const std::string& json_override_path);
     static int run_self_test(const std::string& json_override_path);
 
+    // Embedded host integration (used by Voxel Engine Studio)
+    bool init_embedded(vox::Renderer* shared_renderer,
+                       const std::string& assets_dir,
+                       const std::string& shaders_dir,
+                       std::shared_ptr<const vox::BlockRegistry> block_reg,
+                       const std::string& json_override_path = "");
+    void update_block_registry(std::shared_ptr<const vox::BlockRegistry> block_reg);
+    void set_embedded_dock(float x, float y) { dock_x_ = x; dock_y_ = y; }
+    bool wants_text_input() const { return ui_.is_text_editing() || renaming_biome_ || popup_kind_ != PopupKind::NONE; }
+    bool has_modal_popup() const { return popup_kind_ != PopupKind::NONE; }
+    bool has_unsaved_changes() const { return unsaved_changes_; }
+    void save_embedded() { save_json_to_disk(); }
+    bool handle_embedded_event(const SDL_Event& ev, SDL_Window* window, UIInput& input);
+    void tick_and_draw_embedded(const UIInput& input, float dt, float fps, vox::FrameRenderParams& out_fp);
+    void shutdown_embedded();
+
 private:
+    vox::Renderer& R() { return ext_renderer_ ? *ext_renderer_ : renderer_; }
+    const vox::Renderer& R() const { return ext_renderer_ ? *ext_renderer_ : renderer_; }
     enum class PopupKind { NONE, BIOME_LIST, BLOCK_PICKER };
     enum class BiomePickTarget { MAIN, TRANSITION_A, TRANSITION_B };
 
@@ -61,6 +79,9 @@ private:
     std::shared_ptr<const vox::BiomeRegistry> active_preview_reg_;
     std::unique_ptr<vox::WorldManager> world_;
     vox::Renderer renderer_;
+    vox::Renderer* ext_renderer_ = nullptr;
+    float dock_x_ = 0.0f;
+    float dock_y_ = 0.0f;
     vox::DayNightCycle day_night_;
     ImmediateUI ui_;
 
@@ -170,7 +191,7 @@ private:
     void show_toast(const std::string& msg, const vox::Vec4& col = {0.18f, 0.56f, 0.38f, 0.96f});
 
     void open_block_picker(const std::string& title, std::function<void(uint16_t)> on_select);
-    void draw_ui(float dt, float fps, const UIInput& input);
+    void draw_ui(float dt, float fps, const UIInput& input, bool manage_ui_frame = true);
     void draw_tab_biome(vox::BiomeDefinition& b, float x, float& y, float w, bool& changed);
     void draw_tab_transitions(float x, float& y, float w, bool& changed);
     void draw_tab_materials(vox::BiomeDefinition& b, float x, float& y, float w, bool& changed);

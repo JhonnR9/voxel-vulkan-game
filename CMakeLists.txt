@@ -329,6 +329,7 @@ endif()
 # ============================================================
 
 add_subdirectory(tools/biome_editor)
+add_subdirectory(tools/voxel_engine_studio)
 
 # ============================================================
 # VISUAL STUDIO

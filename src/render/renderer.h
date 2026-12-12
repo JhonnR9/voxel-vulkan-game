@@ -109,6 +109,7 @@ public:
     bool prepare_vulkan() { return ctx_.prepare_vulkan(); }
     bool init(SDL_Window* window, const std::string& assets_dir, const std::string& shaders_dir,
               std::shared_ptr<const BlockRegistry> block_reg, bool vsync = true);
+    bool reload_block_icons(const std::string& assets_dir, std::shared_ptr<const BlockRegistry> block_reg);
     void shutdown();
 
     void set_vsync(bool vsync);

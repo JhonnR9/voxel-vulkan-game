@@ -1,0 +1,2000 @@
+{
+  "blocks": [
+    {
+      "break_sound": "block.grass.break",
+      "category": "empty",
+      "display_name": "Air",
+      "drop_chance": 0.0,
+      "drop_item_id": 0,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": false,
+      "durability": 9999.0,
+      "flags": [],
+      "id": 0,
+      "name": "air",
+      "step_sound": "block.grass.step",
+      "texture_paths": {},
+      "textures": {},
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Grass",
+      "drop_chance": 1.0,
+      "drop_item_id": 1025,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 1,
+      "name": "grass",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/grass_bottom.png",
+        "side": "assets/textures/blocks/grass_side.png",
+        "top": "assets/textures/blocks/grass_top.png"
+      },
+      "textures": {
+        "bottom": "grass_bottom",
+        "side": "grass_side",
+        "top": "grass_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Dirt",
+      "drop_chance": 1.0,
+      "drop_item_id": 1026,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 2,
+      "name": "dirt",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/dirt_down.png",
+        "side": "assets/textures/blocks/dirt_side.png",
+        "top": "assets/textures/blocks/dirt_top.png"
+      },
+      "textures": {
+        "bottom": "dirt_down",
+        "side": "dirt_side",
+        "top": "dirt_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Stone",
+      "drop_chance": 1.0,
+      "drop_item_id": 1027,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 3,
+      "name": "stone",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/stone.png"
+      },
+      "textures": {
+        "side": "stone"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "terrain",
+      "display_name": "Oak Wood",
+      "drop_chance": 1.0,
+      "drop_item_id": 1028,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 4,
+      "name": "oak_wood",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/oak_wood_bottom.png",
+        "side": "assets/textures/blocks/oak_wood_side.png",
+        "top": "assets/textures/blocks/oak_wood_top.png"
+      },
+      "textures": {
+        "bottom": "oak_wood_bottom",
+        "side": "oak_wood_side",
+        "top": "oak_wood_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Deepslate",
+      "drop_chance": 1.0,
+      "drop_item_id": 1029,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 3.200000047683716,
+      "flags": [
+        "solid"
+      ],
+      "id": 5,
+      "name": "deepslate",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/stone.png"
+      },
+      "textures": {
+        "side": "stone"
+      },
+      "tint": [
+        0.550000011920929,
+        0.5799999833106995,
+        0.6399999856948853,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "ore",
+      "display_name": "Iron Ore",
+      "drop_chance": 1.0,
+      "drop_item_id": 258,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 2.799999952316284,
+      "flags": [
+        "solid"
+      ],
+      "id": 6,
+      "name": "iron_ore",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/iron_ore.png"
+      },
+      "textures": {
+        "side": "iron_ore"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "ore",
+      "display_name": "Diamond Ore",
+      "drop_chance": 1.0,
+      "drop_item_id": 264,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 3.5999999046325684,
+      "flags": [
+        "solid"
+      ],
+      "id": 7,
+      "name": "diamond_ore",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/diamond_ore.png"
+      },
+      "textures": {
+        "side": "diamond_ore"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "foliage",
+      "display_name": "Oak Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1032,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 8,
+      "name": "oak_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/oak_log_top.png",
+        "side": "assets/textures/blocks/oak_log_side.png",
+        "top": "assets/textures/blocks/oak_log_top.png"
+      },
+      "textures": {
+        "bottom": "oak_log_top",
+        "side": "oak_log_side",
+        "top": "oak_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Oak Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 9,
+      "name": "oak_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/oak_leaves_bottom.png",
+        "side": "assets/textures/blocks/oak_leaves_side.png",
+        "top": "assets/textures/blocks/oak_leaves_top.png"
+      },
+      "textures": {
+        "bottom": "oak_leaves_bottom",
+        "side": "oak_leaves_side",
+        "top": "oak_leaves_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "fluid",
+      "display_name": "Water",
+      "drop_chance": 0.0,
+      "drop_item_id": 0,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": false,
+      "durability": 0.800000011920929,
+      "flags": [
+        "transparent",
+        "ocean"
+      ],
+      "id": 10,
+      "name": "water",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/water_still.png"
+      },
+      "textures": {
+        "side": "water_still"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Sand",
+      "drop_chance": 1.0,
+      "drop_item_id": 1035,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 11,
+      "name": "sand",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/sand_side.png"
+      },
+      "textures": {
+        "side": "sand_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Sandstone",
+      "drop_chance": 1.0,
+      "drop_item_id": 1036,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 12,
+      "name": "sandstone",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/sandstone_side.png"
+      },
+      "textures": {
+        "side": "sandstone_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Cactus",
+      "drop_chance": 1.0,
+      "drop_item_id": 1037,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 13,
+      "name": "cactus",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/cactus_side.png"
+      },
+      "textures": {
+        "side": "cactus_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Flower",
+      "drop_chance": 1.0,
+      "drop_item_id": 1038,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 14,
+      "name": "flower",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/flower_side.png"
+      },
+      "textures": {
+        "side": "flower_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Tall Grass",
+      "drop_chance": 0.1666666716337204,
+      "drop_item_id": 268,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 15,
+      "name": "tall_grass",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/tallgrass_side.png"
+      },
+      "textures": {
+        "side": "tallgrass_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "terrain",
+      "display_name": "Bedrock",
+      "drop_chance": 0.0,
+      "drop_item_id": 0,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": false,
+      "durability": 9999.0,
+      "flags": [
+        "solid"
+      ],
+      "id": 16,
+      "name": "bedrock",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/stone.png"
+      },
+      "textures": {
+        "side": "stone"
+      },
+      "tint": [
+        0.3499999940395355,
+        0.36000001430511475,
+        0.38999998569488525,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Daisy",
+      "drop_chance": 1.0,
+      "drop_item_id": 1041,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 17,
+      "name": "daisy",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/daisy_side.png"
+      },
+      "textures": {
+        "side": "daisy_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Cornflower",
+      "drop_chance": 1.0,
+      "drop_item_id": 1042,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 18,
+      "name": "cornflower",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/cornflower_side.png"
+      },
+      "textures": {
+        "side": "cornflower_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Poppy",
+      "drop_chance": 1.0,
+      "drop_item_id": 1043,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 19,
+      "name": "poppy",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/poppy_side.png"
+      },
+      "textures": {
+        "side": "poppy_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Short Grass",
+      "drop_chance": 0.1666666716337204,
+      "drop_item_id": 268,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 20,
+      "name": "short_grass",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/short_grass_side.png"
+      },
+      "textures": {
+        "side": "short_grass_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Fern",
+      "drop_chance": 0.1666666716337204,
+      "drop_item_id": 268,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 21,
+      "name": "fern",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/fern_side.png"
+      },
+      "textures": {
+        "side": "fern_side"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "ore",
+      "display_name": "Coal Ore",
+      "drop_chance": 1.0,
+      "drop_item_id": 257,
+      "drop_max_count": 2,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 2.200000047683716,
+      "flags": [
+        "solid"
+      ],
+      "id": 22,
+      "name": "coal_ore",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/coal_ore.png"
+      },
+      "textures": {
+        "side": "coal_ore"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "foliage",
+      "display_name": "Palm Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1047,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 23,
+      "name": "palm_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/palm_log_top.png",
+        "side": "assets/textures/blocks/palm_log_side.png",
+        "top": "assets/textures/blocks/palm_log_top.png"
+      },
+      "textures": {
+        "bottom": "palm_log_top",
+        "side": "palm_log_side",
+        "top": "palm_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Palm Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 24,
+      "name": "palm_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/palm_leaves.png"
+      },
+      "textures": {
+        "side": "palm_leaves"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Snow",
+      "drop_chance": 1.0,
+      "drop_item_id": 1049,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 25,
+      "name": "snow",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/snow.png"
+      },
+      "textures": {
+        "side": "snow"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Ice",
+      "drop_chance": 1.0,
+      "drop_item_id": 1050,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 26,
+      "name": "ice",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/ice.png"
+      },
+      "textures": {
+        "side": "ice"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "foliage",
+      "display_name": "Pine Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1051,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 27,
+      "name": "pine_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/oak_log_top.png",
+        "side": "assets/textures/blocks/pine_log_side.png",
+        "top": "assets/textures/blocks/oak_log_top.png"
+      },
+      "textures": {
+        "bottom": "oak_log_top",
+        "side": "pine_log_side",
+        "top": "oak_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "foliage",
+      "display_name": "Pine Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 28,
+      "name": "pine_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/pine_leaves.png"
+      },
+      "textures": {
+        "side": "pine_leaves"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "building",
+      "display_name": "Oak Planks",
+      "drop_chance": 1.0,
+      "drop_item_id": 1053,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 29,
+      "name": "oak_planks",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/oak_planks.png",
+        "side": "assets/textures/blocks/oak_planks.png",
+        "top": "assets/textures/blocks/oak_planks.png"
+      },
+      "textures": {
+        "bottom": "oak_planks",
+        "side": "oak_planks",
+        "top": "oak_planks"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "building",
+      "display_name": "Palm Planks",
+      "drop_chance": 1.0,
+      "drop_item_id": 1054,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 30,
+      "name": "palm_planks",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/palm_planks.png",
+        "side": "assets/textures/blocks/palm_planks.png",
+        "top": "assets/textures/blocks/palm_planks.png"
+      },
+      "textures": {
+        "bottom": "palm_planks",
+        "side": "palm_planks",
+        "top": "palm_planks"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "building",
+      "display_name": "Pine Planks",
+      "drop_chance": 1.0,
+      "drop_item_id": 1055,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 31,
+      "name": "pine_planks",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/pine_planks.png",
+        "side": "assets/textures/blocks/pine_planks.png",
+        "top": "assets/textures/blocks/pine_planks.png"
+      },
+      "textures": {
+        "bottom": "pine_planks",
+        "side": "pine_planks",
+        "top": "pine_planks"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "lighting",
+      "display_name": "Torch",
+      "drop_chance": 1.0,
+      "drop_item_id": 1056,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed",
+        "emissive"
+      ],
+      "id": 32,
+      "name": "torch",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/torch.png"
+      },
+      "textures": {
+        "side": "torch"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Podzol",
+      "drop_chance": 1.0,
+      "drop_item_id": 1057,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 33,
+      "name": "podzol",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/dirt_down.png",
+        "side": "assets/textures/blocks/podzol_side.png",
+        "top": "assets/textures/blocks/podzol_top.png"
+      },
+      "textures": {
+        "bottom": "dirt_down",
+        "side": "podzol_side",
+        "top": "podzol_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Red Sand",
+      "drop_chance": 1.0,
+      "drop_item_id": 1058,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 34,
+      "name": "red_sand",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/red_sand.png"
+      },
+      "textures": {
+        "side": "red_sand"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Red Sandstone",
+      "drop_chance": 1.0,
+      "drop_item_id": 1059,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 35,
+      "name": "red_sandstone",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/red_sandstone.png"
+      },
+      "textures": {
+        "side": "red_sandstone"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Terracotta",
+      "drop_chance": 1.0,
+      "drop_item_id": 1060,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 36,
+      "name": "terracotta",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/terracotta.png"
+      },
+      "textures": {
+        "side": "terracotta"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Orange Terracotta",
+      "drop_chance": 1.0,
+      "drop_item_id": 1061,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.7999999523162842,
+      "flags": [
+        "solid"
+      ],
+      "id": 37,
+      "name": "terracotta_orange",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/terracotta_orange.png"
+      },
+      "textures": {
+        "side": "terracotta_orange"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Mud",
+      "drop_chance": 1.0,
+      "drop_item_id": 1062,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 38,
+      "name": "mud",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/mud.png"
+      },
+      "textures": {
+        "side": "mud"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.gravel.break",
+      "category": "terrain",
+      "display_name": "Moss Block",
+      "drop_chance": 1.0,
+      "drop_item_id": 1063,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.550000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 39,
+      "name": "moss_block",
+      "step_sound": "block.gravel.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/moss_block.png"
+      },
+      "textures": {
+        "side": "moss_block"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "terrain",
+      "display_name": "Birch Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1064,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 40,
+      "name": "birch_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/birch_log_top.png",
+        "side": "assets/textures/blocks/birch_log_side.png",
+        "top": "assets/textures/blocks/birch_log_top.png"
+      },
+      "textures": {
+        "bottom": "birch_log_top",
+        "side": "birch_log_side",
+        "top": "birch_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "terrain",
+      "display_name": "Birch Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 41,
+      "name": "birch_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/birch_leaves.png"
+      },
+      "textures": {
+        "side": "birch_leaves"
+      },
+      "tint": [
+        0.5199999809265137,
+        0.7200000286102295,
+        0.3400000035762787,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "terrain",
+      "display_name": "Acacia Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1066,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 42,
+      "name": "acacia_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/acacia_log_top.png",
+        "side": "assets/textures/blocks/acacia_log_side.png",
+        "top": "assets/textures/blocks/acacia_log_top.png"
+      },
+      "textures": {
+        "bottom": "acacia_log_top",
+        "side": "acacia_log_side",
+        "top": "acacia_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "terrain",
+      "display_name": "Acacia Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 43,
+      "name": "acacia_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/acacia_leaves.png"
+      },
+      "textures": {
+        "side": "acacia_leaves"
+      },
+      "tint": [
+        0.6399999856948853,
+        0.6800000071525574,
+        0.25,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "terrain",
+      "display_name": "Jungle Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1068,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 44,
+      "name": "jungle_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/jungle_log_top.png",
+        "side": "assets/textures/blocks/jungle_log_side.png",
+        "top": "assets/textures/blocks/jungle_log_top.png"
+      },
+      "textures": {
+        "bottom": "jungle_log_top",
+        "side": "jungle_log_side",
+        "top": "jungle_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "terrain",
+      "display_name": "Jungle Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 45,
+      "name": "jungle_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/jungle_leaves.png"
+      },
+      "textures": {
+        "side": "jungle_leaves"
+      },
+      "tint": [
+        0.3199999928474426,
+        0.7400000095367432,
+        0.2199999988079071,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.wood.break",
+      "category": "terrain",
+      "display_name": "Cherry Log",
+      "drop_chance": 1.0,
+      "drop_item_id": 1070,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 1.350000023841858,
+      "flags": [
+        "solid"
+      ],
+      "id": 46,
+      "name": "cherry_log",
+      "step_sound": "block.wood.step",
+      "texture_paths": {
+        "bottom": "assets/textures/blocks/cherry_log_top.png",
+        "side": "assets/textures/blocks/cherry_log_side.png",
+        "top": "assets/textures/blocks/cherry_log_top.png"
+      },
+      "textures": {
+        "bottom": "cherry_log_top",
+        "side": "cherry_log_side",
+        "top": "cherry_log_top"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "terrain",
+      "display_name": "Cherry Leaves",
+      "drop_chance": 0.125,
+      "drop_item_id": 271,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.25,
+      "flags": [
+        "solid",
+        "cutout"
+      ],
+      "id": 47,
+      "name": "cherry_leaves",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/cherry_leaves.png"
+      },
+      "textures": {
+        "side": "cherry_leaves"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Red Tulip",
+      "drop_chance": 1.0,
+      "drop_item_id": 1072,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 48,
+      "name": "tulip_red",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/tulip_red.png"
+      },
+      "textures": {
+        "side": "tulip_red"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Orange Tulip",
+      "drop_chance": 1.0,
+      "drop_item_id": 1073,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 49,
+      "name": "tulip_orange",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/tulip_orange.png"
+      },
+      "textures": {
+        "side": "tulip_orange"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Pink Tulip",
+      "drop_chance": 1.0,
+      "drop_item_id": 1074,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 50,
+      "name": "tulip_pink",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/tulip_pink.png"
+      },
+      "textures": {
+        "side": "tulip_pink"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "White Tulip",
+      "drop_chance": 1.0,
+      "drop_item_id": 1075,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 51,
+      "name": "tulip_white",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/tulip_white.png"
+      },
+      "textures": {
+        "side": "tulip_white"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Blue Orchid",
+      "drop_chance": 1.0,
+      "drop_item_id": 1076,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 52,
+      "name": "blue_orchid",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/blue_orchid.png"
+      },
+      "textures": {
+        "side": "blue_orchid"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Allium",
+      "drop_chance": 1.0,
+      "drop_item_id": 1077,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 53,
+      "name": "allium",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/allium.png"
+      },
+      "textures": {
+        "side": "allium"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Lily of the Valley",
+      "drop_chance": 1.0,
+      "drop_item_id": 1078,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 54,
+      "name": "lily_of_the_valley",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/lily_of_the_valley.png"
+      },
+      "textures": {
+        "side": "lily_of_the_valley"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Dead Bush",
+      "drop_chance": 1.0,
+      "drop_item_id": 1079,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 55,
+      "name": "deadbush",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/deadbush.png"
+      },
+      "textures": {
+        "side": "deadbush"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Red Mushroom",
+      "drop_chance": 1.0,
+      "drop_item_id": 1080,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 56,
+      "name": "mushroom_red",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/mushroom_red.png"
+      },
+      "textures": {
+        "side": "mushroom_red"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "plants",
+      "display_name": "Brown Mushroom",
+      "drop_chance": 1.0,
+      "drop_item_id": 1081,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.11999999731779099,
+      "flags": [
+        "cutout",
+        "crossed"
+      ],
+      "id": 57,
+      "name": "mushroom_brown",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/mushroom_brown.png"
+      },
+      "textures": {
+        "side": "mushroom_brown"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "liquid",
+      "display_name": "Lava",
+      "drop_chance": 0.0,
+      "drop_item_id": 0,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": false,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid",
+        "emissive"
+      ],
+      "id": 58,
+      "name": "lava",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/lava.png"
+      },
+      "textures": {
+        "side": "lava"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "ore",
+      "display_name": "Gold Ore",
+      "drop_chance": 1.0,
+      "drop_item_id": 260,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 2.799999952316284,
+      "flags": [
+        "solid"
+      ],
+      "id": 59,
+      "name": "gold_ore",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/gold_ore.png"
+      },
+      "textures": {
+        "side": "gold_ore"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "ore",
+      "display_name": "Copper Ore",
+      "drop_chance": 1.0,
+      "drop_item_id": 262,
+      "drop_max_count": 2,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 2.200000047683716,
+      "flags": [
+        "solid"
+      ],
+      "id": 60,
+      "name": "copper_ore",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/copper_ore.png"
+      },
+      "textures": {
+        "side": "copper_ore"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.stone.break",
+      "category": "terrain",
+      "display_name": "Obsidian",
+      "drop_chance": 1.0,
+      "drop_item_id": 1085,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 9.0,
+      "flags": [
+        "solid"
+      ],
+      "id": 61,
+      "name": "obsidian",
+      "step_sound": "block.stone.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/obsidian.png"
+      },
+      "textures": {
+        "side": "obsidian"
+      },
+      "tint": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "functional",
+      "display_name": "Bed",
+      "drop_chance": 1.0,
+      "drop_item_id": 1086,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 62,
+      "name": "bed",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/oak_planks.png"
+      },
+      "textures": {
+        "side": "oak_planks"
+      },
+      "tint": [
+        0.8500000238418579,
+        0.23999999463558197,
+        0.2800000011920929,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "functional",
+      "display_name": "Chest",
+      "drop_chance": 1.0,
+      "drop_item_id": 1087,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 63,
+      "name": "chest",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/oak_planks.png"
+      },
+      "textures": {
+        "side": "oak_planks"
+      },
+      "tint": [
+        0.6299999952316284,
+        0.3700000047683716,
+        0.18000000715255737,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "functional",
+      "display_name": "Furnace",
+      "drop_chance": 1.0,
+      "drop_item_id": 1088,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 64,
+      "name": "furnace",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/stone.png"
+      },
+      "textures": {
+        "side": "stone"
+      },
+      "tint": [
+        0.7200000286102295,
+        0.7400000095367432,
+        0.7799999713897705,
+        1.0
+      ]
+    },
+    {
+      "break_sound": "block.grass.break",
+      "category": "functional",
+      "display_name": "Crafting Table",
+      "drop_chance": 1.0,
+      "drop_item_id": 1089,
+      "drop_max_count": 1,
+      "drop_min_count": 1,
+      "drops_when_hand_broken": true,
+      "durability": 0.800000011920929,
+      "flags": [
+        "solid"
+      ],
+      "id": 65,
+      "name": "crafting_table",
+      "step_sound": "block.grass.step",
+      "texture_paths": {
+        "side": "assets/textures/blocks/oak_planks.png"
+      },
+      "textures": {
+        "side": "oak_planks"
+      },
+      "tint": [
+        0.7799999713897705,
+        0.550000011920929,
+        0.30000001192092896,
+        1.0
+      ]
+    }
+  ]
+}

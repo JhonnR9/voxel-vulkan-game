@@ -1,4 +1,4 @@
-#include "editor_app.h"
+﻿#include "editor_app.h"
 #include "world/biome_locator.h"
 #include "world/chunk_mesher.h"
 #include "world/world_gen.h"
@@ -310,7 +310,7 @@ void BiomeEditorApp::rebuild_preview_world() {
         active_preview_reg_ = copy;
     }
 
-    renderer_.clear_all_chunks();
+    R().clear_all_chunks();
     world_->set_render_distance(chunk_radius_, vert_radius_);
     world_->set_biome_registry(active_preview_reg_);
     world_->start_world(seed_);
@@ -790,14 +790,14 @@ void BiomeEditorApp::draw_tab_transitions(float x, float& y, float w, bool& chan
             const bool hov = ui_.is_hovered(r);
             ui_.register_hint(r, std::string("Click to pick ") + tag + " for transition editing");
             if (ui_.is_visible(r)) {
-                renderer_.draw_rect(r.x, r.y, r.w, r.h,
+                R().draw_rect(r.x, r.y, r.w, r.h,
                                     hov ? vox::Vec4(0.17f, 0.24f, 0.35f, 0.98f) : vox::Vec4(0.11f, 0.14f, 0.20f, 0.96f));
-                renderer_.draw_rect(r.x, r.y, 3.0f, r.h, border_acc);
-                renderer_.draw_rect_outline(r.x, r.y, r.w, r.h, 1.0f,
+                R().draw_rect(r.x, r.y, 3.0f, r.h, border_acc);
+                R().draw_rect_outline(r.x, r.y, r.w, r.h, 1.0f,
                                             hov ? vox::Vec4(0.56f, 0.80f, 1.0f, 0.98f) : vox::Vec4(0.24f, 0.31f, 0.42f, 0.90f));
-                renderer_.draw_block_icon(r.x + 6.0f, r.y + 6.0f, 22.0f, bio.surface);
-                renderer_.draw_text(r.x + 32.0f, r.y + 3.0f, tag, {0.60f, 0.70f, 0.82f, 1.0f}, 0.58f);
-                renderer_.draw_text(r.x + 32.0f, r.y + 15.0f, bio.name, {0.95f, 0.98f, 1.0f, 1.0f}, 0.70f);
+                R().draw_block_icon(r.x + 6.0f, r.y + 6.0f, 22.0f, bio.surface);
+                R().draw_text(r.x + 32.0f, r.y + 3.0f, tag, {0.60f, 0.70f, 0.82f, 1.0f}, 0.58f);
+                R().draw_text(r.x + 32.0f, r.y + 15.0f, bio.name, {0.95f, 0.98f, 1.0f, 1.0f}, 0.70f);
             }
             if (hov && ui_.input().lmb_clicked) {
                 open_biome_picker(target);
@@ -1158,22 +1158,22 @@ void BiomeEditorApp::draw_tab_transitions(float x, float& y, float w, bool& chan
                 const bool hov = ui_.is_hovered(card);
                 ui_.register_hint(card, "Click to load and edit transition: " + b1->name + " <-> " + b2->name);
                 if (ui_.is_visible(card)) {
-                    renderer_.draw_rect(card.x, card.y, card.w, card.h,
+                    R().draw_rect(card.x, card.y, card.w, card.h,
                                         is_cur ? vox::Vec4(0.20f, 0.34f, 0.56f, 0.96f)
                                                : (hov ? vox::Vec4(0.15f, 0.20f, 0.29f, 0.96f)
                                                       : vox::Vec4(0.09f, 0.12f, 0.17f, 0.94f)));
-                    renderer_.draw_rect_outline(card.x, card.y, card.w, card.h, 1.0f,
+                    R().draw_rect_outline(card.x, card.y, card.w, card.h, 1.0f,
                                                 (is_cur || hov) ? vox::Vec4(0.54f, 0.78f, 1.0f, 0.96f)
                                                                 : vox::Vec4(0.22f, 0.28f, 0.38f, 0.88f));
-                    renderer_.draw_block_icon(card.x + 5.0f, card.y + 5.0f, 20.0f, b1->surface);
-                    renderer_.draw_block_icon(card.x + 28.0f, card.y + 5.0f, 20.0f, b2->surface);
+                    R().draw_block_icon(card.x + 5.0f, card.y + 5.0f, 20.0f, b1->surface);
+                    R().draw_block_icon(card.x + 28.0f, card.y + 5.0f, 20.0f, b2->surface);
                     std::string pair_lbl = b1->name + " <-> " + b2->name;
-                    renderer_.draw_text(card.x + 54.0f, card.y + 7.0f, pair_lbl,
+                    R().draw_text(card.x + 54.0f, card.y + 7.0f, pair_lbl,
                                         tr.enabled ? vox::Vec4(0.95f, 0.98f, 1.0f, 1.0f)
                                                    : vox::Vec4(0.56f, 0.62f, 0.70f, 1.0f), 0.70f);
                     std::string meta = std::string(curve_label(tr.height_curve)) + (tr.enabled ? "" : " [OFF]");
-                    const float mw = renderer_.measure_text(meta, 0.62f);
-                    renderer_.draw_text(card.x + card.w - mw - 8.0f, card.y + 8.0f, meta,
+                    const float mw = R().measure_text(meta, 0.62f);
+                    R().draw_text(card.x + card.w - mw - 8.0f, card.y + 8.0f, meta,
                                         tr.enabled ? vox::Vec4(0.68f, 0.86f, 0.98f, 1.0f)
                                                    : vox::Vec4(0.68f, 0.44f, 0.44f, 1.0f), 0.62f);
                 }
@@ -1705,7 +1705,7 @@ void BiomeEditorApp::draw_tab_noises(float x, float& y, float w, bool& changed) 
 void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
     if (popup_kind_ == PopupKind::NONE) return;
 
-    renderer_.draw_rect(0.0f, 0.0f, sw, sh, {0.0f, 0.0f, 0.0f, 0.56f});
+    R().draw_rect(0.0f, 0.0f, sw, sh, {0.0f, 0.0f, 0.0f, 0.56f});
 
     const float pw = (popup_kind_ == PopupKind::BLOCK_PICKER) ? 560.0f : 460.0f;
     const float ph = std::min(sh - 80.0f, 640.0f);
@@ -1718,8 +1718,8 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
         return;
     }
 
-    renderer_.draw_rect(px, py, pw, ph, {0.08f, 0.10f, 0.15f, 0.98f});
-    renderer_.draw_rect_outline(px, py, pw, ph, 2.0f, {0.40f, 0.64f, 0.94f, 0.98f});
+    R().draw_rect(px, py, pw, ph, {0.08f, 0.10f, 0.15f, 0.98f});
+    R().draw_rect_outline(px, py, pw, ph, 2.0f, {0.40f, 0.64f, 0.94f, 0.98f});
 
     // Header
     std::string title;
@@ -1731,14 +1731,14 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
         title = block_picker_title_;
     }
 
-    renderer_.draw_rect(px, py, pw, 36.0f, {0.12f, 0.17f, 0.26f, 0.98f});
-    renderer_.draw_text(px + 12.0f, py + 9.0f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 0.82f);
+    R().draw_rect(px, py, pw, 36.0f, {0.12f, 0.17f, 0.26f, 0.98f});
+    R().draw_text(px + 12.0f, py + 9.0f, title, {0.95f, 0.97f, 1.0f, 1.0f}, 0.82f);
 
     Rect close_r{px + pw - 34.0f, py + 6.0f, 26.0f, 24.0f};
     bool close_h = close_r.contains(input.mx, input.my);
-    renderer_.draw_rect(close_r.x, close_r.y, close_r.w, close_r.h,
+    R().draw_rect(close_r.x, close_r.y, close_r.w, close_r.h,
                         close_h ? vox::Vec4(0.74f, 0.24f, 0.24f, 0.95f) : vox::Vec4(0.22f, 0.26f, 0.34f, 0.95f));
-    renderer_.draw_text(close_r.x + 8.0f, close_r.y + 4.0f, "X", {1, 1, 1, 1}, 0.74f);
+    R().draw_text(close_r.x + 8.0f, close_r.y + 4.0f, "X", {1, 1, 1, 1}, 0.74f);
     if (close_h && input.lmb_clicked) {
         popup_kind_ = PopupKind::NONE;
         return;
@@ -1758,14 +1758,14 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
             popup_scroll_ = 0.0f;
         }
         Rect fbox{px + 12.0f, list_top, pw - 24.0f, 28.0f};
-        renderer_.draw_rect(fbox.x, fbox.y, fbox.w, fbox.h, {0.05f, 0.07f, 0.11f, 0.98f});
-        renderer_.draw_rect_outline(fbox.x, fbox.y, fbox.w, fbox.h, 1.0f, {0.36f, 0.56f, 0.84f, 0.95f});
+        R().draw_rect(fbox.x, fbox.y, fbox.w, fbox.h, {0.05f, 0.07f, 0.11f, 0.98f});
+        R().draw_rect_outline(fbox.x, fbox.y, fbox.w, fbox.h, 1.0f, {0.36f, 0.56f, 0.84f, 0.95f});
         const char* placeholder = (popup_kind_ == PopupKind::BIOME_LIST)
                                       ? "Type to search biomes..."
                                       : "Type to filter blocks...";
         std::string shown = popup_filter_.empty() ? placeholder : (popup_filter_ + "|");
         vox::Vec4 col = popup_filter_.empty() ? vox::Vec4(0.52f, 0.60f, 0.70f, 1.0f) : vox::Vec4(0.95f, 0.97f, 1.0f, 1.0f);
-        renderer_.draw_text(fbox.x + 8.0f, fbox.y + 5.0f, shown, col, 0.74f);
+        R().draw_text(fbox.x + 8.0f, fbox.y + 5.0f, shown, col, 0.74f);
         list_top += 34.0f;
     }
 
@@ -1779,15 +1779,15 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
             Rect cr{px + 12.0f + float(i) * (cw + gap), list_top, cw, 22.0f};
             const bool act = (biome_kind_filter_ == val);
             const bool hov = cr.contains(input.mx, input.my);
-            renderer_.draw_rect(cr.x, cr.y, cr.w, cr.h,
+            R().draw_rect(cr.x, cr.y, cr.w, cr.h,
                                 act ? vox::Vec4(0.20f, 0.54f, 0.86f, 0.96f)
                                     : (hov ? vox::Vec4(0.18f, 0.24f, 0.34f, 0.95f)
                                            : vox::Vec4(0.11f, 0.14f, 0.20f, 0.92f)));
-            renderer_.draw_rect_outline(cr.x, cr.y, cr.w, cr.h, 1.0f,
+            R().draw_rect_outline(cr.x, cr.y, cr.w, cr.h, 1.0f,
                                         (act || hov) ? vox::Vec4(0.56f, 0.80f, 1.0f, 0.95f)
                                                      : vox::Vec4(0.24f, 0.30f, 0.40f, 0.85f));
-            const float tw = renderer_.measure_text(CHIPS[i], 0.66f);
-            renderer_.draw_text(cr.x + (cr.w - tw) * 0.5f, cr.y + 4.0f, CHIPS[i], {0.94f, 0.97f, 1.0f, 1.0f}, 0.66f);
+            const float tw = R().measure_text(CHIPS[i], 0.66f);
+            R().draw_text(cr.x + (cr.w - tw) * 0.5f, cr.y + 4.0f, CHIPS[i], {0.94f, 0.97f, 1.0f, 1.0f}, 0.66f);
             if (hov && input.lmb_clicked) {
                 biome_kind_filter_ = val;
                 popup_scroll_ = 0.0f;
@@ -1801,7 +1801,7 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
         popup_scroll_ -= input.scroll_y * 36.0f;
     }
 
-    renderer_.push_ui_clip(list_view.x, list_view.y, list_view.w, list_view.h);
+    R().push_ui_clip(list_view.x, list_view.y, list_view.w, list_view.h);
 
     float content_h = 0.0f;
     const std::string filt = to_lower_ascii(popup_filter_);
@@ -1834,32 +1834,32 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
                              (biome_pick_target_ == BiomePickTarget::TRANSITION_A && b.id == transition_a_id_) ||
                              (biome_pick_target_ == BiomePickTarget::TRANSITION_B && b.id == transition_b_id_);
             const bool hov = list_view.contains(input.mx, input.my) && rr.contains(input.mx, input.my);
-            renderer_.draw_rect(rr.x, rr.y, rr.w, rr.h,
+            R().draw_rect(rr.x, rr.y, rr.w, rr.h,
                                 sel ? vox::Vec4(0.19f, 0.44f, 0.74f, 0.96f)
                                     : (hov ? vox::Vec4(0.17f, 0.23f, 0.33f, 0.96f)
                                            : vox::Vec4(0.11f, 0.14f, 0.20f, 0.94f)));
-            renderer_.draw_rect_outline(rr.x, rr.y, rr.w, rr.h, 1.0f,
+            R().draw_rect_outline(rr.x, rr.y, rr.w, rr.h, 1.0f,
                                         (sel || hov) ? vox::Vec4(0.58f, 0.80f, 1.0f, 0.96f)
                                                      : vox::Vec4(0.24f, 0.30f, 0.40f, 0.85f));
-            renderer_.draw_block_icon(rr.x + 6.0f, rr.y + 6.0f, 24.0f, b.surface);
+            R().draw_block_icon(rr.x + 6.0f, rr.y + 6.0f, 24.0f, b.surface);
             std::string label = "[" + std::to_string(b.id) + "] " + b.name;
-            renderer_.draw_text(rr.x + 38.0f, rr.y + 5.0f, label, {0.95f, 0.97f, 1.0f, 1.0f}, 0.74f);
+            R().draw_text(rr.x + 38.0f, rr.y + 5.0f, label, {0.95f, 0.97f, 1.0f, 1.0f}, 0.74f);
 
             // Micro climate bar underneath biome name
             const float bar_x = rr.x + 38.0f;
             const float bar_y = rr.y + 24.0f;
             const float bar_w = 110.0f;
-            renderer_.draw_rect(bar_x, bar_y, bar_w, 5.0f, {0.06f, 0.08f, 0.12f, 0.95f});
+            R().draw_rect(bar_x, bar_y, bar_w, 5.0f, {0.06f, 0.08f, 0.12f, 0.95f});
             vox::Vec4 sw_col = ImmediateUI::block_swatch_color(b.surface);
-            renderer_.draw_rect(bar_x + b.climate_min * bar_w, bar_y,
+            R().draw_rect(bar_x + b.climate_min * bar_w, bar_y,
                                 std::max(3.0f, (b.climate_max - b.climate_min) * bar_w), 5.0f, sw_col);
 
             char meta[64];
             std::snprintf(meta, sizeof(meta), "%s | %.2f..%.2f%s",
                           kind_label(b.kind), b.climate_min, b.climate_max,
                           b.rarity > 1 ? (" | r=" + std::to_string(b.rarity)).c_str() : "");
-            float mw = renderer_.measure_text(meta, 0.64f);
-            renderer_.draw_text(rr.x + rr.w - mw - 8.0f, rr.y + 10.0f, meta, {0.72f, 0.80f, 0.90f, 1.0f}, 0.64f);
+            float mw = R().measure_text(meta, 0.64f);
+            R().draw_text(rr.x + rr.w - mw - 8.0f, rr.y + 10.0f, meta, {0.72f, 0.80f, 0.90f, 1.0f}, 0.64f);
 
             if (hov && input.lmb_clicked) {
                 if (biome_pick_target_ == BiomePickTarget::MAIN) {
@@ -1914,14 +1914,14 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
 
             Rect cr{cx, cy, cell_w, cell_h};
             const bool hov = list_view.contains(input.mx, input.my) && cr.contains(input.mx, input.my);
-            renderer_.draw_rect(cr.x, cr.y, cr.w, cr.h,
+            R().draw_rect(cr.x, cr.y, cr.w, cr.h,
                                 hov ? vox::Vec4(0.20f, 0.34f, 0.54f, 0.96f) : vox::Vec4(0.11f, 0.14f, 0.20f, 0.94f));
-            renderer_.draw_rect_outline(cr.x, cr.y, cr.w, cr.h, 1.0f,
+            R().draw_rect_outline(cr.x, cr.y, cr.w, cr.h, 1.0f,
                                         hov ? vox::Vec4(0.62f, 0.82f, 1.0f, 0.96f) : vox::Vec4(0.24f, 0.30f, 0.40f, 0.85f));
             const uint16_t id = filtered[i];
             const auto& def = block_reg_->get(id);
-            renderer_.draw_block_icon(cr.x + 5.0f, cr.y + 4.0f, 24.0f, id);
-            renderer_.draw_text(cr.x + 34.0f, cr.y + 7.0f, def.name, {0.95f, 0.97f, 1.0f, 1.0f}, 0.72f);
+            R().draw_block_icon(cr.x + 5.0f, cr.y + 4.0f, 24.0f, id);
+            R().draw_text(cr.x + 34.0f, cr.y + 7.0f, def.name, {0.95f, 0.97f, 1.0f, 1.0f}, 0.72f);
 
             if (hov && input.lmb_clicked) {
                 auto cb = block_picker_on_select_;
@@ -1932,7 +1932,7 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
         }
     }
 
-    renderer_.pop_ui_clip();
+    R().pop_ui_clip();
 
     const float max_s = std::max(0.0f, content_h - list_view.h);
     if (max_s > 1.0f) {
@@ -1940,8 +1940,8 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
         const float ratio = std::clamp(list_view.h / content_h, 0.08f, 1.0f);
         const float th = std::max(24.0f, list_view.h * ratio);
         const float ty = list_view.y + (popup_scroll_ / max_s) * (list_view.h - th);
-        renderer_.draw_rect(bx, list_view.y, 6.0f, list_view.h, {0.06f, 0.08f, 0.12f, 0.9f});
-        renderer_.draw_rect(bx, ty, 6.0f, th, {0.36f, 0.56f, 0.86f, 0.95f});
+        R().draw_rect(bx, list_view.y, 6.0f, list_view.h, {0.06f, 0.08f, 0.12f, 0.9f});
+        R().draw_rect(bx, ty, 6.0f, th, {0.36f, 0.56f, 0.86f, 0.95f});
     }
 }
 
@@ -1952,7 +1952,7 @@ void BiomeEditorApp::draw_popup(const UIInput& input, float sw, float sh) {
 void BiomeEditorApp::draw_hud(float sw, float sh, float fps, const UIInput& input) {
     const float hud_w = 360.0f;
     const float hud_x = sw - hud_w - 14.0f;
-    float hud_y = 14.0f;
+    float hud_y = dock_y_ + 14.0f;
 
     // Quick floating viewport toolbar
     {
@@ -1996,8 +1996,8 @@ void BiomeEditorApp::draw_hud(float sw, float sh, float fps, const UIInput& inpu
     const float progress = world_->initial_loading_progress();
 
     const float card_h = 114.0f + (has_transition_here ? 20.0f : 0.0f) + (loading ? 22.0f : 0.0f);
-    renderer_.draw_rect(hud_x, hud_y, hud_w, card_h, {0.06f, 0.08f, 0.12f, 0.84f});
-    renderer_.draw_rect_outline(hud_x, hud_y, hud_w, card_h, 1.0f, {0.26f, 0.34f, 0.46f, 0.88f});
+    R().draw_rect(hud_x, hud_y, hud_w, card_h, {0.06f, 0.08f, 0.12f, 0.84f});
+    R().draw_rect_outline(hud_x, hud_y, hud_w, card_h, 1.0f, {0.26f, 0.34f, 0.46f, 0.88f});
 
     float ty = hud_y + 8.0f;
     std::string mode_str;
@@ -2018,23 +2018,23 @@ void BiomeEditorApp::draw_hud(float sw, float sh, float fps, const UIInput& inpu
         mode_str = "FULL WORLD (REAL)";
         mode_col = {0.56f, 0.94f, 0.72f, 1.0f};
     }
-    renderer_.draw_text(hud_x + 10.0f, ty, mode_str, mode_col, 0.74f);
+    R().draw_text(hud_x + 10.0f, ty, mode_str, mode_col, 0.74f);
     char fps_buf[32];
     std::snprintf(fps_buf, sizeof(fps_buf), "%.0f FPS", fps);
-    float fw = renderer_.measure_text(fps_buf, 0.70f);
-    renderer_.draw_text(hud_x + hud_w - fw - 10.0f, ty, fps_buf, {0.72f, 0.92f, 0.72f, 1.0f}, 0.70f);
+    float fw = R().measure_text(fps_buf, 0.70f);
+    R().draw_text(hud_x + hud_w - fw - 10.0f, ty, fps_buf, {0.72f, 0.92f, 0.72f, 1.0f}, 0.70f);
     ty += 21.0f;
 
     char line1[128];
     std::snprintf(line1, sizeof(line1), "Cam: (%.0f, %.0f, %.0f) | Surf Y: %d | Seed: %d",
                   cam_pos_.x, cam_pos_.y, cam_pos_.z, col.surface_height, seed_);
-    renderer_.draw_text(hud_x + 10.0f, ty, line1, {0.86f, 0.91f, 0.98f, 1.0f}, 0.68f);
+    R().draw_text(hud_x + 10.0f, ty, line1, {0.86f, 0.91f, 0.98f, 1.0f}, 0.68f);
     ty += 19.0f;
 
     char line2[160];
     std::snprintf(line2, sizeof(line2), "Biome: %s | Clim %.2f | Ocn %.2f",
                   col_biome.c_str(), col.climate_weight, col.ocean_weight);
-    renderer_.draw_text(hud_x + 10.0f, ty, line2, {0.80f, 0.94f, 0.84f, 1.0f}, 0.68f);
+    R().draw_text(hud_x + 10.0f, ty, line2, {0.80f, 0.94f, 0.84f, 1.0f}, 0.68f);
     ty += 19.0f;
 
     if (has_transition_here) {
@@ -2044,35 +2044,35 @@ void BiomeEditorApp::draw_hud(float sw, float sh, float fps, const UIInput& inpu
                       other ? other->name.c_str() : "?",
                       col.transition_blend * 100.0f,
                       col.transition_rule_active ? "Custom Rule" : "Default");
-        renderer_.draw_text(hud_x + 10.0f, ty, line_tr,
+        R().draw_text(hud_x + 10.0f, ty, line_tr,
                             col.transition_rule_active ? vox::Vec4(0.96f, 0.84f, 0.44f, 1.0f)
                                                        : vox::Vec4(0.72f, 0.80f, 0.92f, 1.0f), 0.66f);
         ty += 19.0f;
     }
 
-    renderer_.draw_text(hud_x + 10.0f, ty + 2.0f, "RMB+WASD Fly | Q/E Down/Up | Shift Fast | R Reset Cam",
+    R().draw_text(hud_x + 10.0f, ty + 2.0f, "RMB+WASD Fly | Q/E Down/Up | Shift Fast | R Reset Cam",
                         {0.58f, 0.66f, 0.76f, 1.0f}, 0.60f);
 
     if (loading) {
         ty += 22.0f;
         const float bar_w = hud_w - 20.0f;
-        renderer_.draw_rect(hud_x + 10.0f, ty, bar_w, 10.0f, {0.10f, 0.13f, 0.18f, 0.95f});
-        renderer_.draw_rect(hud_x + 10.0f, ty, bar_w * progress, 10.0f, {0.24f, 0.62f, 0.92f, 0.96f});
-        renderer_.draw_rect_outline(hud_x + 10.0f, ty, bar_w, 10.0f, 1.0f, {0.42f, 0.62f, 0.86f, 0.90f});
+        R().draw_rect(hud_x + 10.0f, ty, bar_w, 10.0f, {0.10f, 0.13f, 0.18f, 0.95f});
+        R().draw_rect(hud_x + 10.0f, ty, bar_w * progress, 10.0f, {0.24f, 0.62f, 0.92f, 0.96f});
+        R().draw_rect_outline(hud_x + 10.0f, ty, bar_w, 10.0f, 1.0f, {0.42f, 0.62f, 0.86f, 0.90f});
     }
 
     // Toast notification at bottom-right
     if (toast_timer_ > 0.0f && !toast_msg_.empty()) {
         const float alpha = std::clamp(toast_timer_, 0.0f, 1.0f);
-        const float tw = renderer_.measure_text(toast_msg_, 0.74f) + 28.0f;
+        const float tw = R().measure_text(toast_msg_, 0.74f) + 28.0f;
         const float th = 30.0f;
         const float tx = sw - tw - 18.0f;
         const float ty2 = sh - th - 18.0f;
         vox::Vec4 bg = toast_color_;
         bg.w *= alpha;
-        renderer_.draw_rect(tx, ty2, tw, th, bg);
-        renderer_.draw_rect_outline(tx, ty2, tw, th, 1.0f, {0.9f, 0.96f, 1.0f, 0.85f * alpha});
-        renderer_.draw_text(tx + 14.0f, ty2 + 6.0f, toast_msg_, {1.0f, 1.0f, 1.0f, alpha}, 0.74f);
+        R().draw_rect(tx, ty2, tw, th, bg);
+        R().draw_rect_outline(tx, ty2, tw, th, 1.0f, {0.9f, 0.96f, 1.0f, 0.85f * alpha});
+        R().draw_text(tx + 14.0f, ty2 + 6.0f, toast_msg_, {1.0f, 1.0f, 1.0f, alpha}, 0.74f);
     }
 
     (void)input;
@@ -2082,15 +2082,17 @@ void BiomeEditorApp::draw_hud(float sw, float sh, float fps, const UIInput& inpu
 // MAIN DOCK PANEL LAYOUT
 // ============================================================
 
-void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
+void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input, bool manage_ui_frame) {
     if (toast_timer_ > 0.0f) toast_timer_ = std::max(0.0f, toast_timer_ - dt);
 
-    const float sw = float(renderer_.screen_width());
-    const float sh = float(renderer_.screen_height());
+    const float sw = float(R().screen_width());
+    const float sh = float(R().screen_height());
 
-    renderer_.begin_ui();
+    if (manage_ui_frame) {
+        R().begin_ui();
+    }
     const bool has_popup = (popup_kind_ != PopupKind::NONE);
-    ui_.begin_frame(renderer_, input, has_popup);
+    ui_.begin_frame(R(), input, has_popup);
 
     // If a slider drag just finished after modifying values, commit its pre-drag snapshot once
     if (ui_.slider_just_released() && slider_snapshot_armed_) {
@@ -2098,22 +2100,22 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
     }
 
     if (show_panel_) {
-        const float panel_w = std::min(480.0f, sw * 0.46f);
+        const float panel_w = std::min(480.0f, std::max(320.0f, (sw - dock_x_) * 0.46f));
         const float pad = 11.0f;
         const float inner_w = panel_w - pad * 2.0f;
         const float footer_h = 26.0f;
 
         // Left studio dock background
-        renderer_.draw_rect(0.0f, 0.0f, panel_w, sh, {0.065f, 0.082f, 0.118f, 0.94f});
-        renderer_.draw_rect(panel_w - 1.0f, 0.0f, 2.0f, sh, {0.24f, 0.34f, 0.48f, 0.92f});
+        R().draw_rect(dock_x_, dock_y_, panel_w, sh - dock_y_, {0.065f, 0.082f, 0.118f, 0.94f});
+        R().draw_rect(dock_x_ + panel_w - 1.0f, dock_y_, 2.0f, sh - dock_y_, {0.24f, 0.34f, 0.48f, 0.92f});
 
-        float y = 10.0f;
-        const float x = pad;
+        float y = dock_y_ + 10.0f;
+        const float x = dock_x_ + pad;
 
         // Row 1: Title + Undo/Redo + Save/Reload
         {
             const std::string header = unsaved_changes_ ? "BIOME STUDIO *" : "BIOME STUDIO";
-            renderer_.draw_text(x, y + 3.0f, header,
+            R().draw_text(x, y + 3.0f, header,
                                 unsaved_changes_ ? vox::Vec4(1.0f, 0.84f, 0.42f, 1.0f)
                                                  : vox::Vec4(0.88f, 0.95f, 1.0f, 1.0f), 0.88f);
 
@@ -2166,9 +2168,9 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
             const float ok_w = 46.0f;
             const float cancel_w = 28.0f;
             Rect box_r{x, y, inner_w - ok_w - cancel_w - 8.0f, 28.0f};
-            renderer_.draw_rect(box_r.x, box_r.y, box_r.w, box_r.h, {0.12f, 0.19f, 0.30f, 0.98f});
-            renderer_.draw_rect_outline(box_r.x, box_r.y, box_r.w, box_r.h, 1.5f, {0.48f, 0.78f, 1.0f, 1.0f});
-            renderer_.draw_text(box_r.x + 8.0f, box_r.y + 5.0f, rename_buffer_ + "|", {0.98f, 0.99f, 1.0f, 1.0f}, 0.76f);
+            R().draw_rect(box_r.x, box_r.y, box_r.w, box_r.h, {0.12f, 0.19f, 0.30f, 0.98f});
+            R().draw_rect_outline(box_r.x, box_r.y, box_r.w, box_r.h, 1.5f, {0.48f, 0.78f, 1.0f, 1.0f});
+            R().draw_text(box_r.x + 8.0f, box_r.y + 5.0f, rename_buffer_ + "|", {0.98f, 0.99f, 1.0f, 1.0f}, 0.76f);
             if (ui_.button("OK", {box_r.x + box_r.w + 4.0f, y, ok_w, 28.0f}, true, {0.18f, 0.58f, 0.36f, 0.96f}, 0.72f)) {
                 commit_rename_biome();
             }
@@ -2192,14 +2194,14 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
             Rect drop_r{cx, y, drop_w, 28.0f};
             const bool dhov = ui_.is_hovered(drop_r);
             ui_.register_hint(drop_r, "Click to open searchable biome picker");
-            renderer_.draw_rect(drop_r.x, drop_r.y, drop_r.w, drop_r.h,
+            R().draw_rect(drop_r.x, drop_r.y, drop_r.w, drop_r.h,
                                 dhov ? vox::Vec4(0.17f, 0.26f, 0.40f, 0.98f) : vox::Vec4(0.11f, 0.16f, 0.24f, 0.96f));
-            renderer_.draw_rect_outline(drop_r.x, drop_r.y, drop_r.w, drop_r.h, 1.0f,
+            R().draw_rect_outline(drop_r.x, drop_r.y, drop_r.w, drop_r.h, 1.0f,
                                         dhov ? vox::Vec4(0.58f, 0.82f, 1.0f, 0.98f) : vox::Vec4(0.28f, 0.40f, 0.58f, 0.94f));
-            renderer_.draw_block_icon(drop_r.x + 5.0f, drop_r.y + 4.0f, 20.0f, cur_b.surface);
+            R().draw_block_icon(drop_r.x + 5.0f, drop_r.y + 4.0f, 20.0f, cur_b.surface);
             std::string btitle = cur_b.name + " [" + std::to_string(cur_b.id) + "]";
-            renderer_.draw_text(drop_r.x + 30.0f, drop_r.y + 6.0f, btitle, {0.95f, 0.98f, 1.0f, 1.0f}, 0.74f);
-            renderer_.draw_text(drop_r.x + drop_r.w - 14.0f, drop_r.y + 6.0f, "v", {0.72f, 0.84f, 0.98f, 1.0f}, 0.68f);
+            R().draw_text(drop_r.x + 30.0f, drop_r.y + 6.0f, btitle, {0.95f, 0.98f, 1.0f, 1.0f}, 0.74f);
+            R().draw_text(drop_r.x + drop_r.w - 14.0f, drop_r.y + 6.0f, "v", {0.72f, 0.84f, 0.98f, 1.0f}, 0.68f);
             if (dhov && input.lmb_clicked) {
                 open_biome_picker(BiomePickTarget::MAIN);
             }
@@ -2289,11 +2291,11 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
             Rect bar{x, y, inner_w, 22.0f};
             const bool bhov = ui_.is_hovered(bar);
             ui_.register_hint(bar, "Click to expand/collapse Seed, Coordinates, Render Radius & Time controls");
-            renderer_.draw_rect(bar.x, bar.y, bar.w, bar.h, bhov ? vox::Vec4(0.15f, 0.20f, 0.28f, 0.95f) : vox::Vec4(0.09f, 0.12f, 0.17f, 0.94f));
-            renderer_.draw_rect_outline(bar.x, bar.y, bar.w, bar.h, 1.0f, bhov ? vox::Vec4(0.46f, 0.70f, 0.96f, 0.95f) : vox::Vec4(0.20f, 0.26f, 0.36f, 0.88f));
-            renderer_.draw_text(bar.x + 8.0f, bar.y + 4.0f, show_viewport_controls_ ? "v Viewport" : "> Viewport", {0.58f, 0.80f, 1.0f, 1.0f}, 0.64f);
-            const float sw_txt = renderer_.measure_text(vsum, 0.62f);
-            renderer_.draw_text(bar.x + bar.w - sw_txt - 8.0f, bar.y + 4.0f, vsum, {0.74f, 0.80f, 0.88f, 1.0f}, 0.62f);
+            R().draw_rect(bar.x, bar.y, bar.w, bar.h, bhov ? vox::Vec4(0.15f, 0.20f, 0.28f, 0.95f) : vox::Vec4(0.09f, 0.12f, 0.17f, 0.94f));
+            R().draw_rect_outline(bar.x, bar.y, bar.w, bar.h, 1.0f, bhov ? vox::Vec4(0.46f, 0.70f, 0.96f, 0.95f) : vox::Vec4(0.20f, 0.26f, 0.36f, 0.88f));
+            R().draw_text(bar.x + 8.0f, bar.y + 4.0f, show_viewport_controls_ ? "v Viewport" : "> Viewport", {0.58f, 0.80f, 1.0f, 1.0f}, 0.64f);
+            const float sw_txt = R().measure_text(vsum, 0.62f);
+            R().draw_text(bar.x + bar.w - sw_txt - 8.0f, bar.y + 4.0f, vsum, {0.74f, 0.80f, 0.88f, 1.0f}, 0.62f);
             if (bhov && input.lmb_clicked) {
                 show_viewport_controls_ = !show_viewport_controls_;
             }
@@ -2393,8 +2395,8 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
             cur_scroll -= input.scroll_y * 38.0f;
         }
 
-        renderer_.draw_rect(scroll_view.x, scroll_view.y, scroll_view.w, scroll_view.h, {0.048f, 0.062f, 0.094f, 0.80f});
-        renderer_.draw_rect_outline(scroll_view.x, scroll_view.y, scroll_view.w, scroll_view.h, 1.0f, {0.19f, 0.25f, 0.35f, 0.88f});
+        R().draw_rect(scroll_view.x, scroll_view.y, scroll_view.w, scroll_view.h, {0.048f, 0.062f, 0.094f, 0.80f});
+        R().draw_rect_outline(scroll_view.x, scroll_view.y, scroll_view.w, scroll_view.h, 1.0f, {0.19f, 0.25f, 0.35f, 0.88f});
 
         // Capture pre-frame state so continuous slider drags record a single clean undo step
         const UndoSnapshot pre_frame_snap = capture_snapshot();
@@ -2441,13 +2443,13 @@ void BiomeEditorApp::draw_ui(float dt, float fps, const UIInput& input) {
 
         // Contextual Help Footer Bar at bottom of panel
         const float fy = sh - footer_h - 4.0f;
-        renderer_.draw_rect(x, fy, inner_w, footer_h, {0.08f, 0.11f, 0.16f, 0.96f});
-        renderer_.draw_rect_outline(x, fy, inner_w, footer_h, 1.0f, {0.20f, 0.28f, 0.38f, 0.90f});
+        R().draw_rect(x, fy, inner_w, footer_h, {0.08f, 0.11f, 0.16f, 0.96f});
+        R().draw_rect_outline(x, fy, inner_w, footer_h, 1.0f, {0.20f, 0.28f, 0.38f, 0.90f});
         const std::string& hint = ui_.hover_hint();
         if (!hint.empty()) {
-            renderer_.draw_text(x + 8.0f, fy + 6.0f, hint, {0.68f, 0.88f, 1.0f, 1.0f}, 0.60f);
+            R().draw_text(x + 8.0f, fy + 6.0f, hint, {0.68f, 0.88f, 1.0f, 1.0f}, 0.60f);
         } else {
-            renderer_.draw_text(x + 8.0f, fy + 6.0f,
+            R().draw_text(x + 8.0f, fy + 6.0f,
                                 "Ctrl+Z Undo | Ctrl+S Save | Shift+Drag Fine | 1-7 Tabs | Tab Hide UI",
                                 {0.54f, 0.62f, 0.72f, 1.0f}, 0.60f);
         }
@@ -2556,7 +2558,7 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
             if (ev.type == SDL_EVENT_QUIT) {
                 running = false;
             } else if (ev.type == SDL_EVENT_WINDOW_RESIZED || ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-                renderer_.on_window_resized();
+                R().on_window_resized();
             } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
                 input.mx = ev.motion.x;
                 input.my = ev.motion.y;
@@ -2571,7 +2573,7 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
                     input.lmb_down = true;
                     input.lmb_clicked = true;
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
-                    const float panel_w = show_panel_ ? std::min(480.0f, float(renderer_.screen_width()) * 0.46f) : 0.0f;
+                    const float panel_w = show_panel_ ? std::min(480.0f, float(R().screen_width()) * 0.46f) : 0.0f;
                     if (popup_kind_ == PopupKind::NONE && ev.button.x >= panel_w) {
                         rmb_looking_ = true;
                         SDL_SetWindowRelativeMouseMode(window, true);
@@ -2591,7 +2593,7 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
                 }
             } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
                 input.scroll_y += ev.wheel.y;
-                const float panel_w = show_panel_ ? std::min(480.0f, float(renderer_.screen_width()) * 0.46f) : 0.0f;
+                const float panel_w = show_panel_ ? std::min(480.0f, float(R().screen_width()) * 0.46f) : 0.0f;
                 if (popup_kind_ == PopupKind::NONE && input.mx >= panel_w) {
                     vox::Vec3 fwd{
                         std::cos(cam_pitch_) * std::cos(cam_yaw_),
@@ -2673,15 +2675,15 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
         world_->update(
             focus,
             [this](const vox::IVec3& cp, const vox::ChunkMeshData& mesh) {
-                renderer_.upload_chunk_mesh(cp, mesh);
+                R().upload_chunk_mesh(cp, mesh);
             },
             [this](const vox::IVec3& cp) {
-                renderer_.remove_chunk_mesh(cp);
+                R().remove_chunk_mesh(cp);
             });
 
         draw_ui(dt, fps_smooth, input);
 
-        const float aspect = float(renderer_.screen_width()) / std::max(1.0f, float(renderer_.screen_height()));
+        const float aspect = float(R().screen_width()) / std::max(1.0f, float(R().screen_height()));
         vox::Vec3 look_dir{
             std::cos(cam_pitch_) * std::cos(cam_yaw_),
             std::sin(cam_pitch_),
@@ -2707,7 +2709,7 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
         fp.debug_chunk_borders = chunk_borders_;
         fp.occlusion_culling = false;
 
-        renderer_.render_frame(fp);
+        R().render_frame(fp);
     }
 
     world_->stop_world();
@@ -2717,6 +2719,202 @@ int BiomeEditorApp::run(const std::string& json_override_path) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     return 0;
+}
+
+// ============================================================
+// EMBEDDED HOST SUPPORT (VOXEL ENGINE STUDIO)
+// ============================================================
+
+bool BiomeEditorApp::init_embedded(vox::Renderer* shared_renderer,
+                                   const std::string& assets_dir,
+                                   const std::string& shaders_dir,
+                                   std::shared_ptr<const vox::BlockRegistry> block_reg,
+                                   const std::string& json_override_path) {
+    ext_renderer_ = shared_renderer;
+    assets_dir_ = assets_dir;
+    shaders_dir_ = shaders_dir;
+    json_path_ = resolve_editable_json(json_override_path, assets_dir_, local_json_copy_path_);
+    block_reg_ = std::move(block_reg);
+    available_block_ids_.clear();
+    if (block_reg_) {
+        for (uint16_t id = 1; id < block_reg_->blocks.size(); ++id) {
+            if (!block_reg_->blocks[id].name.empty()) {
+                available_block_ids_.push_back(id);
+            }
+        }
+    }
+
+    auto loaded_reg = vox::BiomeRegistry::load(json_path_);
+    registry_ = *loaded_reg;
+    registry_.sanitize();
+    if (!registry_.transitions.empty()) {
+        transition_a_id_ = registry_.transitions.front().biome_a;
+        transition_b_id_ = registry_.transitions.front().biome_b;
+    }
+    ensure_valid_transition_pair();
+
+    day_night_.set_hour(time_of_day_);
+    world_ = std::make_unique<vox::WorldManager>(block_reg_, loaded_reg);
+    world_->set_fluid_simulation_enabled(false);
+    world_->set_render_distance(chunk_radius_, vert_radius_);
+
+    rebuild_preview_world();
+    reset_camera_to_slice(false);
+    return true;
+}
+
+void BiomeEditorApp::update_block_registry(std::shared_ptr<const vox::BlockRegistry> block_reg) {
+    block_reg_ = std::move(block_reg);
+    available_block_ids_.clear();
+    if (block_reg_) {
+        for (uint16_t id = 1; id < block_reg_->blocks.size(); ++id) {
+            if (!block_reg_->blocks[id].name.empty()) {
+                available_block_ids_.push_back(id);
+            }
+        }
+    }
+    if (world_) {
+        world_->stop_world();
+        world_ = std::make_unique<vox::WorldManager>(
+            block_reg_,
+            active_preview_reg_ ? active_preview_reg_ : std::make_shared<const vox::BiomeRegistry>(registry_));
+        world_->set_fluid_simulation_enabled(false);
+        world_->set_render_distance(chunk_radius_, vert_radius_);
+        schedule_rebuild(true);
+    }
+}
+
+bool BiomeEditorApp::handle_embedded_event(const SDL_Event& ev, SDL_Window* window, UIInput& input) {
+    const float sw = float(R().screen_width());
+    const float panel_w = show_panel_ ? std::min(480.0f, std::max(320.0f, (sw - dock_x_) * 0.46f)) : 0.0f;
+    const float viewport_left = dock_x_ + panel_w;
+
+    if (ev.type == SDL_EVENT_MOUSE_MOTION) {
+        if (rmb_looking_) {
+            cam_yaw_ += ev.motion.xrel * 0.0038f;
+            cam_pitch_ = std::clamp(cam_pitch_ - ev.motion.yrel * 0.0038f, -1.52f, 1.52f);
+            return true;
+        }
+    } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        if (ev.button.button == SDL_BUTTON_RIGHT) {
+            if (popup_kind_ == PopupKind::NONE && ev.button.x >= viewport_left && ev.button.y >= dock_y_) {
+                rmb_looking_ = true;
+                SDL_SetWindowRelativeMouseMode(window, true);
+                return true;
+            }
+        }
+    } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (ev.button.button == SDL_BUTTON_RIGHT && rmb_looking_) {
+            rmb_looking_ = false;
+            SDL_SetWindowRelativeMouseMode(window, false);
+            return true;
+        }
+    } else if (ev.type == SDL_EVENT_MOUSE_WHEEL) {
+        if (popup_kind_ == PopupKind::NONE && input.mx >= viewport_left && input.my >= dock_y_) {
+            vox::Vec3 fwd{
+                std::cos(cam_pitch_) * std::cos(cam_yaw_),
+                std::sin(cam_pitch_),
+                std::cos(cam_pitch_) * std::sin(cam_yaw_)
+            };
+            cam_pos_ += fwd * (ev.wheel.y * 6.0f);
+            return true;
+        }
+    } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+        const SDL_Keycode key = ev.key.key;
+        const bool ctrl = (ev.key.mod & SDL_KMOD_CTRL) != 0;
+        const bool shift = (ev.key.mod & SDL_KMOD_SHIFT) != 0;
+        const bool free_keys = !ui_.is_text_editing() && !renaming_biome_ && popup_kind_ == PopupKind::NONE;
+        if (ctrl && key == SDLK_Z && !shift) { undo(); return true; }
+        if ((ctrl && key == SDLK_Y) || (ctrl && shift && key == SDLK_Z)) { redo(); return true; }
+        if (key == SDLK_TAB && free_keys) { show_panel_ = !show_panel_; return true; }
+        if (key == SDLK_F1) { wireframe_ = !wireframe_; return true; }
+        if (key == SDLK_F2) { chunk_borders_ = !chunk_borders_; return true; }
+        if (key == SDLK_F3 && !ui_.is_text_editing() && popup_kind_ == PopupKind::NONE) {
+            if (renaming_biome_) commit_rename_biome();
+            else begin_rename_biome();
+            return true;
+        }
+        if (key == SDLK_R && free_keys) { reset_camera_to_slice(false); schedule_rebuild(true); return true; }
+        if (free_keys && !ctrl && key >= SDLK_1 && key <= SDLK_7) {
+            set_active_tab(static_cast<EditorTab>(key - SDLK_1));
+            return true;
+        }
+    }
+    return false;
+}
+
+void BiomeEditorApp::tick_and_draw_embedded(const UIInput& input, float dt, float fps, vox::FrameRenderParams& out_fp) {
+    if (!ui_.is_text_editing() && !renaming_biome_ && popup_kind_ == PopupKind::NONE) {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        vox::Vec3 fwd{
+            std::cos(cam_pitch_) * std::cos(cam_yaw_),
+            std::sin(cam_pitch_),
+            std::cos(cam_pitch_) * std::sin(cam_yaw_)
+        };
+        vox::Vec3 flat_fwd = glm::normalize(vox::Vec3(std::cos(cam_yaw_), 0.0f, std::sin(cam_yaw_)));
+        vox::Vec3 right = glm::normalize(glm::cross(flat_fwd, vox::Vec3(0.0f, 1.0f, 0.0f)));
+        float speed = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) ? 85.0f : 32.0f;
+
+        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])    cam_pos_ += (rmb_looking_ ? fwd : flat_fwd) * (speed * dt);
+        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])  cam_pos_ -= (rmb_looking_ ? fwd : flat_fwd) * (speed * dt);
+        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) cam_pos_ += right * (speed * dt);
+        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])  cam_pos_ -= right * (speed * dt);
+        if (keys[SDL_SCANCODE_SPACE] || keys[SDL_SCANCODE_E]) cam_pos_.y += speed * dt;
+        if (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_Q]) cam_pos_.y -= speed * dt;
+    }
+
+    if (world_dirty_) {
+        if (rebuild_timer_ > 0.0f) rebuild_timer_ -= dt;
+        if (rebuild_timer_ <= 0.0f) rebuild_preview_world();
+    }
+
+    const vox::Vec3 focus = follow_camera_chunks_
+                                ? cam_pos_
+                                : vox::Vec3(float(pos_x_), std::clamp(cam_pos_.y, -32.0f, 96.0f), float(pos_z_));
+    world_->update(
+        focus,
+        [this](const vox::IVec3& cp, const vox::ChunkMeshData& mesh) {
+            R().upload_chunk_mesh(cp, mesh);
+        },
+        [this](const vox::IVec3& cp) {
+            R().remove_chunk_mesh(cp);
+        });
+
+    draw_ui(dt, fps, input, false);
+
+    const float aspect = float(R().screen_width()) / std::max(1.0f, float(R().screen_height()));
+    vox::Vec3 look_dir{
+        std::cos(cam_pitch_) * std::cos(cam_yaw_),
+        std::sin(cam_pitch_),
+        std::cos(cam_pitch_) * std::sin(cam_yaw_)
+    };
+
+    out_fp = {};
+    out_fp.view = glm::lookAt(cam_pos_, cam_pos_ + look_dir, vox::Vec3(0.0f, 1.0f, 0.0f));
+    out_fp.fov_y_rad = glm::radians(68.0f);
+    out_fp.near_z = 0.15f;
+    out_fp.far_z = 600.0f;
+    out_fp.proj = glm::perspective(out_fp.fov_y_rad, aspect, out_fp.near_z, out_fp.far_z);
+    out_fp.camera_pos = cam_pos_;
+    out_fp.lighting = day_night_.state();
+    out_fp.time = float(SDL_GetTicks()) * 0.001f;
+    out_fp.underwater_amount = world_->is_water_at(cam_pos_) ? 1.0f : 0.0f;
+    out_fp.fog_start = 1e6f;
+    out_fp.fog_end = 1e6f + 1.0f;
+    out_fp.render_world = true;
+    out_fp.shadows_enabled = shadows_enabled_;
+    out_fp.delta_time = dt;
+    out_fp.debug_wireframe = wireframe_;
+    out_fp.debug_chunk_borders = chunk_borders_;
+    out_fp.occlusion_culling = false;
+}
+
+void BiomeEditorApp::shutdown_embedded() {
+    if (world_) {
+        world_->stop_world();
+        world_.reset();
+    }
+    ext_renderer_ = nullptr;
 }
 
 // ============================================================

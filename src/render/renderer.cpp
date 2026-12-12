@@ -164,6 +164,21 @@ void Renderer::set_vsync(bool vsync) {
     update_post_descriptor();
 }
 
+bool Renderer::reload_block_icons(const std::string& assets_dir, std::shared_ptr<const BlockRegistry> block_reg) {
+    if (ctx_.device == VK_NULL_HANDLE || !block_reg) return false;
+    vkDeviceWaitIdle(ctx_.device);
+    block_reg_ = std::move(block_reg);
+    block_icons_.destroy(ctx_);
+    if (!block_icons_.build(ctx_, assets_dir, *block_reg_)) return false;
+    if (ui_set_ != VK_NULL_HANDLE) {
+        VkDescriptorImageInfo ti{block_icons_.sampler, block_icons_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, ui_set_, 1, 0, 1,
+                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ti, nullptr, nullptr};
+        vkUpdateDescriptorSets(ctx_.device, 1, &w, 0, nullptr);
+    }
+    return true;
+}
+
 bool Renderer::create_descriptors() {
     // Layouts
     {
