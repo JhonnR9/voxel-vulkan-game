@@ -247,6 +247,7 @@ private:
 
     struct EntityGPUMesh {
         EntityModelMesh mesh;
+        std::vector<int> pose_part_indices;
         VkBufferAlloc vb;
         VkBufferAlloc ib;
         EntityTexture tex;

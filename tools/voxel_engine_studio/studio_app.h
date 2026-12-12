@@ -5,6 +5,7 @@
 #include "studio_items_editor.h"
 #include "studio_pickers.h"
 #include "studio_recipes_editor.h"
+#include "studio_mobs.h"
 #include "../biome_editor/editor_app.h"
 #include "../biome_editor/editor_ui.h"
 #include "render/renderer.h"
@@ -18,7 +19,8 @@ enum class StudioModule : int {
     ITEMS = 0,
     RECIPES = 1,
     BLOCKS = 2,
-    BIOMES = 3
+    BIOMES = 3,
+    MOBS = 4
 };
 
 class StudioApp {
@@ -32,11 +34,13 @@ private:
     vox::Renderer renderer_;
     editor::ImmediateUI ui_;
     StudioDataStore data_;
+    MobDataStore mob_data_;
     StudioPickers pickers_;
 
     ItemsEditorPanel items_editor_;
     RecipesEditorPanel recipes_editor_;
     BlocksEditorPanel blocks_editor_;
+    MobsEditorPanel mobs_editor_;
     editor::BiomeEditorApp biome_editor_;
     bool biome_ready_ = false;
 

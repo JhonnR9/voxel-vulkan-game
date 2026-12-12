@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace vox {
@@ -53,6 +54,7 @@ public:
     float sfx_volume() const { return sfx_vol_; }
 
     void play(SoundEffect sfx, float gain = 1.0f);
+    bool play_asset_file(const std::string& relative_path, float gain = 1.0f);
 
 private:
     struct WavData {
@@ -61,8 +63,13 @@ private:
         Uint32 len = 0;
     };
 
+    bool play_wave(const WavData& wav, float gain);
+
     SDL_AudioDeviceID device_ = 0;
+    std::string assets_dir_;
     std::unordered_map<SoundEffect, std::vector<WavData>> clips_;
+    std::unordered_map<std::string, WavData> asset_clips_;
+    std::unordered_set<std::string> failed_asset_clips_;
     std::vector<SDL_AudioStream*> streams_;
     float master_vol_ = 1.0f;
     float sfx_vol_ = 1.0f;

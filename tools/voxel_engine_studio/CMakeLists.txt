@@ -12,6 +12,8 @@ add_executable(voxel_engine_studio
         studio_recipes_editor.cpp
         studio_blocks_editor.h
         studio_blocks_editor.cpp
+        studio_mobs.h
+        studio_mobs.cpp
         ../biome_editor/editor_ui.h
         ../biome_editor/editor_ui.cpp
         ../biome_editor/editor_app.h

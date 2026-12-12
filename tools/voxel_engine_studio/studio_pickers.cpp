@@ -31,6 +31,11 @@ bool matches_query(const std::string& q_lower, uint16_t id, const std::string& a
     return false;
 }
 
+std::string path_to_utf8(const std::filesystem::path& path) {
+    const std::u8string encoded = path.generic_u8string();
+    return std::string(encoded.begin(), encoded.end());
+}
+
 std::string choose_png_file() {
 #ifdef _WIN32
     wchar_t file_name[32768] = {};
@@ -55,6 +60,48 @@ std::string choose_png_file() {
 }
 
 } // namespace
+
+bool StudioPickers::import_mob_texture(const std::string& assets_dir, const std::string& mob_id,
+                                       std::string& out_relative_path, std::string& out_error) {
+    namespace fs = std::filesystem;
+    out_relative_path.clear();
+    out_error.clear();
+    if (mob_id.empty() || !std::all_of(mob_id.begin(), mob_id.end(), [](unsigned char ch) {
+            return std::isalnum(ch) || ch == '_' || ch == '-';
+        })) {
+        out_error = "Invalid mob ID for texture import";
+        return false;
+    }
+    const std::string selected = choose_png_file();
+    if (selected.empty()) return false;
+    const fs::path source = fs::u8path(selected);
+    std::string extension = source.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::tolower(ch));
+    });
+    if (extension != ".png") {
+        out_error = "Only PNG textures can be imported";
+        return false;
+    }
+    const fs::path texture_dir = fs::path(assets_dir) / "textures" / "entities" / "mobs" / mob_id;
+    std::error_code ec;
+    fs::create_directories(texture_dir, ec);
+    if (ec) {
+        out_error = "Could not create mob texture directory: " + ec.message();
+        return false;
+    }
+    fs::path destination = texture_dir / source.filename();
+    const std::string stem = source.stem().string();
+    const std::string ext = source.extension().string();
+    for (unsigned suffix = 1; fs::exists(destination, ec) && !ec; ++suffix)
+        destination = texture_dir / (stem + "_" + std::to_string(suffix) + ext);
+    if (ec || !fs::copy_file(source, destination, fs::copy_options::none, ec) || ec) {
+        out_error = "Could not copy mob texture: " + ec.message();
+        return false;
+    }
+    out_relative_path = path_to_utf8(fs::path("textures") / "entities" / "mobs" / mob_id / destination.filename());
+    return true;
+}
 
 void StudioPickers::close() {
     kind_ = StudioPopupKind::NONE;

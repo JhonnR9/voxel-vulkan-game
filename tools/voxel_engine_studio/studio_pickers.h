@@ -40,6 +40,8 @@ public:
     void open_texture_picker(const std::string& title, bool is_block_textures,
                              const std::string& current_path,
                              std::function<void(const std::string&)> on_select);
+    bool import_mob_texture(const std::string& assets_dir, const std::string& mob_id,
+                            std::string& out_relative_path, std::string& out_error);
 
     void open_confirm(const std::string& title, const std::string& message,
                       const std::string& confirm_label, const vox::Vec4& confirm_accent,

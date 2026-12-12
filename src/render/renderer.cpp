@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <filesystem>
+#include <nlohmann/json.hpp>
 
 namespace vox {
 namespace {
@@ -21,6 +22,82 @@ std::vector<char> read_spv(const std::string& path) {
     return buf;
 }
 
+bool path_is_inside(const std::filesystem::path& root, const std::filesystem::path& child) {
+    const auto relative = child.lexically_relative(root);
+    if (relative.empty() || relative.is_absolute()) return false;
+    auto first = relative.begin();
+    return first != relative.end() && *first != "..";
+}
+
+bool try_load_cuboid_model(const std::string& assets_dir, EntityModelType type, EntityModelMesh& out_mesh,
+                           std::filesystem::path& out_texture_path) {
+    namespace fs = std::filesystem;
+    const char* type_names[] = {"steve", "pig", "cow", "sheep", "spider", "skeleton"};
+    out_texture_path.clear();
+    const fs::path assets_root = fs::path(assets_dir);
+    const fs::path root = assets_root / "data" / "mobs";
+    std::error_code ec;
+    if (!fs::is_directory(root, ec) || ec) return false;
+    std::vector<fs::path> files;
+    for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory(ec) || ec) continue;
+        const fs::path candidate = it->path() / "mob.json";
+        if (fs::is_regular_file(candidate, ec) && !ec) files.push_back(candidate);
+        ec.clear();
+    }
+    if (ec) {
+        std::cerr << "Could not scan mob models: " << ec.message() << "\n";
+        return false;
+    }
+    std::sort(files.begin(), files.end());
+    for (const auto& file : files) {
+        try {
+            std::ifstream stream(file);
+            if (!stream) continue;
+            nlohmann::json data;
+            stream >> data;
+            if (!data.is_object() || !data.contains("model") || !data["model"].is_object()) continue;
+            const auto& model = data["model"];
+            if (model.value("builtin_type", std::string{}) != type_names[static_cast<size_t>(type)]) continue;
+            const std::string format = model.value("format", std::string{});
+            if (format == "builtin") return false;
+            if (format != "cubes_v1") continue;
+            std::string error;
+            if (!build_cuboid_entity_model_from_json(type, model, out_mesh, error)) {
+                std::cerr << file.string() << ": invalid custom model: " << error << "; keeping built-in mesh\n";
+                continue;
+            }
+            if (model.contains("texture") && model["texture"].is_string() && !model["texture"].get<std::string>().empty()) {
+                std::string texture_rel = model["texture"].get<std::string>();
+                if (texture_rel.rfind("assets/", 0) == 0) texture_rel.erase(0, 7);
+                fs::path relative = fs::u8path(texture_rel);
+                bool safe_relative = !relative.empty() && !relative.is_absolute() && !relative.has_root_name() &&
+                    std::all_of(relative.begin(), relative.end(), [](const fs::path& component) { return component != ".."; });
+                std::string extension = relative.extension().string();
+                std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
+                    return static_cast<char>(std::tolower(ch));
+                });
+                fs::path canonical_assets = fs::canonical(assets_root, ec);
+                fs::path canonical_texture;
+                if (safe_relative && extension == ".png" && !ec)
+                    canonical_texture = fs::canonical(canonical_assets / relative, ec);
+                if (!ec && safe_relative && extension == ".png" && fs::is_regular_file(canonical_texture, ec) && !ec &&
+                    path_is_inside(canonical_assets, canonical_texture)) {
+                    out_texture_path = std::move(canonical_texture);
+                } else {
+                    std::cerr << file.string() << ": custom texture path is invalid or outside assets; using built-in texture\n";
+                    ec.clear();
+                }
+            }
+            return true;
+        } catch (const std::exception& exception) {
+            std::cerr << file.string() << ": could not load custom model: " << exception.what() << "; keeping built-in mesh\n";
+            continue;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std::string& shaders_dir,
@@ -30,17 +107,8 @@ bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std
     fsr4_.load_library();
     if (!tex_array_.load(ctx_, assets_dir, *block_reg_)) return false;
     if (!block_icons_.build(ctx_, assets_dir, *block_reg_)) return false;
-    std::string font_path = assets_dir + "/fonts/garet/Garet-Book.ttf";
-    float font_pt_size = 16.5f;
-    if (!std::filesystem::exists(font_path)) {
-        const std::string garet_otf = assets_dir + "/fonts/garet/Garet-Book.otf";
-        if (std::filesystem::exists(garet_otf)) {
-            font_path = garet_otf;
-        } else {
-            font_path = assets_dir + "/fonts/rainyhearts.ttf";
-            font_pt_size = 24.0f;
-        }
-    }
+    const std::string font_path = assets_dir + "/fonts/inter/Inter-Variable.ttf";
+    constexpr float font_pt_size = 16.5f;
     if (!font_.load(ctx_, font_path, font_pt_size)) return false;
     if (!create_descriptors()) return false;
     if (!create_pipelines(shaders_dir)) return false;
@@ -600,8 +668,35 @@ void Renderer::init_entity_models(const std::string& assets_dir) {
 
     for (size_t i = 0; i < size_t(EntityModelType::COUNT); ++i) {
         auto& em = entity_models_[i];
-        em.mesh = build_entity_model(EntityModelType(i));
-        em.tex.load(ctx_, assets_dir + tex_files[i]);
+        const EntityModelType type = EntityModelType(i);
+        const EntityModelMesh builtin_mesh = build_entity_model(type);
+        em.mesh = builtin_mesh;
+        std::filesystem::path custom_texture_path;
+        const bool custom_mesh = try_load_cuboid_model(assets_dir, type, em.mesh, custom_texture_path);
+        em.pose_part_indices.assign(em.mesh.parts.size(), -1);
+        for (size_t part_index = 0; part_index < em.mesh.parts.size(); ++part_index) {
+            if (!custom_mesh) {
+                em.pose_part_indices[part_index] = static_cast<int>(part_index);
+                continue;
+            }
+            const auto pose_part = std::find_if(builtin_mesh.parts.begin(), builtin_mesh.parts.end(), [&](const ModelPartDef& part) {
+                return part.name == em.mesh.parts[part_index].name;
+            });
+            if (pose_part != builtin_mesh.parts.end())
+                em.pose_part_indices[part_index] = static_cast<int>(std::distance(builtin_mesh.parts.begin(), pose_part));
+        }
+        const std::string builtin_texture_path = assets_dir + tex_files[i];
+        if (!custom_texture_path.empty()) {
+            const bool custom_texture_loaded = em.tex.load_path(ctx_, custom_texture_path);
+            if (!custom_texture_loaded || em.tex.width != 64 ||
+                em.tex.height != (type == EntityModelType::SHEEP || type == EntityModelType::STEVE ? 64u : 32u)) {
+                std::cerr << custom_texture_path.string() << ": PNG dimensions must match the selected built-in atlas; using built-in texture\n";
+                em.tex.destroy(ctx_);
+                em.tex.load(ctx_, builtin_texture_path);
+            }
+        } else {
+            em.tex.load(ctx_, builtin_texture_path);
+        }
         if (!em.mesh.vertices.empty() && !em.mesh.indices.empty()) {
             em.vb = upload_device_buffer(em.mesh.vertices.data(),
                                          em.mesh.vertices.size() * sizeof(EntityVertex),
@@ -1211,12 +1306,30 @@ void Renderer::draw_rect_outline(float x, float y, float w, float h, float t, co
 
 void Renderer::draw_text(float x, float y, const std::string& text, const Vec4& color, float scale) {
     float cx = x;
-    for (unsigned char ch : text) {
-        if (ch >= 128 || !font_.glyphs[ch].valid) {
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        uint32_t codepoint = '?';
+        size_t length = 1;
+        if (lead < 0x80) codepoint = lead;
+        else if ((lead & 0xE0) == 0xC0 && i + 1 < text.size()) {
+            codepoint = ((lead & 0x1F) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F);
+            length = 2;
+        } else if ((lead & 0xF0) == 0xE0 && i + 2 < text.size()) {
+            codepoint = ((lead & 0x0F) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 6) |
+                        (static_cast<unsigned char>(text[i + 2]) & 0x3F);
+            length = 3;
+        } else if ((lead & 0xF8) == 0xF0 && i + 3 < text.size()) {
+            codepoint = ((lead & 0x07) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 12) |
+                        ((static_cast<unsigned char>(text[i + 2]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3F);
+            length = 4;
+        }
+        i += length;
+        if (codepoint >= font_.glyphs.size() || !font_.glyphs[codepoint].valid) codepoint = '?';
+        const auto& g = font_.glyphs[codepoint];
+        if (!g.valid) {
             cx += 8.0f * scale;
             continue;
         }
-        const auto& g = font_.glyphs[ch];
         if (ui_vertices_.size() + 4 > MAX_UI_VERTS || ui_indices_.size() + 6 > MAX_UI_INDICES) break;
         uint32_t base = uint32_t(ui_vertices_.size());
         float w = g.w * scale;
@@ -1784,7 +1897,12 @@ void Renderer::render_frame(const FrameRenderParams& params) {
                         vkCmdBindIndexBuffer(cmd, em.ib.buffer, 0, VK_INDEX_TYPE_UINT32);
                         bound_type = ti;
                     }
-                    rots.assign(ep.part_rotations.begin(), ep.part_rotations.begin() + std::min(ep.part_rotations.size(), em.mesh.parts.size()));
+                    rots.assign(em.mesh.parts.size(), Vec3(0.0f));
+                    for (size_t part_index = 0; part_index < em.pose_part_indices.size(); ++part_index) {
+                        const int pose_index = em.pose_part_indices[part_index];
+                        if (pose_index >= 0 && static_cast<size_t>(pose_index) < ep.part_rotations.size())
+                            rots[part_index] = ep.part_rotations[static_cast<size_t>(pose_index)];
+                    }
                     em.mesh.compute_part_matrices(ep.world, rots, part_mats);
                     for (size_t pi = 0; pi < em.mesh.parts.size(); ++pi) {
                         const auto& part = em.mesh.parts[pi];

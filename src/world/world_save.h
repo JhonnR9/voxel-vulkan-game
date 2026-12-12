@@ -77,6 +77,13 @@ struct SavedEntity {
     Vec3 position{0.0f};
     float yaw = 0.0f;
     Vec4 tint{1.0f};
+    float health = 0.0f;
+    float age_seconds = 0.0f;
+    std::string active_behavior_type;
+    float active_behavior_elapsed = 0.0f;
+    bool has_remembered_target = false;
+    Vec3 remembered_target_position{0.0f};
+    float target_memory_remaining = 0.0f;
 };
 
 class WorldSaveService {
@@ -103,7 +110,7 @@ public:
     void save_furnaces(const std::vector<SavedFurnace>& furnaces);
     bool load_furnaces(std::vector<SavedFurnace>& furnaces);
 
-    void save_entities(const std::vector<SavedEntity>& entities);
+    bool save_entities(const std::vector<SavedEntity>& entities, std::string& out_error);
     bool load_entities(std::vector<SavedEntity>& out_entities);
 
     void record_edit(const IVec3& chunk_pos, int lx, int ly, int lz, voxel::Block block);

@@ -953,11 +953,14 @@ void LanHost::send_attack_result(uint32_t client_id, const NetAttackMobResult& r
             ByteWriter w;
             w.u8(res.killed ? 1 : 0);
             w.u8(res.mob_type);
+            w.u16(res.experience);
             w.str(res.msg, 128);
-            w.u16(res.drop1_id);
-            w.u16(res.drop1_count);
-            w.u16(res.drop2_id);
-            w.u16(res.drop2_count);
+            const size_t drop_count = std::min<size_t>(res.drops.size(), 64);
+            w.u8(static_cast<uint8_t>(drop_count));
+            for (size_t i = 0; i < drop_count; ++i) {
+                w.u16(res.drops[i].item_id);
+                w.u16(res.drops[i].count);
+            }
             queue_packet(c, MSG_S2C_ATTACK_RESULT, w.buf);
             break;
         }
@@ -1249,11 +1252,18 @@ void LanClient::handle_packet(uint8_t type, const uint8_t* data, size_t len) {
             NetAttackMobResult res{};
             res.killed = r.u8() != 0;
             res.mob_type = r.u8();
+            res.experience = r.u16();
             res.msg = r.str(128);
-            res.drop1_id = r.u16();
-            res.drop1_count = r.u16();
-            res.drop2_id = r.u16();
-            res.drop2_count = r.u16();
+            const uint8_t drop_count = r.u8();
+            if (drop_count > 64) { r.ok = false; break; }
+            res.drops.reserve(drop_count);
+            for (uint8_t i = 0; i < drop_count && r.ok; ++i) {
+                NetMobDrop drop{};
+                drop.item_id = r.u16();
+                drop.count = r.u16();
+                if (drop.item_id == 0 || drop.count == 0) { r.ok = false; break; }
+                res.drops.push_back(drop);
+            }
             if (r.ok) pending_attack_results_.push_back(std::move(res));
             break;
         }

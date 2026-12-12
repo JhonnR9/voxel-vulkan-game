@@ -3,6 +3,7 @@
 #include "../world/block_registry.h"
 #include "vk_context.h"
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -47,7 +48,7 @@ struct FontAtlas {
     VkImageView view = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     float line_height = 20.0f;
-    std::array<GlyphInfo, 128> glyphs{};
+    std::array<GlyphInfo, 256> glyphs{};
 
     bool load(const VkContext& ctx, const std::string& font_path, float pt_size = 20.0f);
     void destroy(const VkContext& ctx);
@@ -63,6 +64,7 @@ struct EntityTexture {
     uint32_t height = 0;
 
     bool load(const VkContext& ctx, const std::string& png_path);
+    bool load_path(const VkContext& ctx, const std::filesystem::path& png_path);
     void destroy(const VkContext& ctx);
 };
 

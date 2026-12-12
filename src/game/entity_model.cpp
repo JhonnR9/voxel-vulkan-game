@@ -8,11 +8,12 @@ namespace {
 constexpr float PX = 1.0f / 16.0f;
 
 struct BoxSpec {
-    Vec3 origin;   // in pixels relative to part pivot
-    Vec3 size;     // w, h, d in pixels
+    Vec3 origin;
+    Vec3 size;
     float u;
     float v;
     float inflate = 0.0f;
+    std::array<EntityFaceUV, 6> faces{};
 };
 
 void append_box(std::vector<EntityVertex>& verts,
@@ -29,51 +30,55 @@ void append_box(std::vector<EntityVertex>& verts,
     const float x1 = (b.origin.x + b.size.x) * s + inf;
     const float y1 = (b.origin.y + b.size.y) * s + inf;
     const float z1 = (b.origin.z + b.size.z) * s + inf;
-
     const float w = b.size.x;
     const float h = b.size.y;
     const float d = b.size.z;
-    const float u = b.u;
-    const float v = b.v;
 
-    auto uv = [&](float px, float py) -> Vec2 {
-        return Vec2(px / tex_w, py / tex_h);
+    auto default_uv = [&](float px, float py) { return Vec2(px / tex_w, py / tex_h); };
+    auto add_quad = [&](size_t face, const Vec3& tl, const Vec3& bl, const Vec3& br, const Vec3& tr,
+                        const Vec3& normal, float u0, float v0, float u1, float v1) {
+        const auto& override = b.faces[face];
+        const float region_u = override.enabled ? override.uv_px.x : u0;
+        const float region_v = override.enabled ? override.uv_px.y : v0;
+        const float region_w = override.enabled ? override.size_px.x : u1 - u0;
+        const float region_h = override.enabled ? override.size_px.y : v1 - v0;
+        const Vec2 corners[4] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+        Vec2 mapped[4];
+        for (size_t corner = 0; corner < 4; ++corner) {
+            float cx = corners[corner].x;
+            float cy = corners[corner].y;
+            if (override.enabled) {
+                if (override.mirror_x) cx = 1.0f - cx;
+                if (override.mirror_y) cy = 1.0f - cy;
+                switch (override.rotation_quarters % 4) {
+                    case 1: { const float old_x = cx; cx = 1.0f - cy; cy = old_x; break; }
+                    case 2: cx = 1.0f - cx; cy = 1.0f - cy; break;
+                    case 3: { const float old_x = cx; cx = cy; cy = 1.0f - old_x; break; }
+                    default: break;
+                }
+            }
+            mapped[corner] = default_uv(region_u + cx * region_w, region_v + cy * region_h);
+        }
+        const uint32_t base = static_cast<uint32_t>(verts.size());
+        verts.push_back({tl, normal, mapped[0]});
+        verts.push_back({bl, normal, mapped[1]});
+        verts.push_back({br, normal, mapped[2]});
+        verts.push_back({tr, normal, mapped[3]});
+        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     };
 
-    auto add_quad = [&](const Vec3& tl, const Vec3& bl, const Vec3& br, const Vec3& tr,
-                        const Vec3& n,
-                        float u0, float v0, float u1, float v1) {
-        uint32_t base = uint32_t(verts.size());
-        verts.push_back({tl, n, uv(u0, v0)});
-        verts.push_back({bl, n, uv(u0, v1)});
-        verts.push_back({br, n, uv(u1, v1)});
-        verts.push_back({tr, n, uv(u1, v0)});
-        indices.push_back(base + 0);
-        indices.push_back(base + 1);
-        indices.push_back(base + 2);
-        indices.push_back(base + 0);
-        indices.push_back(base + 2);
-        indices.push_back(base + 3);
-    };
-
-    // Front (-Z)
-    add_quad({x1, y1, z0}, {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0},
-             {0, 0, -1}, u + d, v + d, u + d + w, v + d + h);
-    // Back (+Z)
-    add_quad({x0, y1, z1}, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1},
-             {0, 0, 1}, u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h);
-    // Right (+X)
-    add_quad({x1, y1, z1}, {x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0},
-             {1, 0, 0}, u, v + d, u + d, v + d + h);
-    // Left (-X)
-    add_quad({x0, y1, z0}, {x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1},
-             {-1, 0, 0}, u + d + w, v + d, u + 2 * d + w, v + d + h);
-    // Top (+Y)
-    add_quad({x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, {x0, y1, z1},
-             {0, 1, 0}, u + d, v, u + d + w, v + d);
-    // Bottom (-Y)
-    add_quad({x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}, {x0, y0, z0},
-             {0, -1, 0}, u + d + w, v, u + d + 2 * w, v + d);
+    add_quad(0, {x1, y1, z0}, {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0},
+             {0, 0, -1}, b.u + d, b.v + d, b.u + d + w, b.v + d + h);
+    add_quad(1, {x0, y1, z1}, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1},
+             {0, 0, 1}, b.u + 2 * d + w, b.v + d, b.u + 2 * d + 2 * w, b.v + d + h);
+    add_quad(2, {x1, y1, z1}, {x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0},
+             {1, 0, 0}, b.u, b.v + d, b.u + d, b.v + d + h);
+    add_quad(3, {x0, y1, z0}, {x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1},
+             {-1, 0, 0}, b.u + d + w, b.v + d, b.u + 2 * d + w, b.v + d + h);
+    add_quad(4, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, {x0, y1, z1},
+             {0, 1, 0}, b.u + d, b.v, b.u + d + w, b.v + d);
+    add_quad(5, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}, {x0, y0, z0},
+             {0, -1, 0}, b.u + d + w, b.v, b.u + d + 2 * w, b.v + d);
 }
 
 int add_part(EntityModelMesh& m,
@@ -293,6 +298,227 @@ EntityModelMesh build_entity_model(EntityModelType type) {
             break;
     }
     return m;
+}
+
+bool build_cuboid_entity_model(EntityModelType type, uint32_t texture_width, uint32_t texture_height,
+                               const std::vector<EntityModelPartInput>& inputs, EntityModelMesh& out_mesh,
+                               std::string& out_error, bool build_geometry) {
+    if (texture_width == 0 || texture_height == 0 || texture_width > 4096 || texture_height > 4096 ||
+        inputs.empty() || inputs.size() > 128) {
+        out_error = "Cube model texture dimensions or part count are invalid";
+        return false;
+    }
+
+    const uint32_t expected_width = 64;
+    const uint32_t expected_height = type == EntityModelType::STEVE || type == EntityModelType::SHEEP ? 64u : 32u;
+    if (texture_width != expected_width || texture_height != expected_height) {
+        out_error = "Cube model texture_size must match the selected built-in texture";
+        return false;
+    }
+
+    EntityModelMesh mesh;
+    mesh.type = type;
+    size_t total_cubes = 0;
+    for (size_t part_index = 0; part_index < inputs.size(); ++part_index) {
+        const auto& input = inputs[part_index];
+        if (input.name.empty() || input.name.size() > 64 || input.parent < -1 ||
+            input.parent >= static_cast<int>(part_index) || input.cubes.size() > 128 ||
+            total_cubes + input.cubes.size() > 512) {
+            out_error = "Cube model part name, hierarchy or total cube count is invalid";
+            return false;
+        }
+        total_cubes += input.cubes.size();
+        const auto finite_vec3 = [](const Vec3& value) {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        };
+        if (!finite_vec3(input.pivot_px) || !finite_vec3(input.base_rot) ||
+            std::abs(input.pivot_px.x) > 256.0f || std::abs(input.pivot_px.y) > 256.0f || std::abs(input.pivot_px.z) > 256.0f ||
+            std::abs(input.base_rot.x) > 6.28319f || std::abs(input.base_rot.y) > 6.28319f || std::abs(input.base_rot.z) > 6.28319f) {
+            out_error = "Cube model pivot or rotation is outside the supported range";
+            return false;
+        }
+        std::vector<BoxSpec> boxes;
+        boxes.reserve(input.cubes.size());
+        for (const auto& cube : input.cubes) {
+            if (!finite_vec3(cube.origin_px) || !finite_vec3(cube.size_px) ||
+                !std::isfinite(cube.uv_px.x) || !std::isfinite(cube.uv_px.y) ||
+                cube.origin_px.x < -256.0f || cube.origin_px.x > 256.0f ||
+                cube.origin_px.y < -256.0f || cube.origin_px.y > 256.0f ||
+                cube.origin_px.z < -256.0f || cube.origin_px.z > 256.0f ||
+                cube.size_px.x <= 0.0f || cube.size_px.x > 256.0f ||
+                cube.size_px.y <= 0.0f || cube.size_px.y > 256.0f ||
+                cube.size_px.z <= 0.0f || cube.size_px.z > 256.0f ||
+                cube.uv_px.x < 0.0f || cube.uv_px.y < 0.0f) {
+                out_error = "Cube geometry or UV origin is outside the supported range";
+                return false;
+            }
+            const float uv_right = cube.uv_px.x + 2.0f * cube.size_px.z + 2.0f * cube.size_px.x;
+            const float uv_bottom = cube.uv_px.y + cube.size_px.z + cube.size_px.y;
+            if (uv_right > static_cast<float>(texture_width) || uv_bottom > static_cast<float>(texture_height)) {
+                out_error = "Cube's unfolded atlas UV region exceeds the configured texture dimensions";
+                return false;
+            }
+            BoxSpec box{cube.origin_px, cube.size_px, cube.uv_px.x, cube.uv_px.y, 0.0f};
+            for (const auto& face : cube.faces) {
+                if (!face.enabled) continue;
+                if (!std::isfinite(face.uv_px.x) || !std::isfinite(face.uv_px.y) ||
+                    !std::isfinite(face.size_px.x) || !std::isfinite(face.size_px.y) ||
+                    face.uv_px.x < 0.0f || face.uv_px.y < 0.0f ||
+                    face.size_px.x <= 0.0f || face.size_px.y <= 0.0f || face.rotation_quarters > 3 ||
+                    face.uv_px.x + face.size_px.x > static_cast<float>(texture_width) ||
+                    face.uv_px.y + face.size_px.y > static_cast<float>(texture_height)) {
+                    out_error = "Cube face UV region, dimensions or rotation are invalid";
+                    return false;
+                }
+            }
+            box.faces = cube.faces;
+            boxes.push_back(std::move(box));
+        }
+        if (build_geometry) {
+            add_part(mesh, input.name, input.parent, input.pivot_px, input.base_rot, boxes,
+                     static_cast<float>(texture_width), static_cast<float>(texture_height), 1.0f);
+        }
+    }
+    if (total_cubes == 0) {
+        out_error = "Cube model has no renderable geometry";
+        return false;
+    }
+    out_mesh = std::move(mesh);
+    out_error.clear();
+    return true;
+}
+
+bool build_cuboid_entity_model_from_json(EntityModelType type, const nlohmann::json& model,
+                                         EntityModelMesh& out_mesh, std::string& out_error, bool build_geometry) {
+    try {
+        if (!model.is_object() || model.value("format", std::string{}) != "cubes_v1" ||
+            !model.contains("texture_size") || !model["texture_size"].is_array() || model["texture_size"].size() != 2 ||
+            !model["texture_size"][0].is_number_integer() || !model["texture_size"][1].is_number_integer() ||
+            !model.contains("parts") || !model["parts"].is_array() || model["parts"].size() > 128) {
+            out_error = "Cube model requires format=cubes_v1, texture_size [width,height], and at most 128 parts";
+            return false;
+        }
+        const int64_t texture_width = model["texture_size"][0].get<int64_t>();
+        const int64_t texture_height = model["texture_size"][1].get<int64_t>();
+        if (texture_width <= 0 || texture_height <= 0 || texture_width > 4096 || texture_height > 4096) {
+            out_error = "Cube model texture dimensions must be between 1 and 4096";
+            return false;
+        }
+        const auto read_vector = [](const nlohmann::json& value, size_t count, std::vector<float>& out) {
+            if (!value.is_array() || value.size() != count) return false;
+            out.clear();
+            out.reserve(count);
+            for (const auto& component : value) {
+                if (!component.is_number()) return false;
+                out.push_back(component.get<float>());
+            }
+            return true;
+        };
+        std::vector<EntityModelPartInput> parts;
+        parts.reserve(model["parts"].size());
+        for (const auto& part_json : model["parts"]) {
+            if (!part_json.is_object() || !part_json.contains("name") || !part_json["name"].is_string() ||
+                !part_json.contains("parent") || !part_json["parent"].is_number_integer() ||
+                !part_json.contains("pivot") || !part_json.contains("rotation") ||
+                !part_json.contains("cubes") || !part_json["cubes"].is_array() || part_json["cubes"].size() > 128) {
+                out_error = "Cube model part is missing name, parent, pivot, rotation, or cubes";
+                return false;
+            }
+            EntityModelPartInput part;
+            part.name = part_json["name"].get<std::string>();
+            part.parent = part_json["parent"].get<int>();
+            std::vector<float> components;
+            if (!read_vector(part_json["pivot"], 3, components)) {
+                out_error = "Cube model part pivot must be a numeric 3-vector";
+                return false;
+            }
+            part.pivot_px = {components[0], components[1], components[2]};
+            if (!read_vector(part_json["rotation"], 3, components)) {
+                out_error = "Cube model part rotation must be a numeric 3-vector";
+                return false;
+            }
+            part.base_rot = {components[0], components[1], components[2]};
+            for (const auto& cube_json : part_json["cubes"]) {
+                if (!cube_json.is_object() || !cube_json.contains("origin") || !cube_json.contains("size") || !cube_json.contains("uv")) {
+                    out_error = "Cube model cube is missing origin, size, or uv";
+                    return false;
+                }
+                EntityCubeDef cube;
+                if (!read_vector(cube_json["origin"], 3, components)) {
+                    out_error = "Cube origin must be a numeric 3-vector";
+                    return false;
+                }
+                cube.origin_px = {components[0], components[1], components[2]};
+                if (!read_vector(cube_json["size"], 3, components)) {
+                    out_error = "Cube size must be a numeric 3-vector";
+                    return false;
+                }
+                cube.size_px = {components[0], components[1], components[2]};
+                if (!read_vector(cube_json["uv"], 2, components)) {
+                    out_error = "Cube UV origin must be a numeric 2-vector";
+                    return false;
+                }
+                cube.uv_px = {components[0], components[1]};
+                if (cube_json.contains("faces")) {
+                    const auto& faces_json = cube_json["faces"];
+                    if (!faces_json.is_object()) {
+                        out_error = "Cube faces must be an object with named face UV overrides";
+                        return false;
+                    }
+                    const char* face_names[] = {"front", "back", "right", "left", "top", "bottom"};
+                    for (size_t face_index = 0; face_index < cube.faces.size(); ++face_index) {
+                        if (!faces_json.contains(face_names[face_index])) continue;
+                        const auto& face_json = faces_json[face_names[face_index]];
+                        if (!face_json.is_object() || !face_json.contains("uv") || !face_json.contains("size")) {
+                            out_error = std::string("Cube face UV requires uv and size: ") + face_names[face_index];
+                            return false;
+                        }
+                        std::vector<float> face_components;
+                        if (!read_vector(face_json["uv"], 2, face_components)) {
+                            out_error = std::string("Cube face UV origin must be a numeric 2-vector: ") + face_names[face_index];
+                            return false;
+                        }
+                        EntityFaceUV& face = cube.faces[face_index];
+                        face.enabled = true;
+                        face.uv_px = {face_components[0], face_components[1]};
+                        if (!read_vector(face_json["size"], 2, face_components)) {
+                            out_error = std::string("Cube face UV size must be a numeric 2-vector: ") + face_names[face_index];
+                            return false;
+                        }
+                        face.size_px = {face_components[0], face_components[1]};
+                        if (face_json.contains("rotation")) {
+                            if (!face_json["rotation"].is_number_integer() || face_json["rotation"] < 0 || face_json["rotation"] > 3) {
+                                out_error = std::string("Cube face rotation must be a quarter turn: ") + face_names[face_index];
+                                return false;
+                            }
+                            face.rotation_quarters = face_json["rotation"].get<uint8_t>();
+                        }
+                        if (face_json.contains("mirror_x")) {
+                            if (!face_json["mirror_x"].is_boolean()) {
+                                out_error = std::string("Cube face mirror_x must be boolean: ") + face_names[face_index];
+                                return false;
+                            }
+                            face.mirror_x = face_json["mirror_x"].get<bool>();
+                        }
+                        if (face_json.contains("mirror_y")) {
+                            if (!face_json["mirror_y"].is_boolean()) {
+                                out_error = std::string("Cube face mirror_y must be boolean: ") + face_names[face_index];
+                                return false;
+                            }
+                            face.mirror_y = face_json["mirror_y"].get<bool>();
+                        }
+                    }
+                }
+                part.cubes.push_back(cube);
+            }
+            parts.push_back(std::move(part));
+        }
+        return build_cuboid_entity_model(type, static_cast<uint32_t>(texture_width), static_cast<uint32_t>(texture_height),
+                                         parts, out_mesh, out_error, build_geometry);
+    } catch (const std::exception& exception) {
+        out_error = std::string("Cube model JSON value is out of range: ") + exception.what();
+        return false;
+    }
 }
 
 } // namespace vox

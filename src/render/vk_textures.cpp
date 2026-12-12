@@ -6,13 +6,18 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 
 namespace vox {
 namespace {
 
-bool load_png_rgba(const std::string& path, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_pixels) {
+bool load_png_rgba(const std::filesystem::path& path, uint32_t& out_w, uint32_t& out_h, std::vector<uint8_t>& out_pixels) {
+#ifdef _WIN32
+    FILE* fp = _wfopen(path.c_str(), L"rb");
+#else
     FILE* fp = std::fopen(path.c_str(), "rb");
+#endif
     if (!fp) return false;
 
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
@@ -97,7 +102,7 @@ bool TextureArray::load(const VkContext& ctx, const std::string& assets_dir, con
         if (!texture_absolute) texture_path = assets_dir + "/" + texture_path;
         std::vector<uint8_t> pixels;
         uint32_t pw = 0, ph = 0;
-        if (!name.empty() && load_png_rgba(texture_path, pw, ph, pixels)) {
+        if (!name.empty() && load_png_rgba(std::filesystem::u8path(texture_path), pw, ph, pixels)) {
             auto scaled = resize_nearest(pixels, pw, ph, width, height);
             std::memcpy(dst, scaled.data(), layer_bytes);
         } else {
@@ -252,7 +257,7 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
         if (!texture_absolute) texture_path = assets_dir + "/" + texture_path;
         uint32_t pw = 0, ph = 0;
         std::vector<uint8_t> pix;
-        if (load_png_rgba(texture_path, pw, ph, pix)) {
+        if (load_png_rgba(std::filesystem::u8path(texture_path), pw, ph, pix)) {
             src_imgs[i] = {pw, ph, std::move(pix)};
         }
     }
@@ -349,7 +354,7 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
         const bool item_texture_absolute = (!item_texture_path.empty() && item_texture_path.front() == '/') ||
             (item_texture_path.size() > 2 && item_texture_path[1] == ':') || item_texture_path.rfind("\\\\", 0) == 0;
         if (!item_texture_absolute) item_texture_path = assets_dir + "/" + item_texture_path;
-        if (load_png_rgba(item_texture_path, iw, ih, ipix) && iw > 0 && ih > 0) {
+        if (load_png_rgba(std::filesystem::u8path(item_texture_path), iw, ih, ipix) && iw > 0 && ih > 0) {
             Img item_img{iw, ih, std::move(ipix)};
             uint8_t* dst = mapped + layer_bytes * idef.id;
             paint_face(dst, item_img, {4.0f, 4.0f}, {56.0f, 0.0f}, {0.0f, 56.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 1.0f);
@@ -454,9 +459,9 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
     uint32_t pen_x = PAD, pen_y = PAD, row_h = 0;
     SDL_Color white{255, 255, 255, 255};
 
-    for (int ch = 32; ch < 127; ++ch) {
-        char buf[2] = {char(ch), '\0'};
-        SDL_Surface* surf = TTF_RenderText_Blended(font, buf, 1, white);
+    for (int ch = 32; ch < 256; ++ch) {
+        if (ch >= 127 && ch < 160) continue;
+        SDL_Surface* surf = TTF_RenderGlyph_Blended(font, Uint32(ch), white);
         if (!surf) continue;
         SDL_Surface* rgba = SDL_ConvertSurface(surf, SDL_PIXELFORMAT_RGBA32);
         SDL_DestroySurface(surf);
@@ -628,15 +633,36 @@ void FontAtlas::destroy(const VkContext& ctx) {
 }
 
 float FontAtlas::measure_width(const std::string& text, float scale) const {
-    float w = 0.0f;
-    for (unsigned char ch : text) {
-        if (ch < 128 && glyphs[ch].valid) w += glyphs[ch].advance * scale;
-        else w += 8.0f * scale;
+    float width = 0.0f;
+    for (size_t i = 0; i < text.size();) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        uint32_t codepoint = '?';
+        size_t length = 1;
+        if (lead < 0x80) codepoint = lead;
+        else if ((lead & 0xE0) == 0xC0 && i + 1 < text.size()) {
+            codepoint = ((lead & 0x1F) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F);
+            length = 2;
+        } else if ((lead & 0xF0) == 0xE0 && i + 2 < text.size()) {
+            codepoint = ((lead & 0x0F) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 6) |
+                (static_cast<unsigned char>(text[i + 2]) & 0x3F);
+            length = 3;
+        } else if ((lead & 0xF8) == 0xF0 && i + 3 < text.size()) {
+            codepoint = ((lead & 0x07) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 12) |
+                ((static_cast<unsigned char>(text[i + 2]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3F);
+            length = 4;
+        }
+        i += length;
+        if (codepoint < glyphs.size() && glyphs[codepoint].valid) width += glyphs[codepoint].advance * scale;
+        else width += glyphs['?'].valid ? glyphs['?'].advance * scale : 8.0f * scale;
     }
-    return w;
+    return width;
 }
 
 bool EntityTexture::load(const VkContext& ctx, const std::string& png_path) {
+    return load_path(ctx, std::filesystem::u8path(png_path));
+}
+
+bool EntityTexture::load_path(const VkContext& ctx, const std::filesystem::path& png_path) {
     std::vector<uint8_t> pixels;
     if (!load_png_rgba(png_path, width, height, pixels)) {
         width = 2;

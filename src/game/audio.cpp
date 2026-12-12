@@ -1,14 +1,31 @@
 #include "audio.h"
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 
 namespace vox {
+namespace {
+
+std::string path_to_utf8(const std::filesystem::path& path) {
+    const std::u8string encoded = path.generic_u8string();
+    return std::string(encoded.begin(), encoded.end());
+}
+
+std::filesystem::path path_from_utf8(const std::string& value) {
+    std::u8string encoded;
+    encoded.reserve(value.size());
+    for (unsigned char byte : value) encoded.push_back(static_cast<char8_t>(byte));
+    return std::filesystem::path(encoded);
+}
+
+} // namespace
 
 AudioSystem::~AudioSystem() {
     shutdown();
 }
 
 bool AudioSystem::init(const std::string& assets_dir) {
+    assets_dir_ = assets_dir;
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         std::cerr << "Audio init skipped: " << SDL_GetError() << "\n";
         return false;
@@ -126,6 +143,11 @@ void AudioSystem::shutdown() {
         }
     }
     clips_.clear();
+    for (auto& [path, wav] : asset_clips_) {
+        if (wav.buf) SDL_free(wav.buf);
+    }
+    asset_clips_.clear();
+    failed_asset_clips_.clear();
     if (device_ != 0) {
         SDL_CloseAudioDevice(device_);
         device_ = 0;
@@ -138,7 +160,50 @@ void AudioSystem::play(SoundEffect sfx, float gain) {
     auto it = clips_.find(sfx);
     if (it == clips_.end() || it->second.empty()) return;
 
-    // Clean up finished streams
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    const auto& vec = it->second;
+    play_wave(vec[rng_ % vec.size()], gain);
+}
+
+bool AudioSystem::play_asset_file(const std::string& relative_path, float gain) {
+    namespace fs = std::filesystem;
+    if (!initialized_ || device_ == 0 || relative_path.empty()) return false;
+
+    const fs::path relative = path_from_utf8(relative_path);
+    if (relative.is_absolute() || relative.has_root_name() || relative.extension() != ".wav") return false;
+    for (const auto& component : relative) {
+        if (component == "..") return false;
+    }
+
+    std::error_code ec;
+    const fs::path root = fs::weakly_canonical(path_from_utf8(assets_dir_), ec);
+    if (ec) return false;
+    const fs::path file = fs::weakly_canonical(root / relative, ec);
+    if (ec) return false;
+    const fs::path within_root = fs::relative(file, root, ec);
+    if (ec || within_root.empty() || *within_root.begin() == "..") return false;
+
+    const std::string key = path_to_utf8(file);
+    auto it = asset_clips_.find(key);
+    if (it == asset_clips_.end()) {
+        if (failed_asset_clips_.contains(key)) return false;
+        WavData wav;
+        if (!SDL_LoadWAV(key.c_str(), &wav.spec, &wav.buf, &wav.len)) {
+            if (failed_asset_clips_.insert(key).second) {
+                std::cerr << "Could not load mob sound '" << relative_path << "': " << SDL_GetError() << "\n";
+            }
+            return false;
+        }
+        it = asset_clips_.emplace(key, wav).first;
+    }
+
+    return play_wave(it->second, gain);
+}
+
+bool AudioSystem::play_wave(const WavData& wav, float gain) {
+    if (!wav.buf) return false;
     for (auto sit = streams_.begin(); sit != streams_.end();) {
         if (SDL_GetAudioStreamQueued(*sit) == 0) {
             SDL_DestroyAudioStream(*sit);
@@ -148,20 +213,14 @@ void AudioSystem::play(SoundEffect sfx, float gain) {
         }
     }
 
-    rng_ ^= rng_ << 13;
-    rng_ ^= rng_ >> 17;
-    rng_ ^= rng_ << 5;
-    const auto& vec = it->second;
-    const WavData& w = vec[rng_ % vec.size()];
-    if (!w.buf) return;
-
-    SDL_AudioStream* stream = SDL_CreateAudioStream(&w.spec, nullptr);
-    if (!stream) return;
+    SDL_AudioStream* stream = SDL_CreateAudioStream(&wav.spec, nullptr);
+    if (!stream) return false;
     SDL_SetAudioStreamGain(stream, std::clamp(master_vol_ * sfx_vol_ * gain, 0.0f, 1.0f));
     SDL_BindAudioStream(device_, stream);
-    SDL_PutAudioStreamData(stream, w.buf, static_cast<int>(w.len));
+    SDL_PutAudioStreamData(stream, wav.buf, static_cast<int>(wav.len));
     SDL_FlushAudioStream(stream);
     streams_.push_back(stream);
+    return true;
 }
 
 } // namespace vox

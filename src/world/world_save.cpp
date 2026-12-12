@@ -2,13 +2,36 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <limits>
+#include <utility>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace vox {
 namespace fs = std::filesystem;
+
+namespace {
+bool valid_saved_entity(const SavedEntity& entity) {
+    return std::isfinite(entity.position.x) && std::isfinite(entity.position.y) && std::isfinite(entity.position.z) &&
+        std::isfinite(entity.yaw) && std::isfinite(entity.tint.r) && std::isfinite(entity.tint.g) &&
+        std::isfinite(entity.tint.b) && std::isfinite(entity.tint.a) && std::isfinite(entity.health) && entity.health >= 0.0f &&
+        std::isfinite(entity.age_seconds) && entity.age_seconds >= 0.0f &&
+        std::isfinite(entity.active_behavior_elapsed) && entity.active_behavior_elapsed >= 0.0f &&
+        std::isfinite(entity.remembered_target_position.x) && std::isfinite(entity.remembered_target_position.y) &&
+        std::isfinite(entity.remembered_target_position.z) && std::isfinite(entity.target_memory_remaining) &&
+        entity.target_memory_remaining >= 0.0f && entity.active_behavior_type.size() <= std::numeric_limits<uint16_t>::max();
+}
+} // namespace
 
 std::string WorldSaveService::saves_root() {
 #ifdef _WIN32
@@ -305,23 +328,86 @@ bool WorldSaveService::load_furnaces(std::vector<SavedFurnace>& furnaces) {
     return true;
 }
 
-void WorldSaveService::save_entities(const std::vector<SavedEntity>& entities) {
+bool WorldSaveService::save_entities(const std::vector<SavedEntity>& entities, std::string& out_error) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::filesystem::create_directories(world_dir_);
-    std::ofstream f(world_dir_ + "/entities.dat", std::ios::binary | std::ios::trunc);
-    if (!f.is_open()) return;
-    constexpr uint32_t ENT_MAGIC = 0x32544E45u; // "ENT2"
-    const uint32_t count = static_cast<uint32_t>(entities.size());
-    f.write(reinterpret_cast<const char*>(&ENT_MAGIC), sizeof(ENT_MAGIC));
-    f.write(reinterpret_cast<const char*>(&count), sizeof(count));
-    for (const auto& e : entities) {
-        f.write(reinterpret_cast<const char*>(&e.type), sizeof(e.type));
-        f.write(reinterpret_cast<const char*>(&e.position), sizeof(e.position));
-        f.write(reinterpret_cast<const char*>(&e.yaw), sizeof(e.yaw));
-        f.write(reinterpret_cast<const char*>(&e.tint), sizeof(e.tint));
-        f.write(reinterpret_cast<const char*>(&e.item_id), sizeof(e.item_id));
-        f.write(reinterpret_cast<const char*>(&e.item_count), sizeof(e.item_count));
+    if (entities.size() > std::numeric_limits<uint32_t>::max()) {
+        out_error = "Too many entities to save";
+        return false;
     }
+    for (const auto& entity : entities) {
+        if (!valid_saved_entity(entity)) {
+            out_error = "Entity save contains invalid numeric data or an oversized behavior name";
+            return false;
+        }
+    }
+    std::error_code ec;
+    fs::create_directories(world_dir_, ec);
+    if (ec) {
+        out_error = "Could not create world save directory: " + ec.message();
+        return false;
+    }
+
+    const fs::path target = fs::path(world_dir_) / "entities.dat";
+    const fs::path temporary = fs::path(world_dir_) / "entities.dat.tmp";
+    {
+        std::ofstream f(temporary, std::ios::binary | std::ios::trunc);
+        if (!f.is_open()) {
+            out_error = "Could not open temporary entity save file: " + temporary.string();
+            return false;
+        }
+        constexpr uint32_t ENT_MAGIC = 0x36544E45u; // "ENT6"
+        const uint32_t count = static_cast<uint32_t>(entities.size());
+        f.write(reinterpret_cast<const char*>(&ENT_MAGIC), sizeof(ENT_MAGIC));
+        f.write(reinterpret_cast<const char*>(&count), sizeof(count));
+        for (const auto& e : entities) {
+            f.write(reinterpret_cast<const char*>(&e.type), sizeof(e.type));
+            f.write(reinterpret_cast<const char*>(&e.position), sizeof(e.position));
+            f.write(reinterpret_cast<const char*>(&e.yaw), sizeof(e.yaw));
+            f.write(reinterpret_cast<const char*>(&e.tint), sizeof(e.tint));
+            f.write(reinterpret_cast<const char*>(&e.item_id), sizeof(e.item_id));
+            f.write(reinterpret_cast<const char*>(&e.item_count), sizeof(e.item_count));
+            f.write(reinterpret_cast<const char*>(&e.health), sizeof(e.health));
+            f.write(reinterpret_cast<const char*>(&e.age_seconds), sizeof(e.age_seconds));
+            if (e.active_behavior_type.size() > std::numeric_limits<uint16_t>::max()) {
+                out_error = "Active behavior name is too long to save";
+                f.close();
+                fs::remove(temporary, ec);
+                return false;
+            }
+            const uint16_t behavior_length = static_cast<uint16_t>(e.active_behavior_type.size());
+            f.write(reinterpret_cast<const char*>(&behavior_length), sizeof(behavior_length));
+            f.write(e.active_behavior_type.data(), behavior_length);
+            f.write(reinterpret_cast<const char*>(&e.active_behavior_elapsed), sizeof(e.active_behavior_elapsed));
+            const uint8_t has_remembered_target = e.has_remembered_target ? 1 : 0;
+            f.write(reinterpret_cast<const char*>(&has_remembered_target), sizeof(has_remembered_target));
+            f.write(reinterpret_cast<const char*>(&e.remembered_target_position), sizeof(e.remembered_target_position));
+            f.write(reinterpret_cast<const char*>(&e.target_memory_remaining), sizeof(e.target_memory_remaining));
+        }
+        f.flush();
+        if (!f.good()) {
+            out_error = "Failed while writing temporary entity save file: " + temporary.string();
+            f.close();
+            fs::remove(temporary, ec);
+            return false;
+        }
+    }
+#ifdef _WIN32
+    if (!MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const DWORD error = GetLastError();
+        fs::remove(temporary, ec);
+        out_error = "Could not replace entity save file (Win32 error " + std::to_string(error) + ")";
+        return false;
+    }
+#else
+    fs::rename(temporary, target, ec);
+    if (ec) {
+        fs::remove(temporary);
+        out_error = "Could not replace entity save file: " + ec.message();
+        return false;
+    }
+#endif
+    out_error.clear();
+    return true;
 }
 
 bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
@@ -330,10 +416,12 @@ bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
     std::ifstream f(world_dir_ + "/entities.dat", std::ios::binary);
     if (!f.is_open()) return false;
     constexpr uint32_t ENT_MAGIC_V1 = 0x31544E45u, ENT_MAGIC_V2 = 0x32544E45u;
+    constexpr uint32_t ENT_MAGIC_V3 = 0x33544E45u, ENT_MAGIC_V4 = 0x34544E45u, ENT_MAGIC_V5 = 0x35544E45u;
+    constexpr uint32_t ENT_MAGIC_V6 = 0x36544E45u;
     uint32_t magic = 0, count = 0;
     f.read(reinterpret_cast<char*>(&magic), sizeof(magic));
     f.read(reinterpret_cast<char*>(&count), sizeof(count));
-    if (!f.good() || (magic != ENT_MAGIC_V1 && magic != ENT_MAGIC_V2)) return false;
+    if (!f.good() || (magic != ENT_MAGIC_V1 && magic != ENT_MAGIC_V2 && magic != ENT_MAGIC_V3 && magic != ENT_MAGIC_V4 && magic != ENT_MAGIC_V5 && magic != ENT_MAGIC_V6)) return false;
     out_entities.reserve(std::min<uint32_t>(count, 1024));
     for (uint32_t i = 0; i < count && f.good(); ++i) {
         SavedEntity e{};
@@ -341,11 +429,34 @@ bool WorldSaveService::load_entities(std::vector<SavedEntity>& out_entities) {
         f.read(reinterpret_cast<char*>(&e.position), sizeof(e.position));
         f.read(reinterpret_cast<char*>(&e.yaw), sizeof(e.yaw));
         f.read(reinterpret_cast<char*>(&e.tint), sizeof(e.tint));
-        if (magic == ENT_MAGIC_V2) {
+        if (magic == ENT_MAGIC_V2 || magic == ENT_MAGIC_V3 || magic == ENT_MAGIC_V4 || magic == ENT_MAGIC_V5 || magic == ENT_MAGIC_V6) {
             f.read(reinterpret_cast<char*>(&e.item_id), sizeof(e.item_id));
             f.read(reinterpret_cast<char*>(&e.item_count), sizeof(e.item_count));
         }
-        if (f.good()) out_entities.push_back(e);
+        if (magic == ENT_MAGIC_V3 || magic == ENT_MAGIC_V4 || magic == ENT_MAGIC_V5 || magic == ENT_MAGIC_V6) f.read(reinterpret_cast<char*>(&e.health), sizeof(e.health));
+        if (magic == ENT_MAGIC_V4 || magic == ENT_MAGIC_V5 || magic == ENT_MAGIC_V6) f.read(reinterpret_cast<char*>(&e.age_seconds), sizeof(e.age_seconds));
+        if (magic == ENT_MAGIC_V5 || magic == ENT_MAGIC_V6) {
+            uint16_t behavior_length = 0;
+            f.read(reinterpret_cast<char*>(&behavior_length), sizeof(behavior_length));
+            if (f.good()) {
+                e.active_behavior_type.resize(behavior_length);
+                f.read(e.active_behavior_type.data(), behavior_length);
+                f.read(reinterpret_cast<char*>(&e.active_behavior_elapsed), sizeof(e.active_behavior_elapsed));
+            }
+        }
+        if (magic == ENT_MAGIC_V6 && f.good()) {
+            uint8_t has_remembered_target = 0;
+            f.read(reinterpret_cast<char*>(&has_remembered_target), sizeof(has_remembered_target));
+            if (has_remembered_target > 1) f.setstate(std::ios::failbit);
+            e.has_remembered_target = has_remembered_target != 0;
+            f.read(reinterpret_cast<char*>(&e.remembered_target_position), sizeof(e.remembered_target_position));
+            f.read(reinterpret_cast<char*>(&e.target_memory_remaining), sizeof(e.target_memory_remaining));
+        }
+        if (!f.good() || !valid_saved_entity(e)) {
+            out_entities.clear();
+            return false;
+        }
+        out_entities.push_back(std::move(e));
     }
     return true;
 }

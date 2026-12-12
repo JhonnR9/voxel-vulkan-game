@@ -208,6 +208,8 @@ int main(int argc, char** argv) {
             bool got_mobs = false;
             bool got_chat = false;
             bool sent_actions = false;
+            bool sent_attack_result = false;
+            bool got_attack_result = false;
 
             for (int step = 0; step < 80; ++step) {
                 sim_t += 0.05;
@@ -242,8 +244,23 @@ int main(int argc, char** argv) {
                 for (const auto& cm : host.take_chat_messages()) {
                     if (cm.text == "hello lan") got_chat = true;
                 }
+                if (!sent_attack_result && !host.remote_players().empty()) {
+                    vox::NetAttackMobResult result{};
+                    result.killed = true;
+                    result.mob_type = static_cast<uint8_t>(vox::EntityModelType::PIG);
+                    result.experience = 14;
+                    result.msg = "Mob defeated";
+                    result.drops.push_back({vox::item_ids::apple, 2});
+                    host.send_attack_result(host.remote_players().front().id, result);
+                    sent_attack_result = true;
+                }
+                for (const auto& result : client.take_attack_results()) {
+                    got_attack_result = result.killed && result.mob_type == static_cast<uint8_t>(vox::EntityModelType::PIG) &&
+                        result.experience == 14 && result.msg == "Mob defeated" && result.drops.size() == 1 &&
+                        result.drops[0].item_id == vox::item_ids::apple && result.drops[0].count == 2;
+                }
                 if (welcomed && got_init_edit && host_got_client_edit && client_got_host_edit &&
-                    got_players && got_mobs && got_chat) {
+                    got_players && got_mobs && got_chat && got_attack_result) {
                     break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -259,7 +276,7 @@ int main(int argc, char** argv) {
             listener.stop();
 
             if (!welcomed || !got_init_edit || !host_got_client_edit || !client_got_host_edit ||
-                !got_players || !got_mobs || !got_chat || !clean_close) {
+                !got_players || !got_mobs || !got_chat || !got_attack_result || !clean_close) {
                 std::cerr << "FAIL: LAN session checks failed: welcomed=" << welcomed
                           << " init_edit=" << got_init_edit
                           << " host_got_edit=" << host_got_client_edit
@@ -267,10 +284,11 @@ int main(int argc, char** argv) {
                           << " players=" << got_players
                           << " mobs=" << got_mobs
                           << " chat=" << got_chat
+                          << " attack_result=" << got_attack_result
                           << " clean_close=" << clean_close << "\n";
                 return 1;
             }
-            std::cout << "[PASS] LAN TCP handshake, edits, players, mobs, chat & graceful close!\n";
+            std::cout << "[PASS] LAN TCP handshake, edits, players, mobs, chat, attack rewards & graceful close!\n";
         }
         return 0;
     }
@@ -624,6 +642,15 @@ int main(int argc, char** argv) {
     vox::load_item_registry(assets_dir);
     vox::load_recipe_registry(assets_dir);
     auto biome_reg = vox::BiomeRegistry::load(assets_dir + "/data/biome_registry.json");
+    vox::EntityManager entities;
+    std::vector<std::string> mob_warnings;
+    std::string mob_load_error;
+    if (!entities.load_mob_definitions(assets_dir, mob_warnings, mob_load_error)) {
+        std::cerr << "Failed to load mob definitions: " << mob_load_error << "\n";
+        SDL_Quit();
+        return 1;
+    }
+    for (const auto& warning : mob_warnings) std::cerr << "Mob definition warning: " << warning << "\n";
 
     if (headless_smoke) {
         auto tmp_save = std::make_shared<vox::WorldSaveService>("_smoke_test");
@@ -958,7 +985,6 @@ int main(int argc, char** argv) {
     world.set_render_distance(6, 2);
     world.start_world(4242, nullptr);
     float menu_angle = 0.0f;
-    vox::EntityManager entities;
     bool mobs_spawned = false;
     std::vector<ChestData> chest_data;
     std::vector<FurnaceData> furnace_data;
@@ -1350,7 +1376,9 @@ int main(int argc, char** argv) {
         save_chest_data();
         save_furnace_data();
         if (mobs_spawned) {
-            active_save->save_entities(entities.export_saved(player.position, 96.0f));
+            std::string entity_save_error;
+            if (!active_save->save_entities(entities.export_saved(player.position, 96.0f), entity_save_error))
+                std::cerr << "Failed to save world entities: " << entity_save_error << "\n";
         }
     };
 
@@ -1907,12 +1935,11 @@ int main(int argc, char** argv) {
                         if (ar.killed) {
                             if (ar.mob_type == uint8_t(vox::EntityModelType::PIG)) audio.play(vox::SoundEffect::MobPigDeath);
                             else audio.play(vox::SoundEffect::MobDeath);
-                            if (ar.drop1_id != 0 && ar.drop1_count > 0) inventory.add_item(ar.drop1_id, ar.drop1_count);
-                            if (ar.drop2_id != 0 && ar.drop2_count > 0) inventory.add_item(ar.drop2_id, ar.drop2_count);
+                            for (const auto& drop : ar.drops) inventory.add_item(drop.item_id, drop.count);
                             audio.play(vox::SoundEffect::ItemPickup, 0.85f);
                             if (!ar.msg.empty()) player.set_status(ar.msg, 2.5f);
                             if (!creative_mode) {
-                                player.gain_experience(3);
+                                player.gain_experience(ar.experience);
                                 ++active_world_info.stats_mobs_killed;
                             }
                         } else {
@@ -2014,13 +2041,14 @@ int main(int argc, char** argv) {
                             pinput.difficulty = difficulty;
                             if (pinput.break_block && (creative_mode || player.hp > 0)) {
                                 std::string kill_msg;
+                                uint16_t kill_experience = 0;
                                 float dmg = vox::weapon_attack_damage(inventory.selected_block_id());
-                                if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg)) {
+                                if (entities.attack_mob_ray(player.eye_position(), player.forward_dir(), 4.2f, dmg, inventory, audio, kill_msg, kill_experience)) {
                                     audio.play(vox::SoundEffect::Swing, 0.65f);
                                     if (!kill_msg.empty()) {
                                         player.set_status(kill_msg, 2.5f);
                                         if (!creative_mode) {
-                                            player.gain_experience(3);
+                                            player.gain_experience(kill_experience);
                                             ++active_world_info.stats_mobs_killed;
                                         }
                                     }
@@ -2034,10 +2062,9 @@ int main(int argc, char** argv) {
                                 }
                             }
                             if (pinput.place_block && !creative_mode &&
-                                entities.feed_animal_ray(player.eye_position(), player.forward_dir(), 4.2f, inventory)) {
+                                entities.feed_animal_ray(player.eye_position(), player.forward_dir(), 4.2f, inventory, audio)) {
                                 pinput.place_block = false;
                                 player.set_status("Animal is ready to breed");
-                                audio.play(vox::SoundEffect::Eat, 0.65f);
                             }
                             auto drop_world_item = [&](uint16_t id, int count, const vox::Vec3& pos) {
                                 entities.drop_item(id, count, pos);

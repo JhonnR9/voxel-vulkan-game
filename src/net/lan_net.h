@@ -13,7 +13,7 @@ namespace vox {
 
 constexpr uint16_t kLanDiscoveryPort = 44777;
 constexpr uint16_t kLanDefaultGamePort = 25565;
-constexpr uint16_t kLanProtocolVersion = 1;
+constexpr uint16_t kLanProtocolVersion = 3;
 
 std::string default_player_name();
 std::string get_local_lan_ip();
@@ -82,14 +82,17 @@ struct NetAttackMobReq {
     Vec3 ray_dir{0.0f, 0.0f, -1.0f};
 };
 
+struct NetMobDrop {
+    uint16_t item_id = 0;
+    uint16_t count = 0;
+};
+
 struct NetAttackMobResult {
     bool killed = false;
     uint8_t mob_type = 0;
+    uint16_t experience = 0;
     std::string msg;
-    uint16_t drop1_id = 0;
-    uint16_t drop1_count = 0;
-    uint16_t drop2_id = 0;
-    uint16_t drop2_count = 0;
+    std::vector<NetMobDrop> drops;
 };
 
 struct NetPlayerDamage {
