@@ -3,6 +3,16 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <system_error>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <commdlg.h>
+#endif
 
 namespace studio {
 
@@ -19,6 +29,29 @@ bool matches_query(const std::string& q_lower, uint16_t id, const std::string& a
     if (to_lower_str(a).find(q_lower) != std::string::npos) return true;
     if (!b.empty() && to_lower_str(b).find(q_lower) != std::string::npos) return true;
     return false;
+}
+
+std::string choose_png_file() {
+#ifdef _WIN32
+    wchar_t file_name[32768] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.lpstrFile = file_name;
+    ofn.lpstrTitle = L"Selecionar textura PNG";
+    ofn.nMaxFile = static_cast<DWORD>(sizeof(file_name) / sizeof(file_name[0]));
+    ofn.lpstrFilter = L"Imagens PNG (*.png)\0*.png\0Todos os arquivos (*.*)\0*.*\0";
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return {};
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, file_name, -1, nullptr, 0, nullptr, nullptr);
+    if (bytes <= 1) return {};
+    std::string result(static_cast<size_t>(bytes), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, file_name, -1, result.data(), bytes, nullptr, nullptr);
+    result.pop_back();
+    return result;
+#else
+    return {};
+#endif
 }
 
 } // namespace
@@ -338,6 +371,51 @@ void StudioPickers::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, Studi
         const auto& texs = is_block_tex_ ? data.available_block_textures() : data.available_item_textures();
         float cy = view.y + 12.0f - scroll_;
         int count = 0;
+        {
+            editor::Rect import_btn{view.x + 12.0f, cy, view.w - 38.0f, 32.0f};
+            if (ui.button("+ Importar PNG do computador...", import_btn, false,
+                          {0.16f, 0.48f, 0.34f, 0.98f}, 0.70f,
+                          "Copiar uma imagem PNG para a pasta de texturas do jogo")) {
+                const std::string source = choose_png_file();
+                if (!source.empty()) {
+                    namespace fs = std::filesystem;
+                    const fs::path source_path = fs::u8path(source);
+                    std::string selected_ext = source_path.extension().string();
+                    std::transform(selected_ext.begin(), selected_ext.end(), selected_ext.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (selected_ext != ".png") {
+                        ui.pop_clip();
+                        ui.end_frame();
+                        return;
+                    }
+                    const fs::path texture_dir = fs::path(data.assets_dir()) / "textures" /
+                                                 (is_block_tex_ ? "blocks" : "items");
+                    std::error_code ec;
+                    fs::create_directories(texture_dir, ec);
+                    fs::path destination = texture_dir / source_path.filename();
+                    if (!ec) {
+                        const std::string stem = source_path.stem().string();
+                        const std::string ext = source_path.extension().string();
+                        for (int suffix = 1; fs::exists(destination, ec) && !ec; ++suffix)
+                            destination = texture_dir / (stem + "_" + std::to_string(suffix) + ext);
+                        fs::copy_file(source_path, destination, fs::copy_options::none, ec);
+                    }
+                    if (!ec) {
+                        data.refresh_texture_lists(data.assets_dir());
+                        const std::string relative = "assets/textures/" +
+                            std::string(is_block_tex_ ? "blocks/" : "items/") + destination.filename().string();
+                        auto cb = std::move(on_select_str_);
+                        close();
+                        if (cb) cb(relative);
+                        ui.pop_clip();
+                        ui.end_frame();
+                        return;
+                    }
+                }
+            }
+            cy += 38.0f;
+            ++count;
+        }
         {
             editor::Rect clr{view.x + 12.0f, cy, view.w - 38.0f, 30.0f};
             if (ui.button("[Limpar textura]", clr, current_str_.empty(), {0.52f, 0.30f, 0.22f, 0.96f}, 0.70f)) {

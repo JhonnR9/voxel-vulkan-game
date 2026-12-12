@@ -1,4 +1,5 @@
 #include "studio_items_editor.h"
+#include "game/items.h"
 
 #include <algorithm>
 #include <cctype>
@@ -53,6 +54,13 @@ void ItemsEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, St
             ni.name = "custom_item_" + std::to_string(ni.id);
             ni.display_name = "Custom Item " + std::to_string(ni.id);
             ni.type = cat_filter_.empty() ? "material" : cat_filter_;
+            if (ni.type == "food") {
+                ni.food_points = 4;
+                ni.saturation_restore = 2.4f;
+            } else if (ni.type == "tool" || ni.type == "weapon" || ni.type == "armor") {
+                ni.max_stack = 1;
+                ni.max_durability = 60;
+            }
             items.push_back(ni);
             selected_idx_ = items.size() - 1;
             data.dirty_items = true;
@@ -93,7 +101,7 @@ void ItemsEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, St
     }
 
     // Search field & category filter button
-    ui.text_field("items_search", "Buscar", search_, lx, ly, lw, "Pesquisar por ID ou nome do item");
+    ui.text_field("items_search", "Buscar", search_, lx, ly, lw, "Pesquisar por ID ou nome do item", true);
     {
         const std::string cat_lbl = cat_filter_.empty() ? "Filtro: Todas categorias" : ("Filtro: " + cat_filter_);
         if (ui.button(cat_lbl, {lx, ly, lw, 26.0f}, !cat_filter_.empty(), {0.20f, 0.44f, 0.72f, 0.95f}, 0.66f,
@@ -204,7 +212,7 @@ void ItemsEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, St
         dy += 34.0f;
     }
     mod |= ui.text_field("item_name", "Nome Interno", cur.name, dx, dy, dw, "Identificador usado nos JSONs (ex: iron_ingot)");
-    mod |= ui.text_field("item_disp", "Nome Exibicao", cur.display_name, dx, dy, dw, "Nome mostrado ao jogador");
+    mod |= ui.text_field("item_disp", "Nome Exibicao", cur.display_name, dx, dy, dw, "Nome mostrado ao jogador", true);
 
     // Clickable Category button (opens Category Picker + Creator)
     {
@@ -216,6 +224,15 @@ void ItemsEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, St
             pickers.open_category_picker("Selecionar ou Criar Categoria", false, cur.type,
                                          [&cur, &data, toast](const std::string& chosen) {
                                              cur.type = chosen;
+                                             if (chosen == "food" && cur.food_points <= 0) {
+                                                 cur.food_points = 4;
+                                                 cur.saturation_restore = 2.4f;
+                                             }
+                                             if (chosen == "tool" && cur.max_stack > 1) cur.max_stack = 1;
+                                             if (chosen == "armor") {
+                                                 cur.max_stack = 1;
+                                                 if (cur.max_durability <= 0) cur.max_durability = 165;
+                                             }
                                              data.dirty_items = true;
                                              toast("Categoria alterada para '" + chosen + "'", {0.20f, 0.52f, 0.82f, 0.96f});
                                          });
@@ -260,42 +277,90 @@ void ItemsEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, St
         if (ui.button(tlbl, {dx + dw - bw, dy, bw, 28.0f}, false, {0.22f, 0.36f, 0.56f, 0.96f}, 0.64f,
                       "Selecionar textura PNG de assets/textures/items")) {
             pickers.open_texture_picker("Selecionar Textura do Item", false, cur.texture,
-                                        [&cur, &data](const std::string& p) {
+                                        [&cur, &data, &renderer](const std::string& p) {
                                             cur.texture = p;
                                             data.dirty_items = true;
+                                            vox::ItemDef runtime_item;
+                                            runtime_item.id = cur.id;
+                                            runtime_item.name = cur.name;
+                                            runtime_item.display_name = cur.display_name;
+                                            runtime_item.texture_path = p;
+                                            runtime_item.max_stack = cur.max_stack;
+                                            runtime_item.category = cur.type == "food" ? vox::ItemCategory::FOOD :
+                                                cur.type == "tool" ? vox::ItemCategory::TOOL :
+                                                cur.type == "weapon" ? vox::ItemCategory::WEAPON :
+                                                cur.type == "armor" ? vox::ItemCategory::ARMOR :
+                                                cur.type == "block" ? vox::ItemCategory::BLOCK : vox::ItemCategory::MATERIAL;
+                                            runtime_item.tool_type = cur.tool_type == "pickaxe" ? vox::ToolType::PICKAXE :
+                                                cur.tool_type == "axe" ? vox::ToolType::AXE :
+                                                cur.tool_type == "shovel" ? vox::ToolType::SHOVEL :
+                                                cur.tool_type == "sword" ? vox::ToolType::SWORD : vox::ToolType::NONE;
+                                            runtime_item.tool_tier = cur.tool_tier == "wood" ? vox::ToolTier::WOOD :
+                                                cur.tool_tier == "stone" ? vox::ToolTier::STONE :
+                                                cur.tool_tier == "iron" ? vox::ToolTier::IRON :
+                                                cur.tool_tier == "diamond" ? vox::ToolTier::DIAMOND : vox::ToolTier::NONE;
+                                            runtime_item.mining_speed = cur.mining_speed;
+                                            runtime_item.attack_damage = cur.attack_damage;
+                                            runtime_item.max_durability = cur.max_durability;
+                                            runtime_item.food_points = cur.food_points;
+                                            runtime_item.armor_slot = cur.armor_slot;
+                                            runtime_item.armor_points = cur.armor_points;
+                                            runtime_item.saturation_restore = cur.saturation_restore;
+                                            runtime_item.block_id = cur.has_block_id ? cur.block_id : 0;
+                                            vox::upsert_item_def(runtime_item);
+                                            const auto runtime_registry = data.build_runtime_block_registry(data.assets_dir());
+                                            renderer.reload_block_icons(data.assets_dir(), runtime_registry);
                                         });
         }
         dy += 36.0f;
     }
 
-    ui.section_header("EMPILHAMENTO, FERRAMENTAS & COMBATE", dx, dy, dw);
-    mod |= ui.slider_int("item_stack", "Max Stack", cur.max_stack, 1, 64, dx, dy, dw, "Quantidade maxima por slot");
+    ui.section_header("PROPRIEDADES DO ITEM", dx, dy, dw);
+    mod |= ui.slider_int("item_stack", "Max Stack", cur.max_stack, 1, 64, dx, dy, dw,
+                         "Quantidade maxima por slot");
 
-    {
-        static const std::vector<std::string> tool_types = {"none", "pickaxe", "axe", "shovel", "sword"};
-        int tt = find_option_idx(tool_types, cur.tool_type);
-        if (ui.enum_row("Tipo Ferramenta", tt, tool_types, dx, dy, dw, "Tipo de ferramenta")) {
-            cur.tool_type = tool_types[size_t(tt)];
+    if (cur.type == "tool" || cur.type == "weapon") {
+        if (cur.type == "tool") {
+            {
+                static const std::vector<std::string> tool_types = {"none", "pickaxe", "axe", "shovel"};
+                int tt = find_option_idx(tool_types, cur.tool_type);
+                if (ui.enum_row("Tipo Ferramenta", tt, tool_types, dx, dy, dw, "Tipo de ferramenta")) {
+                    cur.tool_type = tool_types[size_t(tt)];
+                    mod = true;
+                }
+            }
+            {
+                static const std::vector<std::string> tool_tiers = {"none", "wood", "stone", "iron", "diamond"};
+                int tr = find_option_idx(tool_tiers, cur.tool_tier);
+                if (ui.enum_row("Tier Ferramenta", tr, tool_tiers, dx, dy, dw, "Material / nivel da ferramenta")) {
+                    cur.tool_tier = tool_tiers[size_t(tr)];
+                    mod = true;
+                }
+            }
+            mod |= ui.slider_float("item_mspeed", "Mining Speed", cur.mining_speed, 0.0f, 20.0f, 0.5f, 1, dx, dy, dw);
+        }
+        mod |= ui.slider_float("item_dmg", "Attack Damage", cur.attack_damage, 0.0f, 25.0f, 0.5f, 1, dx, dy, dw);
+        mod |= ui.slider_int("item_dur", "Max Durability", cur.max_durability, 0, 2500, dx, dy, dw);
+    }
+
+    if (cur.type == "food") {
+        if (cur.food_points <= 0) {
+            cur.food_points = 4;
+            if (cur.saturation_restore <= 0.0f) cur.saturation_restore = 2.4f;
             mod = true;
         }
+        ui.section_header("ALIMENTO", dx, dy, dw);
+        mod |= ui.slider_int("item_food", "Food Points", cur.food_points, 1, 20, dx, dy, dw,
+                             "Pontos de fome restaurados ao consumir");
+        mod |= ui.slider_float("item_sat", "Saturation", cur.saturation_restore, 0.0f, 20.0f, 0.2f, 1, dx, dy, dw);
     }
-    {
-        static const std::vector<std::string> tool_tiers = {"none", "wood", "stone", "iron", "diamond"};
-        int tr = find_option_idx(tool_tiers, cur.tool_tier);
-        if (ui.enum_row("Tier Ferramenta", tr, tool_tiers, dx, dy, dw, "Material / nivel da ferramenta")) {
-            cur.tool_tier = tool_tiers[size_t(tr)];
-            mod = true;
-        }
-    }
-    mod |= ui.slider_float("item_mspeed", "Mining Speed", cur.mining_speed, 0.0f, 20.0f, 0.5f, 1, dx, dy, dw);
-    mod |= ui.slider_float("item_dmg", "Attack Damage", cur.attack_damage, 0.0f, 25.0f, 0.5f, 1, dx, dy, dw);
-    mod |= ui.slider_int("item_dur", "Max Durability", cur.max_durability, 0, 2500, dx, dy, dw);
 
-    ui.section_header("ALIMENTO & ARMADURA", dx, dy, dw);
-    mod |= ui.slider_int("item_food", "Food Points", cur.food_points, 0, 20, dx, dy, dw);
-    mod |= ui.slider_float("item_sat", "Saturation", cur.saturation_restore, 0.0f, 20.0f, 0.2f, 1, dx, dy, dw);
-    mod |= ui.slider_int("item_aslot", "Armor Slot (-1/0..3)", cur.armor_slot, -1, 3, dx, dy, dw);
-    mod |= ui.slider_int("item_apts", "Armor Points", cur.armor_points, 0, 20, dx, dy, dw);
+    if (cur.type == "armor") {
+        ui.section_header("ARMADURA", dx, dy, dw);
+        mod |= ui.slider_int("item_aslot", "Armor Slot (0..3)", cur.armor_slot, 0, 3, dx, dy, dw);
+        mod |= ui.slider_int("item_apts", "Armor Points", cur.armor_points, 0, 20, dx, dy, dw);
+        mod |= ui.slider_int("item_dur", "Max Durability", cur.max_durability, 0, 2500, dx, dy, dw);
+    }
 
     if (mod) data.dirty_items = true;
 

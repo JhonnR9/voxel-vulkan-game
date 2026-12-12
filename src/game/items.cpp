@@ -120,11 +120,45 @@ bool load_item_registry(const std::string& assets_dir) {
         if (!d.name.empty()) loaded.push_back(std::move(d));
     }
     std::sort(loaded.begin(), loaded.end(), [](const ItemDef& a, const ItemDef& b) { return a.id < b.id; });
-    for (size_t i = 1; i < loaded.size(); ++i) if (loaded[i - 1].id == loaded[i].id) { std::cerr << "Warning: duplicate item ID; using built-in defaults\n"; return false; }
-    for (uint16_t id = ITEM_ID_BASE; id < ITEM_ID_BASE + item_ids::COUNT; ++id)
-        if (std::none_of(loaded.begin(), loaded.end(), [id](const ItemDef& d) { return d.id == id; })) { std::cerr << "Warning: items.json is missing a built-in item ID; using built-in defaults\n"; return false; }
+    for (size_t i = 1; i < loaded.size(); ++i) {
+        if (loaded[i - 1].id == loaded[i].id) {
+            std::cerr << "Warning: duplicate item ID in items.json; keeping previous registry\n";
+            return false;
+        }
+    }
+
+    // A missing built-in must not discard all custom definitions (especially food).
+    static const std::vector<ItemDef> builtin_defaults = item_storage();
+    for (const auto& builtin : builtin_defaults) {
+        if (builtin.id < ITEM_ID_BASE || builtin.id >= ITEM_ID_BASE + item_ids::COUNT) continue;
+        const bool present = std::any_of(loaded.begin(), loaded.end(), [&builtin](const ItemDef& d) {
+            return d.id == builtin.id;
+        });
+        if (!present) loaded.push_back(builtin);
+    }
+    std::sort(loaded.begin(), loaded.end(), [](const ItemDef& a, const ItemDef& b) { return a.id < b.id; });
     item_storage() = std::move(loaded);
     return true;
+}
+
+bool update_item_texture(uint16_t id, const std::string& texture_path) {
+    auto& items = item_storage();
+    auto it = std::find_if(items.begin(), items.end(), [id](const ItemDef& item) { return item.id == id; });
+    if (it == items.end()) return false;
+    it->texture_path = texture_path;
+    it->icon.clear();
+    return true;
+}
+
+void upsert_item_def(const ItemDef& item) {
+    if (item.id < ITEM_ID_BASE || item.id > 4095 || item.name.empty()) return;
+    auto& items = item_storage();
+    auto it = std::find_if(items.begin(), items.end(), [&item](const ItemDef& current) {
+        return current.id == item.id;
+    });
+    if (it == items.end()) items.push_back(item);
+    else *it = item;
+    std::sort(items.begin(), items.end(), [](const ItemDef& a, const ItemDef& b) { return a.id < b.id; });
 }
 
 uint16_t block_item_id(uint16_t block_id) {

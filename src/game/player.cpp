@@ -381,7 +381,8 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
         if (eating_timer_ <= 0.0f) {
             const uint16_t eaten_id = eating_item_id_;
             eating_item_id_ = 0;
-            if (is_item_id(eaten_id) && get_item_def(eaten_id).category == ItemCategory::FOOD && hunger < 20.0f) {
+            if (is_item_id(eaten_id) && get_item_def(eaten_id).category == ItemCategory::FOOD &&
+                get_item_def(eaten_id).food_points > 0 && hunger < 20.0f) {
                 const auto& food = get_item_def(eaten_id);
                 hunger = std::min(20.0f, hunger + float(food.food_points));
                 saturation = std::min(hunger, saturation + food.saturation_restore);
@@ -393,6 +394,9 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
                 }
                 inv.consume_selected_one();
                 audio.play(SoundEffect::Eat);
+            } else if (is_item_id(eaten_id) && get_item_def(eaten_id).category == ItemCategory::FOOD &&
+                       get_item_def(eaten_id).food_points <= 0) {
+                set_status("This food has no Food Points configured");
             } else {
                 set_status("You are already full");
             }
@@ -585,10 +589,15 @@ void Player::update(float dt, const PlayerInput& input, WorldManager& world, Inv
             }
         }
         if (is_item_id(sel) && get_item_def(sel).category == ItemCategory::FOOD) {
-            if (eating_timer_ <= 0.0f) {
+            const auto& food = get_item_def(sel);
+            if (food.food_points <= 0) {
+                set_status("Food Points must be greater than zero");
+            } else if (hunger >= 20.0f) {
+                set_status("You are already full");
+            } else if (eating_timer_ <= 0.0f) {
                 eating_item_id_ = sel;
                 eating_timer_ = 1.6f;
-                set_status("Eating " + get_item_def(sel).display_name, 1.7f);
+                set_status("Eating " + food.display_name, 1.7f);
             }
             return;
         }

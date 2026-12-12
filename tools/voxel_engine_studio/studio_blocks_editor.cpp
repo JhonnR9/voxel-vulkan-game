@@ -115,7 +115,7 @@ void BlocksEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, S
         ly += 34.0f;
     }
 
-    ui.text_field("blocks_search", "Buscar", search_, lx, ly, lw, "Pesquisar por ID ou nome do bloco");
+    ui.text_field("blocks_search", "Buscar", search_, lx, ly, lw, "Pesquisar por ID ou nome do bloco", true);
     {
         const std::string cat_lbl = cat_filter_.empty() ? "Filtro: Todas categorias" : ("Filtro: " + cat_filter_);
         if (ui.button(cat_lbl, {lx, ly, lw, 26.0f}, !cat_filter_.empty(), {0.20f, 0.44f, 0.72f, 0.95f}, 0.66f,
@@ -238,7 +238,7 @@ void BlocksEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, S
         dy += 34.0f;
     }
     mod |= ui.text_field("blk_name", "Nome Interno", cur.name, dx, dy, dw);
-    mod |= ui.text_field("blk_disp", "Nome Exibicao", cur.display_name, dx, dy, dw);
+    mod |= ui.text_field("blk_disp", "Nome Exibicao", cur.display_name, dx, dy, dw, "", true);
 
     {
         renderer.draw_text(dx, dy + 6.0f, "Categoria", {0.82f, 0.88f, 0.96f, 1.0f}, 0.72f);

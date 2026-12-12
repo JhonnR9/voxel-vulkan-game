@@ -130,6 +130,8 @@ uint16_t item_placed_block(uint16_t item_id);
 
 const std::vector<ItemDef>& all_items();
 bool load_item_registry(const std::string& assets_dir);
+bool update_item_texture(uint16_t id, const std::string& texture_path);
+void upsert_item_def(const ItemDef& item);
 inline bool is_item_id(uint16_t id) {
     if (id >= ITEM_ID_BASE && id < ITEM_ID_BASE + item_ids::COUNT) return true;
     const auto& items = all_items();

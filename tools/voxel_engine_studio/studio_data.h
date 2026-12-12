@@ -120,6 +120,7 @@ public:
     std::shared_ptr<const vox::BlockRegistry> build_runtime_block_registry(const std::string& assets_dir) const;
 
     const StudioPaths& paths() const { return paths_; }
+    const std::string& assets_dir() const { return assets_dir_; }
     std::vector<StudioItem>& items() { return items_; }
     const std::vector<StudioItem>& items() const { return items_; }
     std::vector<StudioRecipe>& recipes() { return recipes_; }

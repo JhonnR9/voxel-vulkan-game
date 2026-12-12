@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -232,7 +233,10 @@ void StudioDataStore::refresh_texture_lists(const std::string& assets_dir) {
         if (!fs::exists(dir, ec)) return;
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
             if (!entry.is_regular_file()) continue;
-            if (entry.path().extension() == ".png") {
+            std::string ext = entry.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (ext == ".png") {
                 out.push_back(prefix + entry.path().filename().string());
             }
         }

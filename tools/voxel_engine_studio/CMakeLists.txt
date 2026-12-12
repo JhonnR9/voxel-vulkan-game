@@ -48,3 +48,7 @@ if(WIN32)
             VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:voxel_engine_studio>"
     )
 endif()
+
+if(WIN32)
+    target_link_libraries(voxel_engine_studio PRIVATE comdlg32)
+endif()

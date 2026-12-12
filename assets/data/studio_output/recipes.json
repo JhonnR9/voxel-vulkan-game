@@ -2606,6 +2606,25 @@
       "output_count": 1,
       "output_item_id": 284,
       "requires_crafting_table": false
+    },
+    {
+      "ingredients": [
+        {
+          "count": 1,
+          "item_id": 1026,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "count": 1,
+          "item_id": 1026,
+          "x": 1,
+          "y": 0
+        }
+      ],
+      "output_count": 1,
+      "output_item_id": 1090,
+      "requires_crafting_table": false
     }
   ]
 }

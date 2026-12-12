@@ -104,7 +104,7 @@ public:
                    const std::string& hint = "");
 
     bool text_field(const std::string& id, const std::string& label, std::string& value,
-                    float x, float& y, float w, const std::string& hint = "");
+                    float x, float& y, float w, const std::string& hint = "", bool allow_spaces = false);
 
     bool enum_row(const std::string& label, int& selected,
                   const std::vector<std::string>& options, float x, float& y, float w,

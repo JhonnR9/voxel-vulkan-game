@@ -112,7 +112,7 @@ void RecipesEditorPanel::draw(vox::Renderer& renderer, editor::ImmediateUI& ui, 
         ly += 34.0f;
     }
 
-    ui.text_field("recipes_search", "Buscar", search_, lx, ly, lw, "Pesquisar por nome ou ID do item resultante");
+    ui.text_field("recipes_search", "Buscar", search_, lx, ly, lw, "Pesquisar por nome ou ID do item resultante", true);
 
     // Station filter tabs
     {

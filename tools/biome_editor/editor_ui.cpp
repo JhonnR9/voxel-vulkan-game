@@ -614,8 +614,14 @@ bool ImmediateUI::int_field(const std::string& id, const std::string& label, int
                 if (text_buffer_.size() < 12) text_buffer_.push_back(c);
             }
         }
-        if (input_.key_backspace && !text_buffer_.empty()) {
-            text_buffer_.pop_back();
+        try {
+            if (!text_buffer_.empty()) {
+                value = std::stoi(text_buffer_);
+            }
+        } catch (const std::invalid_argument&) {
+            // Mantém o último valor válido enquanto o usuário digita.
+        } catch (const std::out_of_range&) {
+            // Ignora valores fora do limite do tipo.
         }
         if (input_.key_enter) {
             try {
@@ -660,7 +666,7 @@ bool ImmediateUI::int_field(const std::string& id, const std::string& label, int
 }
 
 bool ImmediateUI::text_field(const std::string& id, const std::string& label, std::string& value,
-                             float x, float& y, float w, const std::string& hint) {
+                             float x, float& y, float w, const std::string& hint, bool allow_spaces) {
     const float h = 26.0f;
     const float lbl_w = 88.0f;
     Rect box{x + lbl_w, y, std::max(60.0f, w - lbl_w), h};
@@ -674,7 +680,7 @@ bool ImmediateUI::text_field(const std::string& id, const std::string& label, st
             active_text_id_ = id;
             text_buffer_ = value;
         } else if (active_text_id_ == id) {
-            if (!text_buffer_.empty() && text_buffer_ != value) {
+            if (text_buffer_ != value) {
                 value = text_buffer_;
                 changed = true;
             }
@@ -685,17 +691,29 @@ bool ImmediateUI::text_field(const std::string& id, const std::string& label, st
     const bool editing = (active_text_id_ == id);
     if (editing) {
         for (char c : input_.typed_text) {
-            char out = (c == ' ') ? '_' : c;
+            char out = c;
+            if (out == ' ' && !allow_spaces) out = '_';
             if ((out >= 'a' && out <= 'z') || (out >= 'A' && out <= 'Z') ||
-                (out >= '0' && out <= '9') || out == '_' || out == '-') {
-                if (text_buffer_.size() < 40) text_buffer_.push_back(out);
+                (out >= '0' && out <= '9') || out == '_' || out == '-' ||
+                (allow_spaces && out == ' ')) {
+                if (text_buffer_.size() < 80) {
+                    text_buffer_.push_back(out);
+                    if (text_buffer_ != value) {
+                        value = text_buffer_;
+                        changed = true;
+                    }
+                }
             }
         }
         if (input_.key_backspace && !text_buffer_.empty()) {
             text_buffer_.pop_back();
+            if (text_buffer_ != value) {
+                value = text_buffer_;
+                changed = true;
+            }
         }
         if (input_.key_enter) {
-            if (!text_buffer_.empty() && text_buffer_ != value) {
+            if (text_buffer_ != value) {
                 value = text_buffer_;
                 changed = true;
             }

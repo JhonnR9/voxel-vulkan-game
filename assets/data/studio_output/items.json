@@ -6,17 +6,17 @@
       "attack_damage": 0.0,
       "block_id": null,
       "display_name": "Stick",
-      "food_points": 0,
+      "food_points": 4,
       "id": 256,
       "max_durability": 0,
       "max_stack": 64,
       "mining_speed": 0.0,
       "name": "stick",
-      "saturation_restore": 0.0,
+      "saturation_restore": 2.4000000953674316,
       "texture": "assets/textures/items/stick.png",
       "tool_tier": "none",
       "tool_type": "none",
-      "type": "material"
+      "type": "food"
     },
     {
       "armor_points": 0,
@@ -258,17 +258,17 @@
       "attack_damage": 0.0,
       "block_id": null,
       "display_name": "Arrow",
-      "food_points": 0,
+      "food_points": 4,
       "id": 270,
       "max_durability": 0,
-      "max_stack": 64,
+      "max_stack": 1,
       "mining_speed": 0.0,
       "name": "arrow",
-      "saturation_restore": 0.0,
-      "texture": "assets/textures/items/arrow.png",
+      "saturation_restore": 2.4000000953674316,
+      "texture": "assets/textures/items/images (1).png",
       "tool_tier": "none",
       "tool_type": "none",
-      "type": "material"
+      "type": "tool"
     },
     {
       "armor_points": 0,
@@ -2249,6 +2249,24 @@
       "tool_tier": "none",
       "tool_type": "none",
       "type": "block"
+    },
+    {
+      "armor_points": 0,
+      "armor_slot": -1,
+      "attack_damage": 0.0,
+      "block_id": null,
+      "display_name": "aura_block",
+      "food_points": 1,
+      "id": 1090,
+      "max_durability": 242,
+      "max_stack": 8,
+      "mining_speed": 0.0,
+      "name": "aura_block",
+      "saturation_restore": 1.0,
+      "texture": "assets/textures/items/arrow.png",
+      "tool_tier": "diamond",
+      "tool_type": "none",
+      "type": "tool"
     }
   ]
 }
