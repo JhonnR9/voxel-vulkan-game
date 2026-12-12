@@ -25,6 +25,10 @@ WorldManager::~WorldManager() {
     stop_world();
 }
 
+void WorldManager::set_biome_registry(std::shared_ptr<const BiomeRegistry> biome_reg) {
+    biome_reg_ = std::move(biome_reg);
+}
+
 void WorldManager::start_world(int32_t seed, std::shared_ptr<WorldSaveService> save_service) {
     stop_world();
     save_service_ = std::move(save_service);
@@ -66,8 +70,8 @@ void WorldManager::stop_world() {
 }
 
 void WorldManager::set_render_distance(int horizontal, int vertical) {
-    horiz_range_ = std::clamp(horizontal, 4, 30);
-    vert_range_ = std::clamp(vertical, 2, 6);
+    horiz_range_ = std::clamp(horizontal, 2, 30);
+    vert_range_ = std::clamp(vertical, 1, 6);
     last_focus_chunk_ = {INT32_MAX, INT32_MAX, INT32_MAX};
     gen_scan_needed_ = true;
     mesh_scan_needed_ = true;
@@ -561,8 +565,8 @@ int32_t WorldManager::find_spawn_y(int32_t wx, int32_t wz) const {
 }
 
 std::string WorldManager::biome_name_at(int32_t wx, int32_t wz) const {
-    auto col = generator_.sample_column(wx, wz);
-    return col.definition ? col.definition->name : "unknown";
+    auto info = generator_.query_biome(wx, wz);
+    return info.definition ? info.definition->name : "unknown";
 }
 
 RaycastHit WorldManager::raycast(const Vec3& origin, const Vec3& dir, float max_dist) const {

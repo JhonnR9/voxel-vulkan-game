@@ -51,7 +51,6 @@ void main() {
     vec2 curr_ndc = v_curr_clip.xy / v_curr_clip.w;
     vec2 prev_ndc = v_prev_clip.xy / v_prev_clip.w;
     vec2 motion = prev_ndc - curr_ndc;
-    if (ubo.rt_params.z > 1.5) motion += ubo.jitter_params.xy;
     out_motion = motion * 0.5;
 
     float dist = length(v_world_pos - ubo.camera_pos.xyz);

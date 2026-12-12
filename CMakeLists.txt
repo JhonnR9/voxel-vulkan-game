@@ -128,16 +128,99 @@ set(FSR4_LIB_SRC
 )
 
 # ============================================================
-# GAME SOURCES
+# ENGINE LIBRARY & GAME EXECUTABLE
 # ============================================================
 
-file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
 )
+list(REMOVE_ITEM ENGINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 
-add_executable(vulkan_voxel_game ${GAME_SOURCES})
+add_library(vox_engine STATIC ${ENGINE_SOURCES})
+add_dependencies(vox_engine compile_shaders)
 
+target_include_directories(vox_engine PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fsr4/include"
+        ${Vulkan_INCLUDE_DIRS}
+        ${PNG_INCLUDE_DIRS}
+)
+
+target_compile_definitions(vox_engine PUBLIC
+        GLM_FORCE_RADIANS
+        GLM_FORCE_DEPTH_ZERO_TO_ONE
+        GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        GAME_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
+        GAME_FSR4_LIB="${FSR4_LIB_SRC}"
+)
+
+if(WIN32)
+    if(NOT EXISTS "${STREAMLINE_ROOT}/include/sl.h")
+        message(FATAL_ERROR
+                "Streamline SDK headers not found: ${STREAMLINE_ROOT}/include/sl.h"
+        )
+    endif()
+
+    target_include_directories(vox_engine PUBLIC
+            "${STREAMLINE_ROOT}/include"
+    )
+
+    target_compile_definitions(vox_engine PUBLIC
+            GAME_HAS_STREAMLINE_DLSS
+    )
+endif()
+
+if(MSVC)
+    target_compile_options(vox_engine PUBLIC
+            /W3
+            /permissive-
+            /EHsc
+            /utf-8
+    )
+
+    target_compile_definitions(vox_engine PUBLIC
+            _CRT_SECURE_NO_WARNINGS
+            NOMINMAX
+            WIN32_LEAN_AND_MEAN
+    )
+else()
+    target_compile_options(vox_engine PUBLIC
+            -Wall
+            -Wextra
+            -Wno-unused-parameter
+            -Wno-missing-field-initializers
+            -O2
+    )
+endif()
+
+target_link_libraries(vox_engine PUBLIC
+        Vulkan::Vulkan
+        ${SDL3_TARGET}
+        ${SDL3_TTF_TARGET}
+        PNG::PNG
+        Threads::Threads
+        ${CMAKE_DL_LIBS}
+)
+
+if(WIN32)
+    target_link_libraries(vox_engine PUBLIC ws2_32)
+endif()
+
+if(TARGET glm::glm)
+    target_link_libraries(vox_engine PUBLIC
+            glm::glm
+    )
+endif()
+
+if(TARGET nlohmann_json::nlohmann_json)
+    target_link_libraries(vox_engine PUBLIC
+            nlohmann_json::nlohmann_json
+    )
+endif()
+
+add_executable(vulkan_voxel_game "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+target_link_libraries(vulkan_voxel_game PRIVATE vox_engine)
 add_dependencies(vulkan_voxel_game compile_shaders)
 
 # ============================================================
@@ -159,43 +242,10 @@ add_custom_command(TARGET vulkan_voxel_game POST_BUILD
 )
 
 # ============================================================
-# INCLUDE DIRECTORIES
-# ============================================================
-
-target_include_directories(vulkan_voxel_game PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fsr4/include"
-        ${Vulkan_INCLUDE_DIRS}
-        ${PNG_INCLUDE_DIRS}
-)
-
-target_compile_definitions(vulkan_voxel_game PRIVATE
-        GLM_FORCE_RADIANS
-        GLM_FORCE_DEPTH_ZERO_TO_ONE
-        GAME_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
-        GAME_SHADERS_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
-        GAME_FSR4_LIB="${FSR4_LIB_SRC}"
-)
-
-# ============================================================
-# STREAMLINE INTEGRATION - WINDOWS ONLY
+# STREAMLINE RUNTIME COPY - WINDOWS ONLY
 # ============================================================
 
 if(WIN32)
-
-    if(NOT EXISTS "${STREAMLINE_ROOT}/include/sl.h")
-        message(FATAL_ERROR
-                "Streamline SDK headers not found: ${STREAMLINE_ROOT}/include/sl.h"
-        )
-    endif()
-
-    target_include_directories(vulkan_voxel_game PRIVATE
-            "${STREAMLINE_ROOT}/include"
-    )
-
-    target_compile_definitions(vulkan_voxel_game PRIVATE
-            GAME_HAS_STREAMLINE_DLSS
-    )
 
     # Detect architecture
     if(CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]64"
@@ -275,64 +325,10 @@ if(WIN32)
 endif()
 
 # ============================================================
-# COMPILER OPTIONS
+# TOOLS (SEPARATE CMAKE MODULES)
 # ============================================================
 
-if(MSVC)
-
-    target_compile_options(vulkan_voxel_game PRIVATE
-            /W3
-            /permissive-
-            /EHsc
-            /utf-8
-    )
-
-    target_compile_definitions(vulkan_voxel_game PRIVATE
-            _CRT_SECURE_NO_WARNINGS
-            NOMINMAX
-            WIN32_LEAN_AND_MEAN
-    )
-
-else()
-
-    target_compile_options(vulkan_voxel_game PRIVATE
-            -Wall
-            -Wextra
-            -Wno-unused-parameter
-            -Wno-missing-field-initializers
-            -O2
-    )
-
-endif()
-
-# ============================================================
-# LINK LIBRARIES
-# ============================================================
-
-target_link_libraries(vulkan_voxel_game PRIVATE
-        Vulkan::Vulkan
-        ${SDL3_TARGET}
-        ${SDL3_TTF_TARGET}
-        PNG::PNG
-        Threads::Threads
-        ${CMAKE_DL_LIBS}
-)
-
-if(WIN32)
-    target_link_libraries(vulkan_voxel_game PRIVATE ws2_32)
-endif()
-
-if(TARGET glm::glm)
-    target_link_libraries(vulkan_voxel_game PRIVATE
-            glm::glm
-    )
-endif()
-
-if(TARGET nlohmann_json::nlohmann_json)
-    target_link_libraries(vulkan_voxel_game PRIVATE
-            nlohmann_json::nlohmann_json
-    )
-endif()
+add_subdirectory(tools/biome_editor)
 
 # ============================================================
 # VISUAL STUDIO

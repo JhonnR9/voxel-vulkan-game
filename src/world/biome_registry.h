@@ -7,8 +7,46 @@
 
 namespace vox {
 
+struct BlockRegistry;
+
 enum class BiomeKind { LAND, OCEAN, RIVER, BEACH };
 enum class ReliefNoise { MOUNTAIN, PLATEAU, DUNE, TERRAIN };
+enum class TransitionCurve : int {
+    LINEAR = 0,
+    SMOOTHSTEP = 1,
+    SMOOTHERSTEP = 2,
+    SHARP = 3,
+    EASE_IN = 4,
+    EASE_OUT = 5,
+    STEPPED = 6
+};
+
+struct BiomeTransitionRule {
+    uint16_t biome_a = 0;
+    uint16_t biome_b = 0;
+    bool enabled = true;
+
+    // Terrain relief shaping across the border
+    float width = 0.08f;                  // Transition corridor width in climate space (0.01..0.35)
+    TransitionCurve height_curve = TransitionCurve::SMOOTHERSTEP;
+    float curve_sharpness = 1.0f;         // Steepness modifier (0.25..4.0)
+    int terrace_steps = 4;                // Steps when height_curve == STEPPED (2..12)
+    float elevation_offset = 0.0f;        // Mid-seam ridge (+) or valley (-) in blocks (-24..+24)
+
+    // Border organic noise
+    float border_noise_amp = 0.03f;       // Organic border warp in climate space (0.0..0.18)
+    float border_patch_scale = 8.0f;      // World-space patch scale in blocks (2.0..32.0)
+
+    // Surface / soil blending
+    float material_blend_width = 0.04f;   // Width of surface material interleaving (0.0..0.25)
+    bool use_transition_block = false;    // Optional intermediate buffer material along the seam
+    uint16_t transition_surface = voxel::block_ids::dirt;
+    uint16_t transition_soil = voxel::block_ids::dirt;
+    float transition_block_strength = 0.65f; // Dominance of buffer block at seam center (0..1)
+
+    // Flora & tree attenuation at the seam
+    float flora_fade = 0.35f;             // 0 = full density up to seam, 1 = clear border corridor
+};
 
 struct WeightedPlant {
     uint16_t block = 0;
@@ -47,9 +85,16 @@ struct TerrainStratum {
 };
 
 struct CaveProfile {
+    bool enabled = true;
+    float density = 1.0f;
+    float connectivity = 0.35f;
     float cheese_threshold = 0.54f;
     float spaghetti_threshold = 0.012f;
     float noodle_threshold = 0.0045f;
+    float pillar_threshold = 0.45f;
+    int32_t min_y = WORLD_BEDROCK_Y + 4;
+    int32_t max_y = 255;
+    int32_t min_depth = 6;
     float lush_bias = 0.0f;
     float lava_chance = 1.0f;
     int32_t lava_level = WORLD_BEDROCK_Y + 14;
@@ -78,7 +123,7 @@ struct BiomeDefinition {
     int soil_depth = 15, deep_rock_below_y = -32;
     std::vector<SurfaceOverride> surface_overrides;
     std::vector<TerrainStratum> strata;
-    TreeProfile trees;
+    std::vector<TreeProfile> trees;
     VegetationProfile vegetation;
     CaveProfile caves;
 };
@@ -106,15 +151,39 @@ struct TerrainWorldProfile {
 
 class BiomeRegistry {
 public:
+    int version = 1;
     TerrainWorldProfile world;
     std::vector<BiomeDefinition> biomes;
+    std::vector<BiomeTransitionRule> transitions;
+
+    // Runtime-only preview & cached fields (not serialized to JSON)
+    bool preview_linear_climate = false;
+    float preview_linear_span = 110.0f;
+    float max_transition_width = 0.08f;
+    std::vector<size_t> common_land_anchor_order;
+    size_t cached_biome_count = 0;
 
     const BiomeDefinition& land_at(float climate, int64_t seed, int32_t x, int32_t z) const;
     const BiomeDefinition* overlay_at(BiomeKind kind, float climate, int64_t seed, int32_t x, int32_t z) const;
     void relief_pair(float climate, const BiomeDefinition*& a, const BiomeDefinition*& b, float& blend) const;
+    void relief_pair_info(float climate, const BiomeDefinition*& a, const BiomeDefinition*& b,
+                          float& raw_t, float& span, float& default_blend) const;
     const BiomeDefinition& fallback_land(float climate) const;
+    const BiomeDefinition* find_biome_by_id(uint16_t id) const;
+    const BiomeDefinition* find_biome_by_name(const std::string& name) const;
+    const BiomeTransitionRule* find_transition(uint16_t id_a, uint16_t id_b) const;
+    BiomeTransitionRule* find_transition_mut(uint16_t id_a, uint16_t id_b);
     int max_tree_candidates() const;
 
+    void sanitize();
+    uint16_t next_free_id() const;
+    std::string to_json_string(const BlockRegistry* block_reg = nullptr) const;
+    bool save(const std::string& json_path, const BlockRegistry* block_reg = nullptr) const;
+    std::shared_ptr<const BiomeRegistry> make_focused_preview(size_t biome_index) const;
+    std::shared_ptr<const BiomeRegistry> make_transition_preview(size_t biome_a_index, size_t biome_b_index) const;
+
+    static BiomeDefinition make_default_biome(uint16_t id, const std::string& name, const TerrainWorldProfile& world);
+    static BiomeTransitionRule make_default_transition(uint16_t id_a, uint16_t id_b);
     static std::shared_ptr<const BiomeRegistry> load(const std::string& json_path);
     static std::shared_ptr<const BiomeRegistry> defaults();
 };

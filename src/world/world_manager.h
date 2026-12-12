@@ -2,6 +2,7 @@
 
 #include "../core/thread_pool.h"
 #include "../core/types.h"
+#include "biome_locator.h"
 #include "block_registry.h"
 #include "chunk.h"
 #include "chunk_mesher.h"
@@ -40,6 +41,7 @@ public:
                  std::shared_ptr<const BiomeRegistry> biome_reg);
     ~WorldManager();
 
+    void set_biome_registry(std::shared_ptr<const BiomeRegistry> biome_reg);
     void start_world(int32_t seed, std::shared_ptr<WorldSaveService> save_service = nullptr);
     void stop_world();
 
@@ -69,6 +71,8 @@ public:
     bool is_ocean_at(const Vec3& pos) const;
     int32_t find_spawn_y(int32_t wx, int32_t wz) const;
     std::string biome_name_at(int32_t wx, int32_t wz) const;
+    BiomeAtPoint biome_at(int32_t wx, int32_t wz) const { return generator_.query_biome(wx, wz); }
+    ColumnGenerationData sample_column(int32_t wx, int32_t wz) const { return generator_.sample_column(wx, wz); }
 
     RaycastHit raycast(const Vec3& origin, const Vec3& dir, float max_dist = 8.0f) const;
 

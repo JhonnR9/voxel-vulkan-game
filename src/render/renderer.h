@@ -128,6 +128,8 @@ public:
 
     // 2D UI immediate-mode API (call before render_frame)
     void begin_ui();
+    void push_ui_clip(float x, float y, float w, float h);
+    void pop_ui_clip();
     void draw_rect(float x, float y, float w, float h, const Vec4& color);
     void draw_rect_outline(float x, float y, float w, float h, float thickness, const Vec4& color);
     void draw_text(float x, float y, const std::string& text, const Vec4& color, float scale = 1.0f);
@@ -264,6 +266,13 @@ private:
     std::array<void*, VkContext::MAX_FRAMES_IN_FLIGHT> ui_ib_mapped_{};
     std::vector<UIVertex> ui_vertices_;
     std::vector<uint32_t> ui_indices_;
+    struct UIDrawBatch {
+        uint32_t first_index = 0;
+        uint32_t index_count = 0;
+        VkRect2D scissor{};
+    };
+    std::vector<VkRect2D> ui_clip_stack_;
+    std::vector<UIDrawBatch> ui_batches_;
 
     std::unordered_map<IVec3, ChunkGPUMesh, IVec3Hash> chunk_meshes_;
     std::vector<PendingUpload> pending_uploads_;
@@ -300,8 +309,8 @@ private:
     Vec3 last_tlas_center_{0.0f};
     bool has_tlas_center_ = false;
 
-    static constexpr size_t MAX_UI_VERTS = 32768;
-    static constexpr size_t MAX_UI_INDICES = 65536;
+    static constexpr size_t MAX_UI_VERTS = 131072;
+    static constexpr size_t MAX_UI_INDICES = 196608;
 
     bool create_descriptors();
     bool create_pipelines(const std::string& shaders_dir);

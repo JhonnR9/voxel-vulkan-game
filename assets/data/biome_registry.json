@@ -1,63 +1,84 @@
 {
 	"version": 1,
 	"world": {
-		"base_height": 24,
+		"base_height": 22,
 		"sea_level": 26,
-		"amplitude": 13,
-		"climate_start": -0.6,
-		"climate_span": 1.2,
-		"coast_start": 0.42,
-		"coast_span": 0.95,
-		"dry_coast_start": 0.05,
-		"dry_coast_span": 0.65,
-		"coast_blend_start": 0.34,
-		"coast_blend_end": 0.68,
+		"amplitude": 13.0,
+		"climate_start": -0.6000000238418579,
+		"climate_span": 1.2000000476837158,
+		"coast_start": 0.41999998688697815,
+		"coast_span": 0.949999988079071,
+		"dry_coast_start": 0.05000000074505806,
+		"dry_coast_span": 0.6499999761581421,
+		"coast_blend_start": 0.3400000035762787,
+		"coast_blend_end": 0.6800000071525574,
 		"wet_coast_offset": -6,
 		"dry_coast_offset": 1,
-		"dry_coast_clamp": 0.85,
-		"river_width": 0.17,
-		"river_bed_offset": -2,
+		"dry_coast_clamp": 0.8500000238418579,
+		"river_width": 0.28999999165534973,
+		"river_bed_offset": -6,
 		"noises": {
 			"terrain": {
-				"frequency": 0.016,
-				"octaves": 4,
-				"lacunarity": 1.95,
-				"gain": 0.44
+				"frequency": 0.007961515337228775,
+				"octaves": 5,
+				"lacunarity": 2.549999952316284,
+				"gain": 0.4399999976158142
 			},
 			"climate": {
-				"frequency": 0.00065,
+				"frequency": 0.001847543055191636,
 				"octaves": 3,
 				"lacunarity": 2.0,
-				"gain": 0.45
+				"gain": 0.44999998807907104
 			},
 			"dune": {
-				"frequency": 0.01,
+				"frequency": 0.009999999776482582,
 				"octaves": 3,
-				"lacunarity": 1.9,
-				"gain": 0.35
+				"lacunarity": 1.899999976158142,
+				"gain": 0.6699999570846558
 			},
 			"mountain": {
-				"frequency": 0.0032,
+				"frequency": 0.0031999999191612005,
 				"octaves": 4,
 				"lacunarity": 2.0,
-				"gain": 0.42
+				"gain": 0.41999998688697815
 			},
 			"ocean": {
-				"frequency": 0.0008,
+				"frequency": 0.0007999999797903001,
 				"octaves": 3,
 				"lacunarity": 2.0,
-				"gain": 0.45
+				"gain": 0.44999998807907104
 			},
 			"river": {
-				"frequency": 0.0042,
-				"octaves": 2,
-				"lacunarity": 1.9,
-				"gain": 0.42
+				"frequency": 0.013021851889789104,
+				"octaves": 8,
+				"lacunarity": 2.5,
+				"gain": 0.8700000047683716
 			}
 		}
 	},
 	"biomes": [
 		{
+			"id": 0,
+			"name": "mountains",
+			"rarity": 1,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.28999999165534973,
+				"climate_max": 0.4899999797344208,
+				"priority": 2,
+				"rarity": 1
+			},
+			"relief": {
+				"anchor": 0.27000001072883606,
+				"base_height": 34.0,
+				"amplitude": 22.0,
+				"noise": "mountain",
+				"scale": 2.4000000953674316,
+				"ridge_amplitude": 24.0,
+				"ridge_power": 1.2999999523162842,
+				"plateau_cap": 0.7200000286102295,
+				"bias": -5.0
+			},
 			"materials": {
 				"surface": "grass",
 				"soil": "dirt",
@@ -66,50 +87,35 @@
 			},
 			"soil_depth": 15,
 			"deep_rock_below_y": -32,
-			"id": 0,
-			"name": "mountains",
-			"selection": {
-				"kind": "land",
-				"climate_min": 0.29,
-				"climate_max": 0.37,
-				"priority": 2
-			},
-			"relief": {
-				"anchor": 0.27,
-				"base_height": 34,
-				"amplitude": 22,
-				"noise": "mountain",
-				"scale": 2.4,
-				"ridge_amplitude": 24,
-				"ridge_power": 1.3,
-				"plateau_cap": 0.72,
-				"bias": -5
-			},
 			"surface_overrides": [
 				{
-					"climate_min": 0.58,
-					"climate_max": 1,
+					"climate_min": 0.5799999833106995,
+					"climate_max": 1.0,
 					"surface": "dirt",
 					"soil_depth": 7
 				}
 			],
 			"trees": {
-				"max_per_chunk": 4,
+				"shape": "oak",
+				"max_per_chunk": 2,
 				"min_height": 5,
 				"max_height": 7,
-				"crown_radius": 2,
+				"crown_radius": 3,
 				"trunk": "oak_log",
 				"leaves": "oak_leaves",
-				"climate_max": 0.58,
-				"shape": "oak"
+				"climate_min": 0.0,
+				"climate_max": 0.5799999833106995
 			},
 			"vegetation": {
 				"patch_size": 12,
+				"patch_chance": 1000,
+				"cluster_radius": 0,
 				"coverage_min": 140,
 				"coverage_max": 260,
 				"flowers_min": 16,
 				"flowers_max": 30,
-				"climate_max": 0.58,
+				"climate_min": 0.0,
+				"climate_max": 0.5799999833106995,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -143,13 +149,19 @@
 					}
 				]
 			},
-			"rarity": 1,
 			"caves": {
-				"cheese_threshold": 0.49,
-				"spaghetti_threshold": 0.014,
-				"noodle_threshold": 0.005,
-				"lush_bias": -0.05,
-				"lava_chance": 1.4,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.49000000953674316,
+				"spaghetti_threshold": 0.014000000432133675,
+				"noodle_threshold": 0.004999999888241291,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.05000000074505806,
+				"lava_chance": 1.399999976158142,
 				"lava_level": -110,
 				"allow_surface_openings": true
 			}
@@ -157,22 +169,24 @@
 		{
 			"id": 11,
 			"name": "highland_plateaus",
+			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.35,
-				"climate_max": 0.43,
-				"priority": 3
+				"climate_min": 0.3499999940395355,
+				"climate_max": 0.4300000071525574,
+				"priority": 3,
+				"rarity": 1
 			},
 			"relief": {
-				"anchor": 0.37,
-				"base_height": 43,
-				"amplitude": 28,
+				"anchor": 0.3700000047683716,
+				"base_height": 43.0,
+				"amplitude": 28.0,
 				"noise": "plateau",
-				"scale": 1.35,
-				"ridge_amplitude": 34,
-				"ridge_power": 0.82,
-				"plateau_cap": 0.82,
-				"bias": -2
+				"scale": 1.350000023841858,
+				"ridge_amplitude": 34.0,
+				"ridge_power": 0.8199999928474426,
+				"plateau_cap": 0.8199999928474426,
+				"bias": -2.0
 			},
 			"materials": {
 				"surface": "grass",
@@ -189,12 +203,20 @@
 				"max_height": 11,
 				"crown_radius": 3,
 				"trunk": "pine_log",
-				"leaves": "pine_leaves"
+				"leaves": "pine_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 20,
+				"patch_chance": 1000,
+				"cluster_radius": 0,
 				"coverage_min": 180,
 				"coverage_max": 380,
+				"flowers_min": 15,
+				"flowers_max": 30,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -209,8 +231,6 @@
 						"weight": 30
 					}
 				],
-				"flowers_min": 15,
-				"flowers_max": 30,
 				"flowers": [
 					{
 						"block": "cornflower",
@@ -227,16 +247,44 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.52,
-				"spaghetti_threshold": 0.012,
-				"noodle_threshold": 0.0045,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5199999809265137,
+				"spaghetti_threshold": 0.012000000104308128,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
 				"lush_bias": 0.0,
-				"lava_chance": 1.1,
+				"lava_chance": 1.100000023841858,
 				"lava_level": -114,
 				"allow_surface_openings": true
 			}
 		},
 		{
+			"id": 1,
+			"name": "desert",
+			"rarity": 1,
+			"selection": {
+				"kind": "land",
+				"climate_min": 0.6699999570846558,
+				"climate_max": 1.0,
+				"priority": 2,
+				"rarity": 1
+			},
+			"relief": {
+				"anchor": 1.0,
+				"base_height": 25.0,
+				"amplitude": 6.5,
+				"noise": "dune",
+				"scale": 0.5000000596046448,
+				"ridge_amplitude": 3.0,
+				"ridge_power": 1.2499998807907104,
+				"plateau_cap": 1.0,
+				"bias": 1.5
+			},
 			"materials": {
 				"surface": "sand",
 				"soil": "sand",
@@ -245,31 +293,18 @@
 			},
 			"soil_depth": 4,
 			"deep_rock_below_y": -32,
-			"id": 1,
-			"name": "desert",
-			"selection": {
-				"kind": "land",
-				"climate_min": 0.75,
-				"climate_max": 1,
-				"priority": 4
-			},
-			"relief": {
-				"anchor": 1.0,
-				"base_height": 25,
-				"amplitude": 4,
-				"noise": "dune",
-				"scale": 0.25,
-				"ridge_amplitude": 3,
-				"ridge_power": 1.1,
-				"bias": -1.5
-			},
-			"dry_coast": true,
 			"surface_water": false,
+			"trees": {},
 			"vegetation": {
 				"patch_size": 14,
+				"patch_chance": 1000,
+				"cluster_radius": 0,
 				"coverage_min": 12,
 				"coverage_max": 22,
-				"climate_min": 0.76,
+				"flowers_min": 0,
+				"flowers_max": 0,
+				"climate_min": 0.7599999904632568,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "deadbush",
@@ -281,21 +316,39 @@
 						"min_height": 1,
 						"max_height": 3
 					}
-				]
+				],
+				"flowers": []
 			},
-			"trees": {},
-			"rarity": 1,
 			"caves": {
-				"cheese_threshold": 0.57,
-				"spaghetti_threshold": 0.01,
-				"noodle_threshold": 0.004,
-				"lush_bias": -0.45,
-				"lava_chance": 1.8,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5699999928474426,
+				"spaghetti_threshold": 0.009999999776482582,
+				"noodle_threshold": 0.004000000189989805,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.44999998807907104,
+				"lava_chance": 1.7999999523162842,
 				"lava_level": -104,
 				"allow_surface_openings": true
 			}
 		},
 		{
+			"id": 2,
+			"name": "ocean",
+			"rarity": 2,
+			"selection": {
+				"kind": "ocean",
+				"climate_min": 0.0,
+				"climate_max": 1.0,
+				"priority": 0,
+				"rarity": 2,
+				"height_max_offset": -1,
+				"min_influence": 0.0
+			},
 			"materials": {
 				"surface": "sand",
 				"soil": "sand",
@@ -304,52 +357,37 @@
 			},
 			"soil_depth": 5,
 			"deep_rock_below_y": -32,
-			"id": 2,
-			"name": "ocean",
-			"selection": {
-				"kind": "ocean",
-				"height_max_offset": 0,
-				"min_influence": 0
-			},
-			"rarity": 1,
+			"trees": {},
 			"caves": {
-				"cheese_threshold": 0.62,
-				"spaghetti_threshold": 0.0085,
-				"noodle_threshold": 0.0035,
-				"lush_bias": 0.05,
-				"lava_chance": 0.4,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.6200000047683716,
+				"spaghetti_threshold": 0.008500000461935997,
+				"noodle_threshold": 0.0035000001080334187,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.05000000074505806,
+				"lava_chance": 0.4000000059604645,
 				"lava_level": -118,
 				"allow_surface_openings": false
 			}
 		},
 		{
-			"materials": {
-				"surface": "sand",
-				"soil": "sand",
-				"rock": "stone",
-				"deep_rock": "deepslate"
-			},
-			"soil_depth": 2,
-			"deep_rock_below_y": -32,
-			"id": 3,
-			"name": "river",
-			"selection": {
-				"kind": "river",
-				"height_max_offset": 2,
-				"min_influence": 0.42
-			},
+			"id": 4,
+			"name": "beach",
 			"rarity": 1,
-			"caves": {
-				"cheese_threshold": 0.58,
-				"spaghetti_threshold": 0.01,
-				"noodle_threshold": 0.004,
-				"lush_bias": 0.15,
-				"lava_chance": 0.6,
-				"lava_level": -116,
-				"allow_surface_openings": false
-			}
-		},
-		{
+			"selection": {
+				"kind": "beach",
+				"climate_min": 0.0,
+				"climate_max": 1.0,
+				"priority": 0,
+				"rarity": 1,
+				"height_max_offset": 2,
+				"min_influence": 0.11999999731779099
+			},
 			"materials": {
 				"surface": "sand",
 				"soil": "sand",
@@ -358,29 +396,30 @@
 			},
 			"soil_depth": 3,
 			"deep_rock_below_y": -32,
-			"id": 4,
-			"name": "beach",
-			"selection": {
-				"kind": "beach",
-				"height_max_offset": 2,
-				"min_influence": 0.12
-			},
-			"rarity": 1,
 			"trees": {
 				"shape": "palm",
-				"max_per_chunk": 2,
+				"max_per_chunk": 1,
 				"min_height": 7,
 				"max_height": 10,
-				"crown_radius": 4,
+				"crown_radius": 3,
 				"trunk": "palm_log",
-				"leaves": "palm_leaves"
+				"leaves": "palm_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"caves": {
-				"cheese_threshold": 0.58,
-				"spaghetti_threshold": 0.01,
-				"noodle_threshold": 0.004,
-				"lush_bias": -0.1,
-				"lava_chance": 0.8,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5799999833106995,
+				"spaghetti_threshold": 0.009999999776482582,
+				"noodle_threshold": 0.004000000189989805,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.10000000149011612,
+				"lava_chance": 0.800000011920929,
 				"lava_level": -114,
 				"allow_surface_openings": false
 			}
@@ -392,19 +431,20 @@
 			"selection": {
 				"kind": "land",
 				"climate_min": 0.0,
-				"climate_max": 0.24,
-				"priority": 4
+				"climate_max": 0.23999999463558197,
+				"priority": 4,
+				"rarity": 1
 			},
 			"relief": {
 				"anchor": 0.0,
-				"base_height": 30,
-				"amplitude": 17,
+				"base_height": 30.0,
+				"amplitude": 17.0,
 				"noise": "mountain",
-				"scale": 1.6,
-				"ridge_amplitude": 20,
-				"ridge_power": 1.35,
+				"scale": 1.600000023841858,
+				"ridge_amplitude": 20.0,
+				"ridge_power": 1.350000023841858,
 				"plateau_cap": 0.75,
-				"bias": -3
+				"bias": -3.0
 			},
 			"materials": {
 				"surface": "snow",
@@ -417,19 +457,28 @@
 			"surface_fill": "ice",
 			"trees": {
 				"shape": "pine",
-				"max_per_chunk": 4,
-				"min_height": 8,
-				"max_height": 12,
+				"max_per_chunk": 2,
+				"min_height": 7,
+				"max_height": 13,
 				"crown_radius": 3,
 				"trunk": "pine_log",
-				"leaves": "pine_leaves"
+				"leaves": "pine_leaves",
+				"climate_min": 0.0,
+				"climate_max": 0.2199999988079071
 			},
 			"caves": {
-				"cheese_threshold": 0.56,
-				"spaghetti_threshold": 0.011,
-				"noodle_threshold": 0.004,
-				"lush_bias": -0.35,
-				"lava_chance": 0.35,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5600000023841858,
+				"spaghetti_threshold": 0.010999999940395355,
+				"noodle_threshold": 0.004000000189989805,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.3499999940395355,
+				"lava_chance": 0.3499999940395355,
 				"lava_level": -118,
 				"allow_surface_openings": true
 			}
@@ -440,19 +489,21 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.23,
-				"climate_max": 0.29,
-				"priority": 5
+				"climate_min": 0.23000000417232513,
+				"climate_max": 0.28999999165534973,
+				"priority": 5,
+				"rarity": 1
 			},
 			"relief": {
-				"anchor": 0.18,
-				"base_height": 24,
-				"amplitude": 7,
+				"anchor": 0.18000000715255737,
+				"base_height": 24.0,
+				"amplitude": 7.0,
 				"noise": "terrain",
 				"scale": 0.25,
-				"ridge_amplitude": 2,
+				"ridge_amplitude": 2.0,
 				"ridge_power": 1.0,
-				"bias": 2
+				"plateau_cap": 1.0,
+				"bias": 2.0
 			},
 			"materials": {
 				"surface": "snow",
@@ -470,14 +521,23 @@
 				"max_height": 9,
 				"crown_radius": 2,
 				"trunk": "pine_log",
-				"leaves": "pine_leaves"
+				"leaves": "pine_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"caves": {
-				"cheese_threshold": 0.56,
-				"spaghetti_threshold": 0.011,
-				"noodle_threshold": 0.004,
-				"lush_bias": -0.35,
-				"lava_chance": 0.35,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5600000023841858,
+				"spaghetti_threshold": 0.010999999940395355,
+				"noodle_threshold": 0.004000000189989805,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.3499999940395355,
+				"lava_chance": 0.3499999940395355,
 				"lava_level": -118,
 				"allow_surface_openings": true
 			}
@@ -488,19 +548,21 @@
 			"rarity": 1,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.57,
+				"climate_min": 0.5699999928474426,
 				"climate_max": 0.75,
-				"priority": 3
+				"priority": 3,
+				"rarity": 1
 			},
 			"relief": {
-				"anchor": 0.68,
-				"base_height": 26,
-				"amplitude": 10,
+				"anchor": 0.6800000071525574,
+				"base_height": 26.0,
+				"amplitude": 10.0,
 				"noise": "terrain",
-				"scale": 0.55,
-				"ridge_amplitude": 4,
+				"scale": 0.550000011920929,
+				"ridge_amplitude": 4.0,
 				"ridge_power": 1.25,
-				"bias": 0
+				"plateau_cap": 1.0,
+				"bias": 0.0
 			},
 			"materials": {
 				"surface": "grass",
@@ -514,10 +576,12 @@
 				"shape": "oak",
 				"max_per_chunk": 5,
 				"min_height": 5,
-				"max_height": 8,
+				"max_height": 9,
 				"crown_radius": 3,
 				"trunk": "oak_log",
-				"leaves": "oak_leaves"
+				"leaves": "oak_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 18,
@@ -527,6 +591,8 @@
 				"coverage_max": 680,
 				"flowers_min": 18,
 				"flowers_max": 35,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -569,16 +635,35 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.54,
-				"spaghetti_threshold": 0.012,
-				"noodle_threshold": 0.0045,
-				"lush_bias": 0.12,
-				"lava_chance": 0.9,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5400000214576721,
+				"spaghetti_threshold": 0.012000000104308128,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.11999999731779099,
+				"lava_chance": 0.8999999761581421,
 				"lava_level": -114,
 				"allow_surface_openings": true
 			}
 		},
 		{
+			"id": 6,
+			"name": "frozen_ocean",
+			"rarity": 1,
+			"selection": {
+				"kind": "ocean",
+				"climate_min": 0.0,
+				"climate_max": 0.27000001072883606,
+				"priority": 10,
+				"rarity": 1,
+				"height_max_offset": -4,
+				"min_influence": 0.0
+			},
 			"materials": {
 				"surface": "snow",
 				"soil": "sand",
@@ -587,29 +672,38 @@
 			},
 			"soil_depth": 5,
 			"deep_rock_below_y": -32,
-			"id": 6,
-			"name": "frozen_ocean",
-			"selection": {
-				"kind": "ocean",
-				"height_max_offset": -4,
-				"min_influence": 0,
-				"climate_max": 0.27,
-				"priority": 10
-			},
-			"rarity": 1,
 			"surface_fill": "ice",
 			"trees": {},
 			"caves": {
-				"cheese_threshold": 0.63,
-				"spaghetti_threshold": 0.008,
-				"noodle_threshold": 0.003,
-				"lush_bias": -0.35,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.6299999952316284,
+				"spaghetti_threshold": 0.00800000037997961,
+				"noodle_threshold": 0.003000000026077032,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.3499999940395355,
 				"lava_chance": 0.25,
 				"lava_level": -120,
 				"allow_surface_openings": false
 			}
 		},
 		{
+			"id": 7,
+			"name": "frozen_river",
+			"rarity": 1,
+			"selection": {
+				"kind": "river",
+				"climate_min": 0.0,
+				"climate_max": 0.27000001072883606,
+				"priority": 10,
+				"rarity": 1,
+				"height_max_offset": 2,
+				"min_influence": 0.5
+			},
 			"materials": {
 				"surface": "snow",
 				"soil": "sand",
@@ -618,29 +712,38 @@
 			},
 			"soil_depth": 2,
 			"deep_rock_below_y": -32,
-			"id": 7,
-			"name": "frozen_river",
-			"selection": {
-				"kind": "river",
-				"height_max_offset": 2,
-				"min_influence": 0.5,
-				"climate_max": 0.27,
-				"priority": 10
-			},
-			"rarity": 1,
 			"surface_fill": "ice",
 			"trees": {},
 			"caves": {
-				"cheese_threshold": 0.6,
-				"spaghetti_threshold": 0.009,
-				"noodle_threshold": 0.0035,
-				"lush_bias": -0.3,
-				"lava_chance": 0.3,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.6000000238418579,
+				"spaghetti_threshold": 0.008999999612569809,
+				"noodle_threshold": 0.0035000001080334187,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.30000001192092896,
+				"lava_chance": 0.30000001192092896,
 				"lava_level": -118,
 				"allow_surface_openings": false
 			}
 		},
 		{
+			"id": 8,
+			"name": "snowy_shore",
+			"rarity": 1,
+			"selection": {
+				"kind": "beach",
+				"climate_min": 0.0,
+				"climate_max": 0.27000001072883606,
+				"priority": 10,
+				"rarity": 1,
+				"height_max_offset": 2,
+				"min_influence": 0.11999999731779099
+			},
 			"materials": {
 				"surface": "snow",
 				"soil": "sand",
@@ -649,16 +752,7 @@
 			},
 			"soil_depth": 3,
 			"deep_rock_below_y": -32,
-			"id": 8,
-			"name": "snowy_shore",
-			"selection": {
-				"kind": "beach",
-				"height_max_offset": 2,
-				"min_influence": 0.12,
-				"climate_max": 0.27,
-				"priority": 10
-			},
-			"rarity": 1,
+			"surface_fill": "ice",
 			"trees": {
 				"shape": "pine",
 				"max_per_chunk": 2,
@@ -666,15 +760,23 @@
 				"max_height": 12,
 				"crown_radius": 3,
 				"trunk": "pine_log",
-				"leaves": "pine_leaves"
+				"leaves": "pine_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
-			"surface_fill": "ice",
 			"caves": {
-				"cheese_threshold": 0.59,
-				"spaghetti_threshold": 0.0095,
-				"noodle_threshold": 0.0035,
-				"lush_bias": -0.3,
-				"lava_chance": 0.4,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5899999737739563,
+				"spaghetti_threshold": 0.009499999694526196,
+				"noodle_threshold": 0.0035000001080334187,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.30000001192092896,
+				"lava_chance": 0.4000000059604645,
 				"lava_level": -118,
 				"allow_surface_openings": false
 			}
@@ -684,20 +786,13 @@
 			"name": "plains",
 			"rarity": 1,
 			"selection": {
-				"kind": "land",
-				"climate_min": 0.41,
-				"climate_max": 0.61,
-				"priority": 2
-			},
-			"relief": {
-				"anchor": 0.54,
-				"base_height": 23,
-				"amplitude": 8,
-				"noise": "terrain",
-				"scale": 0.22,
-				"ridge_amplitude": 2,
-				"ridge_power": 1,
-				"bias": 4
+				"kind": "river",
+				"climate_min": 0.2800000011920929,
+				"climate_max": 0.6899999976158142,
+				"priority": 2,
+				"rarity": 1,
+				"height_max_offset": 2,
+				"min_influence": 0.5
 			},
 			"materials": {
 				"surface": "grass",
@@ -707,10 +802,11 @@
 			},
 			"soil_depth": 6,
 			"deep_rock_below_y": -32,
+			"dry_coast": true,
 			"surface_overrides": [
 				{
-					"climate_min": 0.72,
-					"climate_max": 1,
+					"climate_min": 0.7200000286102295,
+					"climate_max": 1.0,
 					"surface": "dirt",
 					"soil_depth": 4
 				}
@@ -721,19 +817,21 @@
 				"min_height": 4,
 				"max_height": 6,
 				"crown_radius": 2,
-				"climate_max": 0.62,
 				"trunk": "oak_log",
-				"leaves": "oak_leaves"
+				"leaves": "oak_leaves",
+				"climate_min": 0.0,
+				"climate_max": 0.6200000047683716
 			},
 			"vegetation": {
 				"patch_size": 24,
 				"patch_chance": 240,
 				"cluster_radius": 3,
 				"coverage_min": 750,
-				"coverage_max": 1100,
+				"coverage_max": 1000,
 				"flowers_min": 45,
 				"flowers_max": 85,
-				"climate_max": 0.64,
+				"climate_min": 0.0,
+				"climate_max": 0.6399999856948853,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -820,10 +918,17 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.55,
-				"spaghetti_threshold": 0.0115,
-				"noodle_threshold": 0.0045,
-				"lush_bias": 0.02,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.550000011920929,
+				"spaghetti_threshold": 0.011500000022351742,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.019999999552965164,
 				"lava_chance": 1.0,
 				"lava_level": -114,
 				"allow_surface_openings": true
@@ -835,20 +940,21 @@
 			"rarity": 3,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.29,
-				"climate_max": 0.38,
+				"climate_min": 0.28999999165534973,
+				"climate_max": 0.3799999952316284,
 				"priority": 6,
 				"rarity": 3
 			},
 			"relief": {
-				"anchor": 0.28,
-				"base_height": 28,
-				"amplitude": 11,
+				"anchor": 0.2800000011920929,
+				"base_height": 28.0,
+				"amplitude": 11.0,
 				"noise": "terrain",
-				"scale": 0.7,
-				"ridge_amplitude": 6,
-				"ridge_power": 1.2,
-				"bias": 0
+				"scale": 0.699999988079071,
+				"ridge_amplitude": 6.0,
+				"ridge_power": 1.2000000476837158,
+				"plateau_cap": 1.0,
+				"bias": 0.0
 			},
 			"materials": {
 				"surface": "podzol",
@@ -865,7 +971,9 @@
 				"max_height": 12,
 				"crown_radius": 3,
 				"trunk": "pine_log",
-				"leaves": "pine_leaves"
+				"leaves": "pine_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 16,
@@ -875,6 +983,8 @@
 				"coverage_max": 520,
 				"flowers_min": 10,
 				"flowers_max": 20,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "fern",
@@ -909,11 +1019,18 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.54,
-				"spaghetti_threshold": 0.012,
-				"noodle_threshold": 0.0045,
-				"lush_bias": -0.15,
-				"lava_chance": 0.7,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5400000214576721,
+				"spaghetti_threshold": 0.012000000104308128,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.15000000596046448,
+				"lava_chance": 0.699999988079071,
 				"lava_level": -115,
 				"allow_surface_openings": true
 			}
@@ -924,20 +1041,21 @@
 			"rarity": 5,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.38,
-				"climate_max": 0.54,
+				"climate_min": 0.3799999952316284,
+				"climate_max": 0.5400000214576721,
 				"priority": 6,
 				"rarity": 5
 			},
 			"relief": {
-				"anchor": 0.45,
-				"base_height": 29,
-				"amplitude": 9,
+				"anchor": 0.44999998807907104,
+				"base_height": 29.0,
+				"amplitude": 9.0,
 				"noise": "terrain",
-				"scale": 0.45,
-				"ridge_amplitude": 5,
-				"ridge_power": 1.1,
-				"bias": 2
+				"scale": 0.44999998807907104,
+				"ridge_amplitude": 5.0,
+				"ridge_power": 1.100000023841858,
+				"plateau_cap": 1.0,
+				"bias": 2.0
 			},
 			"materials": {
 				"surface": "grass",
@@ -947,15 +1065,30 @@
 			},
 			"soil_depth": 7,
 			"deep_rock_below_y": -32,
-			"trees": {
-				"shape": "oak",
-				"max_per_chunk": 4,
-				"min_height": 6,
-				"max_height": 9,
-				"crown_radius": 3,
-				"trunk": "cherry_log",
-				"leaves": "cherry_leaves"
-			},
+			"trees": [
+				{
+					"shape": "oak",
+					"max_per_chunk": 2,
+					"min_height": 5,
+					"max_height": 6,
+					"crown_radius": 3,
+					"trunk": "cherry_log",
+					"leaves": "cherry_leaves",
+					"climate_min": 0.20999999344348907,
+					"climate_max": 0.3999999761581421
+				},
+				{
+					"shape": "oak",
+					"max_per_chunk": 1,
+					"min_height": 5,
+					"max_height": 8,
+					"crown_radius": 2,
+					"trunk": "oak_log",
+					"leaves": "oak_leaves",
+					"climate_min": 0.0,
+					"climate_max": 0.44999998807907104
+				}
+			],
 			"vegetation": {
 				"patch_size": 20,
 				"patch_chance": 280,
@@ -964,10 +1097,14 @@
 				"coverage_max": 950,
 				"flowers_min": 60,
 				"flowers_max": 110,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "short_grass",
-						"weight": 50
+						"weight": 88,
+						"min_height": 2,
+						"max_height": 4
 					},
 					{
 						"block": "tall_grass",
@@ -1010,11 +1147,18 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.53,
-				"spaghetti_threshold": 0.012,
-				"noodle_threshold": 0.005,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5299999713897705,
+				"spaghetti_threshold": 0.012000000104308128,
+				"noodle_threshold": 0.004999999888241291,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
 				"lush_bias": 0.25,
-				"lava_chance": 0.8,
+				"lava_chance": 0.800000011920929,
 				"lava_level": -114,
 				"allow_surface_openings": true
 			}
@@ -1025,20 +1169,21 @@
 			"rarity": 3,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.44,
-				"climate_max": 0.62,
+				"climate_min": 0.4399999976158142,
+				"climate_max": 0.6200000047683716,
 				"priority": 5,
 				"rarity": 3
 			},
 			"relief": {
-				"anchor": 0.53,
-				"base_height": 26,
-				"amplitude": 8,
+				"anchor": 0.5299999713897705,
+				"base_height": 26.0,
+				"amplitude": 8.0,
 				"noise": "terrain",
-				"scale": 0.4,
-				"ridge_amplitude": 3,
-				"ridge_power": 1.15,
-				"bias": 1
+				"scale": 0.4000000059604645,
+				"ridge_amplitude": 3.0,
+				"ridge_power": 1.149999976158142,
+				"plateau_cap": 1.0,
+				"bias": 1.0
 			},
 			"materials": {
 				"surface": "grass",
@@ -1052,10 +1197,12 @@
 				"shape": "oak",
 				"max_per_chunk": 5,
 				"min_height": 6,
-				"max_height": 9,
-				"crown_radius": 2,
+				"max_height": 7,
+				"crown_radius": 3,
 				"trunk": "birch_log",
-				"leaves": "birch_leaves"
+				"leaves": "oak_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 18,
@@ -1065,6 +1212,8 @@
 				"coverage_max": 780,
 				"flowers_min": 30,
 				"flowers_max": 55,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -1107,11 +1256,18 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.55,
-				"spaghetti_threshold": 0.0115,
-				"noodle_threshold": 0.0045,
-				"lush_bias": 0.14,
-				"lava_chance": 0.85,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.550000011920929,
+				"spaghetti_threshold": 0.011500000022351742,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.14000000059604645,
+				"lava_chance": 0.8500000238418579,
 				"lava_level": -114,
 				"allow_surface_openings": true
 			}
@@ -1122,20 +1278,21 @@
 			"rarity": 5,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.46,
-				"climate_max": 0.62,
+				"climate_min": 0.46000000834465027,
+				"climate_max": 0.6200000047683716,
 				"priority": 7,
 				"rarity": 5
 			},
 			"relief": {
-				"anchor": 0.55,
-				"base_height": 24,
-				"amplitude": 3,
+				"anchor": 0.550000011920929,
+				"base_height": 24.0,
+				"amplitude": 3.0,
 				"noise": "terrain",
-				"scale": 0.18,
-				"ridge_amplitude": 1,
+				"scale": 0.18000000715255737,
+				"ridge_amplitude": 1.0,
 				"ridge_power": 1.0,
-				"bias": 0
+				"plateau_cap": 1.0,
+				"bias": 0.0
 			},
 			"materials": {
 				"surface": "mud",
@@ -1152,7 +1309,9 @@
 				"max_height": 7,
 				"crown_radius": 3,
 				"trunk": "oak_log",
-				"leaves": "oak_leaves"
+				"leaves": "oak_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 16,
@@ -1162,6 +1321,8 @@
 				"coverage_max": 580,
 				"flowers_min": 25,
 				"flowers_max": 45,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "short_grass",
@@ -1204,10 +1365,17 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.55,
-				"spaghetti_threshold": 0.011,
-				"noodle_threshold": 0.004,
-				"lush_bias": 0.35,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.550000011920929,
+				"spaghetti_threshold": 0.010999999940395355,
+				"noodle_threshold": 0.004000000189989805,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.3499999940395355,
 				"lava_chance": 0.5,
 				"lava_level": -116,
 				"allow_surface_openings": false
@@ -1219,20 +1387,21 @@
 			"rarity": 4,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.58,
+				"climate_min": 0.5799999833106995,
 				"climate_max": 0.75,
 				"priority": 6,
 				"rarity": 4
 			},
 			"relief": {
-				"anchor": 0.67,
-				"base_height": 27,
-				"amplitude": 12,
+				"anchor": 0.6700000166893005,
+				"base_height": 27.0,
+				"amplitude": 12.0,
 				"noise": "terrain",
 				"scale": 0.75,
-				"ridge_amplitude": 7,
-				"ridge_power": 1.2,
-				"bias": 1
+				"ridge_amplitude": 7.0,
+				"ridge_power": 1.2000000476837158,
+				"plateau_cap": 1.0,
+				"bias": 1.0
 			},
 			"materials": {
 				"surface": "moss_block",
@@ -1249,7 +1418,9 @@
 				"max_height": 12,
 				"crown_radius": 3,
 				"trunk": "jungle_log",
-				"leaves": "jungle_leaves"
+				"leaves": "jungle_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 20,
@@ -1259,6 +1430,8 @@
 				"coverage_max": 980,
 				"flowers_min": 20,
 				"flowers_max": 40,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "fern",
@@ -1293,11 +1466,18 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.52,
-				"spaghetti_threshold": 0.013,
-				"noodle_threshold": 0.005,
-				"lush_bias": 0.38,
-				"lava_chance": 0.95,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5199999809265137,
+				"spaghetti_threshold": 0.013000000268220901,
+				"noodle_threshold": 0.004999999888241291,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": 0.3799999952316284,
+				"lava_chance": 0.949999988079071,
 				"lava_level": -113,
 				"allow_surface_openings": true
 			}
@@ -1308,20 +1488,21 @@
 			"rarity": 2,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.65,
-				"climate_max": 0.78,
+				"climate_min": 0.6499999761581421,
+				"climate_max": 0.7799999713897705,
 				"priority": 5,
 				"rarity": 2
 			},
 			"relief": {
-				"anchor": 0.8,
-				"base_height": 25,
-				"amplitude": 6,
+				"anchor": 0.800000011920929,
+				"base_height": 25.0,
+				"amplitude": 6.0,
 				"noise": "terrain",
 				"scale": 0.25,
-				"ridge_amplitude": 2,
+				"ridge_amplitude": 2.0,
 				"ridge_power": 1.0,
-				"bias": 2
+				"plateau_cap": 1.0,
+				"bias": 2.0
 			},
 			"materials": {
 				"surface": "grass",
@@ -1338,7 +1519,9 @@
 				"max_height": 9,
 				"crown_radius": 4,
 				"trunk": "acacia_log",
-				"leaves": "acacia_leaves"
+				"leaves": "acacia_leaves",
+				"climate_min": 0.0,
+				"climate_max": 1.0
 			},
 			"vegetation": {
 				"patch_size": 22,
@@ -1348,6 +1531,8 @@
 				"coverage_max": 850,
 				"flowers_min": 14,
 				"flowers_max": 28,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "tall_grass",
@@ -1374,11 +1559,18 @@
 				]
 			},
 			"caves": {
-				"cheese_threshold": 0.56,
-				"spaghetti_threshold": 0.011,
-				"noodle_threshold": 0.0045,
-				"lush_bias": -0.2,
-				"lava_chance": 1.4,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.5600000023841858,
+				"spaghetti_threshold": 0.010999999940395355,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.20000000298023224,
+				"lava_chance": 1.399999976158142,
 				"lava_level": -108,
 				"allow_surface_openings": true
 			}
@@ -1389,21 +1581,21 @@
 			"rarity": 3,
 			"selection": {
 				"kind": "land",
-				"climate_min": 0.78,
-				"climate_max": 0.94,
+				"climate_min": 0.7799999713897705,
+				"climate_max": 0.9399999976158142,
 				"priority": 6,
 				"rarity": 3
 			},
 			"relief": {
-				"anchor": 0.88,
-				"base_height": 29,
-				"amplitude": 13,
+				"anchor": 0.8799999952316284,
+				"base_height": 29.0,
+				"amplitude": 13.0,
 				"noise": "plateau",
-				"scale": 0.8,
-				"ridge_amplitude": 14,
-				"ridge_power": 0.85,
-				"plateau_cap": 0.8,
-				"bias": 0
+				"scale": 0.800000011920929,
+				"ridge_amplitude": 14.0,
+				"ridge_power": 0.8500000238418579,
+				"plateau_cap": 0.800000011920929,
+				"bias": 0.0
 			},
 			"materials": {
 				"surface": "red_sand",
@@ -1418,8 +1610,14 @@
 			"trees": {},
 			"vegetation": {
 				"patch_size": 14,
+				"patch_chance": 1000,
+				"cluster_radius": 0,
 				"coverage_min": 14,
 				"coverage_max": 24,
+				"flowers_min": 0,
+				"flowers_max": 0,
+				"climate_min": 0.0,
+				"climate_max": 1.0,
 				"plants": [
 					{
 						"block": "deadbush",
@@ -1431,17 +1629,147 @@
 						"min_height": 1,
 						"max_height": 3
 					}
-				]
+				],
+				"flowers": []
 			},
 			"caves": {
-				"cheese_threshold": 0.55,
-				"spaghetti_threshold": 0.011,
-				"noodle_threshold": 0.0045,
-				"lush_bias": -0.4,
-				"lava_chance": 1.9,
+				"enabled": true,
+				"density": 1.0,
+				"connectivity": 0.3499999940395355,
+				"cheese_threshold": 0.550000011920929,
+				"spaghetti_threshold": 0.010999999940395355,
+				"noodle_threshold": 0.0044999998062849045,
+				"pillar_threshold": 0.44999998807907104,
+				"min_y": -124,
+				"max_y": 255,
+				"min_depth": 6,
+				"lush_bias": -0.4000000059604645,
+				"lava_chance": 1.899999976158142,
 				"lava_level": -102,
 				"allow_surface_openings": true
 			}
+		}
+	],
+	"transitions": [
+		{
+			"biome_a": "forest",
+			"biome_b": "desert",
+			"biome_a_id": 10,
+			"biome_b_id": 1,
+			"enabled": true,
+			"width": 0.11999999731779099,
+			"height_curve": "smootherstep",
+			"curve_sharpness": 1.0,
+			"terrace_steps": 4,
+			"elevation_offset": 0.0,
+			"border_noise_amp": 0.04500000178813934,
+			"border_patch_scale": 10.0,
+			"material_blend_width": 0.05999999865889549,
+			"use_transition_block": false,
+			"transition_surface": "dirt",
+			"transition_soil": "dirt",
+			"transition_block_strength": 0.550000011920929,
+			"flora_fade": 0.25
+		},
+		{
+			"biome_a": "mountains",
+			"biome_b": "highland_plateaus",
+			"biome_a_id": 0,
+			"biome_b_id": 11,
+			"enabled": false,
+			"width": 0.054999999701976776,
+			"height_curve": "linear",
+			"curve_sharpness": 1.0,
+			"terrace_steps": 4,
+			"elevation_offset": -9.5,
+			"border_noise_amp": 0.019999999552965164,
+			"border_patch_scale": 7.5,
+			"material_blend_width": 0.029999999329447746,
+			"use_transition_block": false,
+			"transition_surface": "stone",
+			"transition_soil": "stone",
+			"transition_block_strength": 0.5,
+			"flora_fade": 0.25
+		},
+		{
+			"biome_a": "frozen_plains",
+			"biome_b": "mountains",
+			"biome_a_id": 12,
+			"biome_b_id": 0,
+			"enabled": true,
+			"width": 0.10000000149011612,
+			"height_curve": "ease_out",
+			"curve_sharpness": 1.0,
+			"terrace_steps": 4,
+			"elevation_offset": 0.0,
+			"border_noise_amp": 0.054999999701976776,
+			"border_patch_scale": 7.0,
+			"material_blend_width": 0.09000000357627869,
+			"use_transition_block": true,
+			"transition_surface": "dirt",
+			"transition_soil": "dirt",
+			"transition_block_strength": 0.7200000286102295,
+			"flora_fade": 0.44999998807907104
+		},
+		{
+			"biome_a": "forest",
+			"biome_b": "highland_plateaus",
+			"biome_a_id": 10,
+			"biome_b_id": 11,
+			"enabled": true,
+			"width": 0.32499998807907104,
+			"height_curve": "ease_out",
+			"curve_sharpness": 1.75,
+			"terrace_steps": 4,
+			"elevation_offset": 0.0,
+			"border_noise_amp": 0.04500000178813934,
+			"border_patch_scale": 10.0,
+			"material_blend_width": 0.05999999865889549,
+			"use_transition_block": false,
+			"transition_surface": "dirt",
+			"transition_soil": "dirt",
+			"transition_block_strength": 0.550000011920929,
+			"flora_fade": 0.25
+		},
+		{
+			"biome_a": "mountains",
+			"biome_b": "desert",
+			"biome_a_id": 0,
+			"biome_b_id": 1,
+			"enabled": true,
+			"width": 0.10999999940395355,
+			"height_curve": "smootherstep",
+			"curve_sharpness": 2.5,
+			"terrace_steps": 4,
+			"elevation_offset": -13.0,
+			"border_noise_amp": 0.08999999612569809,
+			"border_patch_scale": 2.0,
+			"material_blend_width": 0.03999999910593033,
+			"use_transition_block": false,
+			"transition_surface": "dirt",
+			"transition_soil": "dirt",
+			"transition_block_strength": 0.6499999761581421,
+			"flora_fade": 0.30000001192092896
+		},
+		{
+			"biome_a": "forest",
+			"biome_b": "ocean",
+			"biome_a_id": 10,
+			"biome_b_id": 2,
+			"enabled": true,
+			"width": 0.2149999886751175,
+			"height_curve": "smoothstep",
+			"curve_sharpness": 1.0,
+			"terrace_steps": 4,
+			"elevation_offset": 3.5,
+			"border_noise_amp": 0.044999998062849045,
+			"border_patch_scale": 18.0,
+			"material_blend_width": 0.14999999105930328,
+			"use_transition_block": false,
+			"transition_surface": "dirt",
+			"transition_soil": "dirt",
+			"transition_block_strength": 0.6499999761581421,
+			"flora_fade": 0.30000001192092896
 		}
 	]
 }

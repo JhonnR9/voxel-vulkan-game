@@ -35,9 +35,15 @@ struct ColumnGenerationData {
     bool surface_water = true;
     uint16_t surface_fill = voxel::block_ids::water;
     bool trees_allowed = false;
+    uint16_t transition_other_biome_id = 0xffff;
+    float transition_blend = 0.0f;
+    float transition_edge_prox = 0.0f;
+    float transition_flora_scale = 1.0f;
+    bool transition_rule_active = false;
 };
 
 class TerrainColumnCache;
+struct BiomeAtPoint;
 
 struct TerrainSettings {
     int32_t world_seed = 1337;
@@ -86,6 +92,8 @@ public:
     void configure(int32_t seed, const std::shared_ptr<const BiomeRegistry>& reg);
     std::shared_ptr<Chunk> generate_chunk(const IVec3& chunk_pos) const;
     ColumnGenerationData sample_column(int32_t wx, int32_t wz) const;
+    BiomeAtPoint query_biome(int32_t wx, int32_t wz) const;
+    const TerrainSettings& settings() const { return settings_; }
     int32_t sea_level() const { return settings_.water_level; }
 
 private:
@@ -153,6 +161,7 @@ private:
     CandidateList calc_tree_candidates(int32_t cx, int32_t cz) const;
     RiverPath get_river_path(int32_t rx, int32_t rz) const;
     RiverPath calc_river_path(int32_t rx, int32_t rz) const;
+    RiverStamp evaluate_river_at(int32_t wx, int32_t wz, int32_t orig_y) const;
     void gather_river_stamps(int32_t ox, int32_t oz,
                              const std::vector<ColumnGenerationData>& columns,
                              std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z>& out) const;

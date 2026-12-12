@@ -1,4 +1,5 @@
 #include "world_gen.h"
+#include "biome_locator.h"
 #include "biome_rarity.h"
 #include "cave_tunnels.h"
 #include "surface_vegetation.h"
@@ -128,18 +129,82 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float mountain = s.mountain_noise.get_noise_2d(fx, fz);
     const float dune = s.dune_noise.get_noise_2d(fx, fz);
 
-    c.climate_weight = std::clamp((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / w.climate_span, 0.0f, 1.0f);
+    if (registry.preview_linear_climate) {
+        const float wave = s.biome_noise.get_noise_2d(fx * 2.4f, fz * 2.4f) * 0.07f;
+        c.climate_weight = std::clamp(0.5f + fx / std::max(16.0f, registry.preview_linear_span) + wave, 0.0f, 1.0f);
+    } else {
+        c.climate_weight = std::clamp((s.biome_noise.get_noise_2d(fx, fz) - w.climate_start) / std::max(0.001f, w.climate_span), 0.0f, 1.0f);
+    }
     c.ocean_weight = s.ocean_noise.get_noise_2d(fx, fz) + terrain * 0.08f;
     c.river_weight = s.river_noise.get_noise_2d(fx, fz);
 
-    const float material_climate = std::clamp(
-        c.climate_weight + (voxel::transition_patch(s.world_seed, x, z) - 0.5f) * 0.03f, 0.0f, 1.0f);
+    // Detect pairwise climate border & matching transition rule before choosing surface biome
+    const float probe_half = std::clamp(registry.max_transition_width * 0.65f, 0.05f, 0.24f);
+    const float probe_lo = std::clamp(c.climate_weight - probe_half, 0.0f, 1.0f);
+    const float probe_hi = std::clamp(c.climate_weight + probe_half, 0.0f, 1.0f);
+    const auto& border_left = registry.land_at(probe_lo, s.world_seed, x, z);
+    const auto& border_right = registry.land_at(probe_hi, s.world_seed, x, z);
+
+    const BiomeTransitionRule* active_mat_rule = nullptr;
+    const BiomeDefinition* border_a = nullptr;
+    const BiomeDefinition* border_b = nullptr;
+    float border_seam_c = c.climate_weight;
+    bool has_climate_border = false;
+
+    if (border_left.id != border_right.id) {
+        has_climate_border = true;
+        border_a = &border_left;
+        border_b = &border_right;
+        float lo = probe_lo;
+        float hi = probe_hi;
+        for (int it = 0; it < 7; ++it) {
+            const float mid = 0.5f * (lo + hi);
+            const auto& mid_land = registry.land_at(mid, s.world_seed, x, z);
+            if (mid_land.id == border_left.id) lo = mid;
+            else hi = mid;
+        }
+        border_seam_c = 0.5f * (lo + hi);
+        const auto* cand_rule = registry.find_transition(border_left.id, border_right.id);
+        if (cand_rule && cand_rule->enabled) {
+            active_mat_rule = cand_rule;
+        }
+    }
+
+    float material_climate = 0.0f;
+    if (active_mat_rule) {
+        const float patch_border = voxel::transition_patch_scaled(
+            s.world_seed ^ 0x5452414ELL, x, z, active_mat_rule->border_patch_scale);
+        material_climate = std::clamp(
+            c.climate_weight + (patch_border - 0.5f) * active_mat_rule->border_noise_amp, 0.0f, 1.0f);
+    } else {
+        material_climate = std::clamp(
+            c.climate_weight + (voxel::transition_patch(s.world_seed, x, z) - 0.5f) * 0.03f, 0.0f, 1.0f);
+    }
     const auto& land = registry.land_at(material_climate, s.world_seed, x, z);
 
     const BiomeDefinition* a = nullptr;
     const BiomeDefinition* b = nullptr;
-    float blend = 0.0f;
-    registry.relief_pair(c.climate_weight, a, b, blend);
+    float raw_t = 0.0f, pair_span = 0.0f, blend = 0.0f;
+    registry.relief_pair_info(c.climate_weight, a, b, raw_t, pair_span, blend);
+
+    const BiomeTransitionRule* relief_rule = (a && b && a != b) ? registry.find_transition(a->id, b->id) : nullptr;
+    if (relief_rule && !relief_rule->enabled) relief_rule = nullptr;
+
+    float transition_elev_delta = 0.0f;
+    if (relief_rule && pair_span > 1e-4f) {
+        const float seam_c = std::clamp(0.5f * (a->climate_max + b->climate_min), a->height_anchor, b->height_anchor);
+        const float seam_t = std::clamp((seam_c - a->height_anchor) / pair_span, 0.15f, 0.85f);
+        const float max_half = std::min(seam_t, 1.0f - seam_t);
+        const float half_w = std::clamp(relief_rule->width / pair_span, 0.04f, std::max(0.05f, max_half));
+        const float t_local = std::clamp((raw_t - (seam_t - half_w)) / std::max(1e-4f, 2.0f * half_w), 0.0f, 1.0f);
+        int curve_id = int(relief_rule->height_curve);
+        if (relief_rule->biome_a == b->id && relief_rule->biome_b == a->id) {
+            if (curve_id == int(TransitionCurve::EASE_IN)) curve_id = int(TransitionCurve::EASE_OUT);
+            else if (curve_id == int(TransitionCurve::EASE_OUT)) curve_id = int(TransitionCurve::EASE_IN);
+        }
+        blend = voxel::eval_transition_curve(t_local, curve_id, relief_rule->curve_sharpness, relief_rule->terrace_steps);
+        transition_elev_delta = relief_rule->elevation_offset * voxel::transition_bump(blend);
+    }
 
     auto relief = [&](const BiomeDefinition& p) {
         const float v = p.relief_noise == ReliefNoise::DUNE ? dune
@@ -198,7 +263,8 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     constexpr float terrain_height_clamp = 0.72f;
     const float bounded_terrain = std::clamp(terrain, -terrain_height_clamp, terrain_height_clamp);
     float raw_height = biome_base_height + float(c.height_offset) +
-                       bounded_terrain * biome_amplitude * c.height_scale;
+                       bounded_terrain * biome_amplitude * c.height_scale +
+                       transition_elev_delta;
     if (cap < 0.999f) {
         const float summit_limit = biome_base_height + ridge_amp * cap;
         if (raw_height > summit_limit) {
@@ -208,6 +274,40 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
             raw_height = summit_limit + soft_span * (excess / (soft_span + excess));
         }
     }
+
+    // Rare biome pairwise transition support (blends relief & elevation when a rare LAND biome has an active rule)
+    const BiomeDefinition* rare_biome = nullptr;
+    const BiomeTransitionRule* rare_rule = nullptr;
+    float rare_t_mat = 0.0f;
+    if (!registry.transitions.empty()) {
+        for (const auto& rb_cand : registry.biomes) {
+            if (rb_cand.kind != BiomeKind::LAND || rb_cand.rarity <= 1) continue;
+            if (!matches_range(c.climate_weight, rb_cand.climate_min, rb_cand.climate_max)) continue;
+            const auto* rrule = registry.find_transition(fallback.id, rb_cand.id);
+            if (!rrule || !rrule->enabled) continue;
+            const float p_rare = availability(rb_cand);
+            if (p_rare <= 0.001f) continue;
+            if (!rare_biome || rb_cand.priority > rare_biome->priority) {
+                rare_biome = &rb_cand;
+                rare_rule = rrule;
+                rare_t_mat = p_rare;
+            }
+        }
+        if (rare_biome && rare_rule) {
+            int curve_id = int(rare_rule->height_curve);
+            if (rare_rule->biome_a == rare_biome->id && rare_rule->biome_b == fallback.id) {
+                if (curve_id == int(TransitionCurve::EASE_IN)) curve_id = int(TransitionCurve::EASE_OUT);
+                else if (curve_id == int(TransitionCurve::EASE_OUT)) curve_id = int(TransitionCurve::EASE_IN);
+            }
+            const float p_shaped = voxel::eval_transition_curve(
+                rare_t_mat, curve_id, rare_rule->curve_sharpness, rare_rule->terrace_steps);
+            const float rare_h = rare_biome->base_height + relief(*rare_biome) +
+                                 bounded_terrain * rare_biome->terrain_amplitude * rare_biome->height_scale;
+            raw_height = lerpf(raw_height, rare_h, p_shaped) +
+                         rare_rule->elevation_offset * voxel::transition_bump(p_shaped);
+        }
+    }
+
     c.surface_height = static_cast<int32_t>(std::round(raw_height));
 
     const auto& coast_a = registry.land_at(std::clamp(c.climate_weight - 0.10f, 0.0f, 1.0f), s.world_seed, x, z);
@@ -215,7 +315,7 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
     const float coast_mix = smooth01((c.climate_weight - coast_b.climate_min + 0.10f) / 0.20f);
     const float dry = lerpf(float(coast_a.dry_coast), float(coast_b.dry_coast), coast_mix);
     const float ocean = smooth01((lerpf(w.coast_start, w.dry_coast_start, dry) - c.ocean_weight) /
-                                 lerpf(w.coast_span, w.dry_coast_span, dry));
+                                 std::max(0.001f, lerpf(w.coast_span, w.dry_coast_span, dry)));
     const float coast = voxel::coast_height(float(c.water_level + w.wet_coast_offset),
                                             float(c.water_level + w.dry_coast_offset), dry, ocean);
     c.surface_height = static_cast<int32_t>(std::round(lerpf(float(c.surface_height), coast, ocean)));
@@ -283,6 +383,59 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
             return p.soil_depth;
         };
         c.subsurface_depth = static_cast<int>(std::round(lerpf(float(soil_depth(coast_a)), float(soil_depth(coast_b)), coast_mix)));
+
+        // Apply pairwise surface material dithering, optional buffer block, and flora attenuation
+        auto apply_surface_transition = [&](const BiomeDefinition& ba, const BiomeDefinition& bb,
+                                            float t_mat, const BiomeTransitionRule& rule) {
+            const float edge_prox = std::clamp(1.0f - std::abs(t_mat - 0.5f) * 2.0f, 0.0f, 1.0f);
+            c.transition_other_biome_id = (chosen->id == ba.id) ? bb.id : ba.id;
+            c.transition_blend = t_mat;
+            c.transition_edge_prox = edge_prox;
+            c.transition_rule_active = true;
+            c.transition_flora_scale = std::clamp(1.0f - edge_prox * rule.flora_fade, 0.0f, 1.0f);
+
+            if (edge_prox > 0.0f) {
+                if (rule.material_blend_width > 0.001f) {
+                    const float mix_patch = voxel::transition_patch_scaled(
+                        s.world_seed ^ 0x4D495831LL, x, z, std::max(2.0, double(rule.border_patch_scale) * 0.55));
+                    const BiomeDefinition& mat_pick = (t_mat < mix_patch) ? ba : bb;
+                    c.surface_block = voxel::make_block(mat_pick.surface);
+                    c.subsurface_block = voxel::make_block(mat_pick.soil);
+                    c.subsurface_depth = static_cast<int>(std::round(
+                        lerpf(float(soil_depth(ba)), float(soil_depth(bb)), smooth01(t_mat))));
+                }
+                if (rule.use_transition_block && rule.transition_block_strength > 0.001f) {
+                    const float buf_patch = voxel::transition_patch_scaled(
+                        s.world_seed ^ 0x42554632LL, x, z, std::max(2.0, double(rule.border_patch_scale) * 0.65));
+                    const float buf_prob = voxel::transition_smooth(edge_prox) * rule.transition_block_strength;
+                    if (buf_patch < buf_prob) {
+                        c.surface_block = voxel::make_block(rule.transition_surface);
+                        c.subsurface_block = voxel::make_block(rule.transition_soil);
+                    }
+                }
+            }
+        };
+
+        if (rare_biome && rare_rule && rare_t_mat > 0.01f && rare_t_mat < 0.99f) {
+            const float patch_b = voxel::transition_patch_scaled(
+                s.world_seed ^ 0x5452414ELL, x, z, rare_rule->border_patch_scale);
+            const float warped = std::clamp(rare_t_mat + (patch_b - 0.5f) * rare_rule->border_noise_amp * 2.5f, 0.0f, 1.0f);
+            apply_surface_transition(fallback, *rare_biome, warped, *rare_rule);
+        } else if (has_climate_border && border_a && border_b) {
+            if (active_mat_rule) {
+                const float half_mat = std::max(0.005f, active_mat_rule->material_blend_width * 0.5f);
+                const float t_mat = std::clamp(0.5f + (material_climate - border_seam_c) / (2.0f * half_mat), 0.0f, 1.0f);
+                apply_surface_transition(*border_a, *border_b, t_mat, *active_mat_rule);
+            } else {
+                const float dist = std::abs(c.climate_weight - border_seam_c);
+                if (dist <= 0.04f) {
+                    c.transition_other_biome_id = (chosen->id == border_a->id) ? border_b->id : border_a->id;
+                    c.transition_blend = std::clamp(0.5f + (c.climate_weight - border_seam_c) / 0.08f, 0.0f, 1.0f);
+                    c.transition_edge_prox = std::clamp(1.0f - dist / 0.04f, 0.0f, 1.0f);
+                }
+            }
+        }
+
         if (chosen->soil == voxel::block_ids::sand && chosen->rock == voxel::block_ids::sandstone && c.subsurface_depth > 0) {
             c.subsurface_depth = std::max(1, c.subsurface_depth + int(std::round(dune * 2.0f)));
         }
@@ -294,7 +447,13 @@ ColumnGenerationData TerrainSampler::sample(const TerrainSettings& s, int32_t x,
         c.subsurface_depth = std::max(3, int(std::round(float(c.subsurface_depth) * (1.0f - drop * 0.55f))));
     }
 
-    c.trees_allowed = chosen->trees.max_per_chunk > 0 && matches_range(c.climate_weight, chosen->trees.climate_min, chosen->trees.climate_max);
+    c.trees_allowed = false;
+    for (const auto& tp : chosen->trees) {
+        if (tp.max_per_chunk > 0 && matches_range(c.climate_weight, tp.climate_min, tp.climate_max)) {
+            c.trees_allowed = true;
+            break;
+        }
+    }
     return c;
 }
 
@@ -320,10 +479,19 @@ void WorldGenerator::configure(int32_t seed, const std::shared_ptr<const BiomeRe
         shard.cache.clear();
         shard.order.clear();
     }
+    for (auto& shard : river_shards_) {
+        std::lock_guard lock(shard.mutex);
+        shard.cache.clear();
+        shard.order.clear();
+    }
 }
 
 ColumnGenerationData WorldGenerator::sample_column(int32_t wx, int32_t wz) const {
     return TerrainSampler::sample(settings_, wx, wz);
+}
+
+BiomeAtPoint WorldGenerator::query_biome(int32_t wx, int32_t wz) const {
+    return BiomeLocator::query_biome(settings_, wx, wz);
 }
 
 WorldGenerator::CandidateList WorldGenerator::calc_tree_candidates(int32_t cx, int32_t cz) const {
@@ -346,12 +514,54 @@ WorldGenerator::CandidateList WorldGenerator::calc_tree_candidates(int32_t cx, i
         const int32_t wz = cz * Chunk::SIZE_Z + lz;
         const auto column = TerrainSampler::sample(settings_, wx, wz);
         if (!column.trees_allowed || !column.definition) continue;
-        const auto& profile = column.definition->trees;
-        if (i >= profile.max_per_chunk) continue;
-        const int32_t base_y = column.surface_height + 1;
+
+        int weight_sum = 0;
+        for (const auto& tp : column.definition->trees) {
+            if (tp.max_per_chunk > 0 && matches_range(column.climate_weight, tp.climate_min, tp.climate_max)) {
+                weight_sum += tp.max_per_chunk;
+            }
+        }
+        const int max_for_column = std::min(weight_sum, 64);
+        if (max_for_column <= 0 || i >= max_for_column) continue;
+
+        int32_t base_y = column.surface_height + 1;
         if (base_y <= column.water_level) continue;
-        const int trunk_h = profile.min_height + int(height_roll % (profile.max_height - profile.min_height + 1));
-        candidates.push_back({wx, wz, base_y, trunk_h, next_rand(rng), profile});
+
+        // Check hydrology (rivers & fitted banks) BEFORE finalizing the tree candidate
+        // so that EVERY chunk (including all 8 neighbors receiving canopy leaves) agrees
+        // on whether the tree exists and what its exact ground Y is.
+        if (!registry->preview_linear_climate) {
+            const RiverStamp rs = evaluate_river_at(wx, wz, column.surface_height);
+            if (rs.in_channel || (rs.has_bank && rs.bank_t < 0.35f)) continue;
+            if (rs.has_bank) {
+                base_y = rs.fitted_surface_y + 1;
+                if (base_y <= rs.water_y + 1) continue;
+            }
+        }
+
+        const uint64_t shape_seed = next_rand(rng);
+        if (column.transition_flora_scale < 0.999f) {
+            const uint64_t keep_roll = leaf_hash(shape_seed ^ 0xF108A1ULL, wx, 0, wz) % 1000ULL;
+            if (keep_roll >= static_cast<uint64_t>(std::clamp(column.transition_flora_scale, 0.0f, 1.0f) * 1000.0f)) {
+                continue;
+            }
+        }
+        const TreeProfile* picked = nullptr;
+        int roll = int(mix_bits(shape_seed ^ 0x54524545ULL) % uint64_t(weight_sum));
+        for (const auto& tp : column.definition->trees) {
+            if (tp.max_per_chunk > 0 && matches_range(column.climate_weight, tp.climate_min, tp.climate_max)) {
+                if (roll < tp.max_per_chunk) {
+                    picked = &tp;
+                    break;
+                }
+                roll -= tp.max_per_chunk;
+            }
+        }
+        if (!picked) continue;
+
+        const int height_span = std::max(1, picked->max_height - picked->min_height + 1);
+        const int trunk_h = picked->min_height + int(height_roll % height_span);
+        candidates.push_back({wx, wz, base_y, trunk_h, shape_seed, *picked});
     }
     return candidates;
 }
@@ -692,6 +902,65 @@ WorldGenerator::RiverPath WorldGenerator::get_river_path(int32_t rx, int32_t rz)
     return calculated;
 }
 
+WorldGenerator::RiverStamp WorldGenerator::evaluate_river_at(int32_t wx, int32_t wz, int32_t orig_y) const {
+    constexpr int REGION = 512;
+    constexpr int MARGIN = 64;
+    auto floor_region = [](int32_t v) {
+        int32_t q = v / REGION;
+        if (v < 0 && v % REGION != 0) --q;
+        return q;
+    };
+    RiverStamp stamp;
+    const int32_t center_rx = floor_region(wx);
+    const int32_t center_rz = floor_region(wz);
+    const int32_t max_allowed_wy = (orig_y > settings_.water_level)
+        ? std::max(settings_.water_level, orig_y - 2)
+        : settings_.water_level;
+
+    for (int drx = -1; drx <= 1; ++drx) {
+        for (int drz = -1; drz <= 1; ++drz) {
+            const auto path = get_river_path(center_rx + drx, center_rz + drz);
+            for (const auto& point : *path) {
+                if (point.x < wx - MARGIN || point.x > wx + MARGIN ||
+                    point.z < wz - MARGIN || point.z > wz + MARGIN) continue;
+                const float dx = float(wx - point.x);
+                const float dz = float(wz - point.z);
+                const float dist_sq = dx * dx + dz * dz;
+                if (dist_sq > point.bank_width * point.bank_width) continue;
+                const float dist = std::sqrt(dist_sq);
+                const int32_t wy_i = std::min(int32_t(std::round(point.water_y)), max_allowed_wy);
+
+                if (dist <= point.width) {
+                    const float norm_d = dist / std::max(point.width, 0.5f);
+                    const float u_profile = 1.0f - 0.72f * norm_d * norm_d;
+                    const int32_t bed_i = wy_i - std::max(1, int32_t(std::round(point.depth * u_profile)));
+                    if (!stamp.in_channel || dist < stamp.channel_dist) {
+                        stamp.in_channel = true;
+                        stamp.channel_dist = dist;
+                        stamp.width = point.width;
+                        stamp.water_y = wy_i;
+                        stamp.bed_y = bed_i;
+                    }
+                } else if (!stamp.in_channel) {
+                    const float span = std::max(1.0f, point.bank_width - point.width);
+                    const float bank_t = std::clamp((dist - point.width) / span, 0.0f, 1.0f);
+                    if (!stamp.has_bank || bank_t < stamp.bank_t) {
+                        stamp.has_bank = true;
+                        stamp.bank_t = bank_t;
+                        stamp.water_y = wy_i;
+                        const float blend = smooth01(bank_t);
+                        const float target_y = lerpf(float(wy_i + 1), float(orig_y), blend);
+                        stamp.fitted_surface_y = (orig_y > wy_i)
+                            ? std::clamp(int32_t(std::round(target_y)), wy_i + 1, orig_y)
+                            : orig_y;
+                    }
+                }
+            }
+        }
+    }
+    return stamp;
+}
+
 void WorldGenerator::gather_river_stamps(
     int32_t ox, int32_t oz,
     const std::vector<ColumnGenerationData>& columns,
@@ -774,7 +1043,9 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
         return (*columns)[z * Chunk::SIZE_X + x];
     };
     std::array<RiverStamp, Chunk::SIZE_X * Chunk::SIZE_Z> river_stamps{};
-    gather_river_stamps(ox, oz, *columns, river_stamps);
+    if (!settings_.biome_registry || !settings_.biome_registry->preview_linear_climate) {
+        gather_river_stamps(ox, oz, *columns, river_stamps);
+    }
 
     // 2. Early-out for pure-air sky chunks well above terrain & tree canopies
     int32_t max_surface_y = WORLD_BEDROCK_Y;
@@ -816,7 +1087,16 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
     }
 
     // 3. 3D Noise Cave carving & underground beautification
-    if (oy <= max_surface_y) {
+    bool any_caves_enabled = false;
+    for (int i = 0; i < Chunk::SIZE_X * Chunk::SIZE_Z; ++i) {
+        const auto& col_i = (*columns)[i];
+        const CaveProfile& prof = col_i.definition ? col_i.definition->caves : CaveProfile{};
+        if (prof.enabled && prof.density > 0.001f) {
+            any_caves_enabled = true;
+            break;
+        }
+    }
+    if (oy <= max_surface_y && any_caves_enabled) {
         std::array<CaveSample, CaveNoiseGenerator::NX * CaveNoiseGenerator::NY * CaveNoiseGenerator::NZ> grid{};
         const int max_cy = std::min(CaveNoiseGenerator::NY - 1,
                                     std::max(0, (max_surface_y - oy + CaveNoiseGenerator::STEP - 1) / CaveNoiseGenerator::STEP + 1));
@@ -1099,6 +1379,12 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
             const auto& p = c.definition->vegetation;
             if (p.coverage_max == 0 || c.climate_weight < p.climate_min ||
                 (c.climate_weight >= p.climate_max && p.climate_max < 1.0f)) continue;
+            if (c.transition_flora_scale < 0.999f) {
+                const uint64_t keep_roll = leaf_hash(static_cast<uint64_t>(settings_.world_seed) ^ 0xF108A2ULL, ox + x, 0, oz + z) % 1000ULL;
+                if (keep_roll >= static_cast<uint64_t>(std::clamp(c.transition_flora_scale, 0.0f, 1.0f) * 1000.0f)) {
+                    continue;
+                }
+            }
             const auto plant = voxel::sample_surface_plant(p, settings_.world_seed, ox + x, oz + z);
             if (plant.block == voxel::block_ids::air) continue;
             const int ground = effective_surface - oy;
@@ -1131,20 +1417,11 @@ std::shared_ptr<Chunk> WorldGenerator::generate_chunk(const IVec3& chunk_pos) co
                 const auto cands = get_tree_candidates(chunk_pos.x + dcx, chunk_pos.z + dcz);
                 for (const auto& cand : *cands) {
                     const int32_t wx = cand.x, wz = cand.z;
-                    int32_t base_y = cand.base_y;
+                    const int32_t base_y = cand.base_y;
                     const int trunk_h = cand.trunk_height, crown = cand.profile.crown_radius;
                     const uint64_t shape_seed = cand.shape_seed;
                     const auto log_block = voxel::make_block(cand.profile.trunk);
                     const auto leaves_block = voxel::make_block(cand.profile.leaves);
-
-                    if (wx >= ox && wx < ox + Chunk::SIZE_X && wz >= oz && wz < oz + Chunk::SIZE_Z) {
-                        const auto& rs = river_stamps[(wz - oz) * Chunk::SIZE_X + (wx - ox)];
-                        if (rs.in_channel || (rs.has_bank && rs.bank_t < 0.35f)) continue;
-                        if (rs.has_bank) {
-                            base_y = rs.fitted_surface_y + 1;
-                            if (base_y <= rs.water_y + 1) continue;
-                        }
-                    }
 
                     if (base_y + trunk_h + 2 < oy || base_y - 1 > oy + Chunk::MAX_Y) continue;
                     if (wx + crown < ox || wx - crown >= ox + Chunk::SIZE_X ||

@@ -334,9 +334,13 @@ bool BlockIconArray::build(const VkContext& ctx, const std::string& assets_dir, 
         }
     }
 
-    // Paint 2D item icons (materials, food, tools, weapons)
+    // Copy 3D isometric cube icons for block items, and paint 2D item icons for non-block items
     for (const auto& idef : all_items()) {
         if (idef.id >= layers) continue;
+        if (idef.category == ItemCategory::BLOCK && idef.block_id != 0 && idef.block_id < layers) {
+            std::memcpy(mapped + layer_bytes * idef.id, mapped + layer_bytes * idef.block_id, layer_bytes);
+            continue;
+        }
         uint32_t iw = 0, ih = 0;
         std::vector<uint8_t> ipix;
         const std::string item_texture = !idef.texture_path.empty() ? idef.texture_path : ("textures/items/" + idef.icon + ".png");
@@ -424,18 +428,30 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
         std::cerr << "TTF_Init failed: " << SDL_GetError() << "\n";
         return false;
     }
-    TTF_Font* font = TTF_OpenFont(font_path.c_str(), pt_size);
+    constexpr float OVERSAMPLE = 2.0f;
+    TTF_Font* font = TTF_OpenFont(font_path.c_str(), pt_size * OVERSAMPLE);
     if (!font) {
         std::cerr << "TTF_OpenFont failed (" << font_path << "): " << SDL_GetError() << "\n";
         return false;
     }
 
-    line_height = float(TTF_GetFontHeight(font));
-    constexpr uint32_t ATLAS_W = 512;
+    glyphs = {};
+    line_height = float(TTF_GetFontHeight(font)) / OVERSAMPLE;
+    constexpr uint32_t ATLAS_W = 1024;
     constexpr uint32_t ATLAS_H = 512;
-    std::vector<uint8_t> atlas(size_t(ATLAS_W) * ATLAS_H * 4, 0);
+    constexpr uint32_t MIP_LEVELS = 3;
+    constexpr uint32_t PAD = 8;
 
-    uint32_t pen_x = 2, pen_y = 2, row_h = 0;
+    // Fill RGB with white and alpha=0 so linear/mipmap filtering never introduces dark halos.
+    std::vector<uint8_t> atlas(size_t(ATLAS_W) * ATLAS_H * 4);
+    for (size_t i = 0; i < atlas.size(); i += 4) {
+        atlas[i + 0] = 255;
+        atlas[i + 1] = 255;
+        atlas[i + 2] = 255;
+        atlas[i + 3] = 0;
+    }
+
+    uint32_t pen_x = PAD, pen_y = PAD, row_h = 0;
     SDL_Color white{255, 255, 255, 255};
 
     for (int ch = 32; ch < 127; ++ch) {
@@ -448,28 +464,34 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
 
         uint32_t gw = uint32_t(rgba->w);
         uint32_t gh = uint32_t(rgba->h);
-        if (pen_x + gw + 2 >= ATLAS_W) {
-            pen_x = 2;
-            pen_y += row_h + 2;
+        if (pen_x + gw + PAD >= ATLAS_W) {
+            pen_x = PAD;
+            pen_y += row_h + PAD;
             row_h = 0;
         }
-        if (pen_y + gh + 2 < ATLAS_H) {
+        if (pen_y + gh + PAD < ATLAS_H) {
             const uint8_t* src = static_cast<const uint8_t*>(rgba->pixels);
             for (uint32_t y = 0; y < gh; ++y) {
-                std::memcpy(&atlas[((pen_y + y) * ATLAS_W + pen_x) * 4],
-                            src + y * rgba->pitch, gw * 4);
+                const uint8_t* src_row = src + y * rgba->pitch;
+                uint8_t* dst_row = &atlas[((pen_y + y) * ATLAS_W + pen_x) * 4];
+                for (uint32_t x = 0; x < gw; ++x) {
+                    dst_row[x * 4 + 0] = 255;
+                    dst_row[x * 4 + 1] = 255;
+                    dst_row[x * 4 + 2] = 255;
+                    dst_row[x * 4 + 3] = src_row[x * 4 + 3];
+                }
             }
             GlyphInfo& g = glyphs[size_t(ch)];
             g.u0 = float(pen_x) / ATLAS_W;
             g.v0 = float(pen_y) / ATLAS_H;
             g.u1 = float(pen_x + gw) / ATLAS_W;
             g.v1 = float(pen_y + gh) / ATLAS_H;
-            g.w = float(gw);
-            g.h = float(gh);
-            g.advance = float(gw);
+            g.w = float(gw) / OVERSAMPLE;
+            g.h = float(gh) / OVERSAMPLE;
+            g.advance = float(gw) / OVERSAMPLE;
             g.valid = true;
 
-            pen_x += gw + 2;
+            pen_x += gw + PAD;
             row_h = std::max(row_h, gh);
         }
         SDL_DestroySurface(rgba);
@@ -490,13 +512,16 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
     ici.imageType = VK_IMAGE_TYPE_2D;
     ici.format = VK_FORMAT_R8G8B8A8_UNORM;
     ici.extent = {ATLAS_W, ATLAS_H, 1};
-    ici.mipLevels = 1;
+    ici.mipLevels = MIP_LEVELS;
     ici.arrayLayers = 1;
     ici.samples = VK_SAMPLE_COUNT_1_BIT;
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    vkCreateImage(ctx.device, &ici, nullptr, &image);
+    if (vkCreateImage(ctx.device, &ici, nullptr, &image) != VK_SUCCESS) {
+        ctx.destroy_buffer(staging);
+        return false;
+    }
 
     VkMemoryRequirements mr{};
     vkGetImageMemoryRequirements(ctx.device, image, &mr);
@@ -507,7 +532,7 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
     vkAllocateMemory(ctx.device, &mai, nullptr, &memory);
     vkBindImageMemory(ctx.device, image, memory, 0);
 
-    ctx.transition_image_layout(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, 1);
+    ctx.transition_image_layout(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, MIP_LEVELS, 1);
     {
         VkCommandBuffer cmd = ctx.begin_single_time_commands();
         VkBufferImageCopy region{};
@@ -516,21 +541,75 @@ bool FontAtlas::load(const VkContext& ctx, const std::string& font_path, float p
         vkCmdCopyBufferToImage(cmd, staging.buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
         ctx.end_single_time_commands(cmd);
     }
-    ctx.transition_image_layout(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 1);
     ctx.destroy_buffer(staging);
+
+    // Generate mipmaps for smooth downscaling at smaller UI text scales
+    {
+        VkCommandBuffer cmd = ctx.begin_single_time_commands();
+        VkImageMemoryBarrier barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.image = image;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = 1;
+        barrier.subresourceRange.levelCount = 1;
+
+        int32_t mw = int32_t(ATLAS_W);
+        int32_t mh = int32_t(ATLAS_H);
+        for (uint32_t m = 1; m < MIP_LEVELS; ++m) {
+            barrier.subresourceRange.baseMipLevel = m - 1;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                                 0, nullptr, 0, nullptr, 1, &barrier);
+
+            VkImageBlit blit{};
+            blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, m - 1, 0, 1};
+            blit.srcOffsets[1] = {mw, mh, 1};
+            blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, m, 0, 1};
+            blit.dstOffsets[1] = {std::max(1, mw / 2), std::max(1, mh / 2), 1};
+            vkCmdBlitImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+
+            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                                 0, nullptr, 0, nullptr, 1, &barrier);
+
+            mw = std::max(1, mw / 2);
+            mh = std::max(1, mh / 2);
+        }
+        barrier.subresourceRange.baseMipLevel = MIP_LEVELS - 1;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+                             0, nullptr, 0, nullptr, 1, &barrier);
+        ctx.end_single_time_commands(cmd);
+    }
 
     VkImageViewCreateInfo ivci{};
     ivci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     ivci.image = image;
     ivci.viewType = VK_IMAGE_VIEW_TYPE_2D;
     ivci.format = VK_FORMAT_R8G8B8A8_UNORM;
-    ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCreateImageView(ctx.device, &ivci, nullptr, &view);
+    ivci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, MIP_LEVELS, 0, 1};
+    if (vkCreateImageView(ctx.device, &ivci, nullptr, &view) != VK_SUCCESS) return false;
 
     VkSamplerCreateInfo sci{};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sci.magFilter = VK_FILTER_NEAREST;
-    sci.minFilter = VK_FILTER_NEAREST;
+    sci.magFilter = VK_FILTER_LINEAR;
+    sci.minFilter = VK_FILTER_LINEAR;
+    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sci.minLod = 0.0f;
+    sci.maxLod = float(MIP_LEVELS - 1);
     sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sci.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;

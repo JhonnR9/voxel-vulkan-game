@@ -136,7 +136,9 @@ bool FSR4Backend::ensure_context(const VkContext& vk, uint32_t max_w, uint32_t m
     ffxCreateContextDescUpscale desc{};
     desc.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
     desc.header.pNext = &backend.header;
-    desc.flags = FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
+    desc.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE |
+                 FFX_UPSCALE_ENABLE_AUTO_EXPOSURE |
+                 FFX_UPSCALE_ENABLE_DYNAMIC_RESOLUTION;
     desc.maxRenderSize = {max_w, max_h};
     desc.maxUpscaleSize = {max_w, max_h};
     desc.fpMessage = fsr4_message_cb;
@@ -237,15 +239,15 @@ bool FSR4Backend::dispatch(const VkContext& vk, VkCommandBuffer cmd,
     ffxDispatchDescUpscale dd{};
     dd.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
     dd.commandList = reinterpret_cast<void*>(cmd);
-    dd.color = make_vk_res(vk.scene_color.image, render_w, render_h,
+    dd.color = make_vk_res(vk.scene_color.image, display_w, display_h,
                            FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT,
                            FFX_API_RESOURCE_USAGE_RENDERTARGET,
                            FFX_API_RESOURCE_STATE_COMPUTE_READ);
-    dd.depth = make_vk_res(vk.scene_depth.image, render_w, render_h,
+    dd.depth = make_vk_res(vk.scene_depth.image, display_w, display_h,
                            FFX_API_SURFACE_FORMAT_R32_FLOAT,
                            FFX_API_RESOURCE_USAGE_DEPTHTARGET,
                            FFX_API_RESOURCE_STATE_COMPUTE_READ);
-    dd.motionVectors = make_vk_res(vk.motion_vectors.image, render_w, render_h,
+    dd.motionVectors = make_vk_res(vk.motion_vectors.image, display_w, display_h,
                                    FFX_API_SURFACE_FORMAT_R16G16_FLOAT,
                                    FFX_API_RESOURCE_USAGE_RENDERTARGET,
                                    FFX_API_RESOURCE_STATE_COMPUTE_READ);

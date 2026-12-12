@@ -30,11 +30,18 @@ bool Renderer::init(SDL_Window* window, const std::string& assets_dir, const std
     fsr4_.load_library();
     if (!tex_array_.load(ctx_, assets_dir, *block_reg_)) return false;
     if (!block_icons_.build(ctx_, assets_dir, *block_reg_)) return false;
-    std::string font_path = assets_dir + "/fonts/rainyhearts.ttf";
-#ifdef _WIN32
-    if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) font_path = "C:/Windows/Fonts/segoeui.ttf";
-#endif
-    if (!font_.load(ctx_, font_path, 24.0f)) return false;
+    std::string font_path = assets_dir + "/fonts/garet/Garet-Book.ttf";
+    float font_pt_size = 16.5f;
+    if (!std::filesystem::exists(font_path)) {
+        const std::string garet_otf = assets_dir + "/fonts/garet/Garet-Book.otf";
+        if (std::filesystem::exists(garet_otf)) {
+            font_path = garet_otf;
+        } else {
+            font_path = assets_dir + "/fonts/rainyhearts.ttf";
+            font_pt_size = 24.0f;
+        }
+    }
+    if (!font_.load(ctx_, font_path, font_pt_size)) return false;
     if (!create_descriptors()) return false;
     if (!create_pipelines(shaders_dir)) return false;
     init_entity_models(assets_dir);
@@ -1132,6 +1139,42 @@ void Renderer::clear_all_chunks() {
 void Renderer::begin_ui() {
     ui_vertices_.clear();
     ui_indices_.clear();
+    ui_clip_stack_.clear();
+    ui_batches_.clear();
+    VkRect2D full{{0, 0}, ctx_.swapchain_extent};
+    ui_clip_stack_.push_back(full);
+    ui_batches_.push_back({0, 0, full});
+}
+
+void Renderer::push_ui_clip(float x, float y, float w, float h) {
+    if (!ui_batches_.empty()) {
+        ui_batches_.back().index_count = uint32_t(ui_indices_.size()) - ui_batches_.back().first_index;
+    }
+    const VkRect2D parent = ui_clip_stack_.empty() ? VkRect2D{{0, 0}, ctx_.swapchain_extent} : ui_clip_stack_.back();
+    const int32_t px0 = parent.offset.x;
+    const int32_t py0 = parent.offset.y;
+    const int32_t px1 = px0 + int32_t(parent.extent.width);
+    const int32_t py1 = py0 + int32_t(parent.extent.height);
+
+    const int32_t cx0 = std::clamp(int32_t(std::floor(x)), px0, px1);
+    const int32_t cy0 = std::clamp(int32_t(std::floor(y)), py0, py1);
+    const int32_t cx1 = std::clamp(int32_t(std::ceil(x + w)), cx0, px1);
+    const int32_t cy1 = std::clamp(int32_t(std::ceil(y + h)), cy0, py1);
+
+    VkRect2D clipped{{cx0, cy0}, {uint32_t(std::max(0, cx1 - cx0)), uint32_t(std::max(0, cy1 - cy0))}};
+    ui_clip_stack_.push_back(clipped);
+    ui_batches_.push_back({uint32_t(ui_indices_.size()), 0, clipped});
+}
+
+void Renderer::pop_ui_clip() {
+    if (!ui_batches_.empty()) {
+        ui_batches_.back().index_count = uint32_t(ui_indices_.size()) - ui_batches_.back().first_index;
+    }
+    if (ui_clip_stack_.size() > 1) {
+        ui_clip_stack_.pop_back();
+    }
+    VkRect2D cur = ui_clip_stack_.empty() ? VkRect2D{{0, 0}, ctx_.swapchain_extent} : ui_clip_stack_.back();
+    ui_batches_.push_back({uint32_t(ui_indices_.size()), 0, cur});
 }
 
 void Renderer::draw_rect(float x, float y, float w, float h, const Vec4& color) {
@@ -1983,6 +2026,9 @@ void Renderer::render_frame(const FrameRenderParams& params) {
         }
 
         if (!ui_indices_.empty()) {
+            if (!ui_batches_.empty()) {
+                ui_batches_.back().index_count = uint32_t(ui_indices_.size()) - ui_batches_.back().first_index;
+            }
             vkCmdBindPipeline(pcmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipeline_);
             vkCmdBindDescriptorSets(pcmd, VK_PIPELINE_BIND_POINT_GRAPHICS, ui_pipe_layout_, 0, 1, &ui_set_, 0, nullptr);
             Vec2 screen_sz(float(ctx_.swapchain_extent.width), float(ctx_.swapchain_extent.height));
@@ -1990,7 +2036,17 @@ void Renderer::render_frame(const FrameRenderParams& params) {
             VkDeviceSize zero = 0;
             vkCmdBindVertexBuffers(pcmd, 0, 1, &ui_vbs_[current_frame_].buffer, &zero);
             vkCmdBindIndexBuffer(pcmd, ui_ibs_[current_frame_].buffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(pcmd, uint32_t(ui_indices_.size()), 1, 0, 0, 0);
+            if (ui_batches_.empty()) {
+                vkCmdDrawIndexed(pcmd, uint32_t(ui_indices_.size()), 1, 0, 0, 0);
+            } else {
+                for (const auto& batch : ui_batches_) {
+                    if (batch.index_count == 0) continue;
+                    if (batch.scissor.extent.width == 0 || batch.scissor.extent.height == 0) continue;
+                    vkCmdSetScissor(pcmd, 0, 1, &batch.scissor);
+                    vkCmdDrawIndexed(pcmd, batch.index_count, 1, batch.first_index, 0, 0);
+                }
+                vkCmdSetScissor(pcmd, 0, 1, &scissor);
+            }
         }
 
         vkCmdEndRenderPass(pcmd);
